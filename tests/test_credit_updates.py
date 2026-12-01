@@ -148,11 +148,13 @@ def test_phone_edit_and_whatsapp_message_are_explicit_and_complete(client):
     with Session(engine) as db:
         data=service.whatsapp_statement(db,owner)
         assert data['person'].phone=='1123456789'
-        assert 'Torta & alfajores\nRetira el viernes' in data['message']
-        assert '*Saldo pendiente: $ 7.500*' in data['message']
-        assert '$ 2.500' in data['message'] and 'Pago en el local' in data['message']
-        url=urlsplit(data['whatsapp_links'][0]); assert url.netloc=='wa.me' and url.path=='/5491123456789'
-        assert parse_qs(url.query)['text'][0]==data['message']
+        assert data['message'].startswith('🧁 *Dulce y Salado*\n📋 *Detalle de cuenta*\nCliente: ')
+        assert 'Período actual\nAl ' in data['message']
+        assert ' · Compra fiada*\n+$ 10.000\nTorta & alfajores\nRetira el viernes\n\n*' in data['message']
+        assert data['message'].endswith(' · Pago*\n−$ 2.500\nPago en el local\n\n*Saldo pendiente: $ 7.500*\nGracias. 😊')
+        url = urlsplit(data['whatsapp_links'][0])
+        assert (url.scheme, url.netloc, url.path) == ('https', 'api.whatsapp.com', '/send')
+        assert parse_qs(url.query) == {'phone': ['5491123456789'], 'text': [data['message']]}
     page=client.get(f'/fiados/{owner}/whatsapp')
     assert page.status_code==200 and 'Abrir WhatsApp' in page.text and 'noopener noreferrer' in page.text
 
@@ -169,4 +171,4 @@ def test_long_whatsapp_keeps_all_entries_and_no_phone_has_no_external_link(clien
         assert '$ 27.000' in combined
         row.phone='';db.commit()
     page=client.get(f'/fiados/{owner}/whatsapp')
-    assert 'Agregar celular' in page.text and 'href="https://wa.me/' not in page.text
+    assert 'Agregar celular' in page.text and 'Abrir WhatsApp' not in page.text

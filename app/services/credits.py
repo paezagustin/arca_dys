@@ -114,7 +114,7 @@ def whatsapp_statement(db, identifier, *, entire=False):
             if row.observation:
                 lines.append(row.observation)
             lines.append("")
-    lines += [f"*Saldo pendiente: {pesos(account_balance(db, identifier))}*", "Gracias."]
+    lines += [f"*Saldo pendiente: {pesos(account_balance(db, identifier))}*", "Gracias. 😊"]
     message = "\n".join(lines)
     # Partes completas, sin omitir movimientos ni recortar observaciones largas.
     chunks, remaining = [], message
@@ -126,7 +126,9 @@ def whatsapp_statement(db, identifier, *, entire=False):
     chunks.append(remaining)
     parts = [f"Dulce y Salado · {n+1}/{len(chunks)}\n{part}" if len(chunks)>1 else part for n,part in enumerate(chunks)]
     destination = "549" + person.phone if person.phone else ""
-    links = ["https://wa.me/" + destination + "?text=" + quote(part, safe="") for part in parts] if destination else []
+    # El enlace corto de WhatsApp puede perder los emojis al redirigir en escritorio.
+    links = [f"https://api.whatsapp.com/send?phone={destination}&text={quote(part, safe='')}"
+             for part in parts] if destination else []
     return {"person": person, "message": message, "whatsapp_links": links, "entire": entire, "destination": destination}
 
 

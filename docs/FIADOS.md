@@ -223,9 +223,11 @@ historial completo los pagados legados aparecen como archivo, sin pagos inventad
 El snapshot bloquea brevemente la cuenta para no mezclar operaciones simultáneas.
 Los textos largos se dividen en partes numeradas, sin omitir productos/filas.
 
-Abrir WhatsApp usa [Click to chat oficial](https://faq.whatsapp.com/5913398998672934),
-`https://wa.me/numero?text=texto_codificado`, con saltos y negritas de WhatsApp.
-No hay API, token, envío automático ni contacto externo al generar la revisión.
+Abrir WhatsApp usa el enlace directo `https://api.whatsapp.com/send?phone=numero&text=texto_codificado`.
+Ese enlace evita la redirección de `wa.me` que podía convertir los emojis en `�`
+al abrir WhatsApp en la netbook. El mensaje separa el encabezado, cada movimiento
+y el saldo con líneas en blanco, y termina con «Gracias. 😊».
+La revisión se genera localmente y el envío se confirma en WhatsApp.
 El selector de período actual/historial completo actualiza contenido y enlaces
 automáticamente, sin recargar el documento, perder foco o mover el scroll. Se
 cancelan/descartan respuestas viejas y se deshabilita la apertura del chat mientras
