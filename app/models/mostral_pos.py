@@ -1,6 +1,9 @@
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Uuid, text
+from sqlalchemy import (
+    CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
+    String, UniqueConstraint, Uuid, text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from app.core.database import Base
@@ -104,3 +107,21 @@ class PosCashMovement(Base):
     amount = Column(Numeric(18, 2), nullable=False)
     reason = Column(String(200), nullable=False)
     expense_id = Column(Integer, ForeignKey("business_entries.id"), unique=True)
+
+
+class PosSale(Base):
+    __tablename__ = "pos_sales"
+    __table_args__ = (
+        ForeignKeyConstraint(("shift_id", "station_id"), ("pos_cash_shift_stations.shift_id",
+                             "pos_cash_shift_stations.station_id"), name="fk_pos_sales_shift_station"),
+        UniqueConstraint("shift_id", "station_id", "station_sale_seq", name="uq_pos_sales_station_seq"),
+        CheckConstraint("station_sale_seq > 0", name="ck_pos_sales_sequence"),
+        CheckConstraint("total > 0 AND cash_amount BETWEEN 0 AND total", name="ck_pos_sales_amounts"),
+    )
+    id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    shift_id = Column(Uuid, nullable=False)
+    station_id = Column(Uuid, nullable=False)
+    station_sale_seq = Column(Integer, nullable=False)
+    total = Column(Numeric(18, 2), nullable=False)
+    cash_amount = Column(Numeric(18, 2), nullable=False)
+    snapshot = Column(JSONB, nullable=False)

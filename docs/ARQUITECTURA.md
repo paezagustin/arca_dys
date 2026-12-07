@@ -51,6 +51,13 @@ El turno o movimiento se confirma en la misma transacción y un reenvío
 autorizado recupera el recibo original. Los retiros pueden enlazar un egreso de
 Gestión mediante una referencia única. [Configuración de cajones](MOSTRAL_POS_ACCESO.md#alta-renovación-y-baja-en-desarrollo)
 
+`pos_sales` guarda el comando completo como snapshot junto al total y el
+efectivo neto. La venta y su recibo en `pos_operations` se confirman en la misma
+transacción. El bloqueo del turno coordina las altas y la combinación de turno,
+puesto y secuencia es única. El esperado de caja suma el efectivo directamente
+desde las ventas y usa los movimientos manuales para los ingresos y retiros.
+Las ventas conservan la fecha comercial de su turno y el catálogo aplicado.
+
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
 versión de ajustes y vencimiento. TODO resuelve todo el filtro en el servidor;
@@ -133,6 +140,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0023_restock_catalog | Estados de ficha y categoría de Dulce y Salado, descripción de origen en los pedidos y marcas de sincronización. Las columnas nuevas quedan en NULL para los registros anteriores. |
 | 0024_mostral_pos_access | Puestos y operadores, sesiones ligadas al puesto con ventana de efectivo y auditoría de acceso. Migración aditiva. |
 | 0025_mostral_pos_cash | Cajones, turnos, composición por puesto, recibos y movimientos manuales. La asignación de puestos existentes queda en NULL. |
+| 0026_mostral_pos_sales | Ventas confirmadas con snapshot de líneas y cobros, secuencia única por turno y puesto y efectivo neto. Reversión limitada a una tabla de ventas vacía. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

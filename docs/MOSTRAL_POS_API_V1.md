@@ -2,8 +2,8 @@
 
 ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
 generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
-POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas
-y POS 08 implementó la apertura, los movimientos manuales y sus consultas.
+POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas,
+POS 08 la apertura y los movimientos manuales, y POS 09 las ventas en efectivo.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -97,6 +97,28 @@ El servidor conserva la secuencia y la procedencia de cada operación.
   confirmados y `"5000.00"` de deuda nueva. La venta vale el total y la cuenta
   incorpora sólo la parte fiada.
 
+### Alcance disponible en POS 09
+
+`POST /sales` exige `sell` y pertenencia al turno abierto. La venta debe ocurrir
+después de la apertura del turno y del inicio de la sesión autenticada, y hasta
+el momento de recepción en ARCA. La fecha comercial sigue siendo la del turno
+aunque pasen las 00:00. La secuencia es única por turno y puesto. Si
+otro UUID intenta ocupar la misma secuencia, ARCA devuelve `reconciliation_required`.
+La comprobación de huecos se hace al cerrar el turno en ARCA-58.
+
+Se guarda el reparto original, incluido efectivo entregado y vuelto, con todas
+las líneas y la revisión. `GET /sales/{sale_id}` y `GET /operations/{operation_id}`
+permiten recuperar el resultado con el mismo puesto, operador y permiso `sell`,
+incluso desde una sesión nueva. El precio y el redondeo quedan como se calcularon
+al vender. Una revisión posterior se usa sólo en las ventas que la declaran.
+
+Los pagos electrónicos pendientes, inciertos o sin evidencia verificable reciben
+`422 electronic_unverified`. La referencia y el estado `confirmed` que declara
+el puesto se conservan en su comando local para conciliación. El servidor sólo
+devuelve recibo cuando confirma el reparto completo. La verificación electrónica
+queda para su integración y la parte fiada se habilita en ARCA-57. El envío de
+ventas tomadas sin conexión se incorpora con su autorización de origen en POS 18.
+
 ## Caja y Fiados
 
 - Cada cajón tiene un turno abierto y un fondo común, incluso con dos puestos.
@@ -120,9 +142,9 @@ El servidor conserva la secuencia y la procedencia de cada operación.
   exige el último número de venta confirmado de cada puesto y una cola sin
   pendientes. Un puesto sin ventas informa 0. Los huecos, estaciones ausentes
   o ventas tardías requieren conciliación.
-- En POS 08, `expected_cash` refleja fondo, ingresos y retiros manuales. Si el
-  retiro deja un esperado negativo, el signo queda visible para conciliar.
-  Las ventas y el cierre se incorporan en ARCA-55 y ARCA-58, respectivamente.
+- En POS 09, `expected_cash` incluye fondo, ingresos, retiros manuales y
+  efectivo neto de las ventas confirmadas. Si el retiro deja un esperado
+  negativo, el signo queda visible para conciliar. El cierre se incorpora en ARCA-58.
 - Una venta fiada confirma juntos el snapshot, el reparto, el movimiento del
   cajón y el movimiento de Fiados que corresponda. ARCA serializa el cambio de
   saldo por cuenta y conserva el vínculo con la venta. Un abono posterior
@@ -197,6 +219,9 @@ acepta diez reenvíos idénticos y rechaza el mismo ID con otro contenido. El
 doble funciona en memoria. `tests/test_mostral_pos_cash.py` ejercita los endpoints
 de caja con PostgreSQL descartable, aperturas y movimientos simultáneos,
 permisos, doble envío, cambio de día y egresos existentes.
+`tests/test_mostral_pos_sales.py` prueba el guardado y la recuperación de ventas
+contra PostgreSQL, con peticiones simultáneas, conflictos, fallo intermedio y
+reversión, cambio de revisión de catálogo y conciliación del efectivo neto.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego

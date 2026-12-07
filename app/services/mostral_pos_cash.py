@@ -11,14 +11,15 @@ from sqlalchemy import and_, case, func, select
 from app.models.billing import utcnow
 from app.models.business import BusinessEntry
 from app.models.mostral_pos import (
-    PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation, PosOperation, PosStation,
+    PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation, PosOperation, PosSale, PosStation,
 )
 from app.services.mostral_pos_access import Permission
 from contracts.mostral_pos.v1.models import CashShift, Receipt
 
 BUENOS_AIRES = ZoneInfo("America/Argentina/Buenos_Aires")
 SHIFT_PERMISSIONS = frozenset((Permission.SELL, Permission.OPEN_CASH, Permission.MOVE_CASH, Permission.CLOSE_CASH))
-RECEIPT_PERMISSIONS = {"open_shift": Permission.OPEN_CASH, "cash_movement": Permission.MOVE_CASH}
+RECEIPT_PERMISSIONS = {"open_shift": Permission.OPEN_CASH, "cash_movement": Permission.MOVE_CASH,
+                       "sale": Permission.SELL}
 
 
 class PosCashError(Exception):
@@ -136,10 +137,11 @@ def read_shift(db, principal, shift_id):
     net_movements = select(func.coalesce(func.sum(case(
         (PosCashMovement.kind == "deposit", PosCashMovement.amount), else_=-PosCashMovement.amount)), 0)
     ).where(PosCashMovement.shift_id == PosCashShift.id).scalar_subquery()
+    net_sales = select(func.coalesce(func.sum(PosSale.cash_amount), 0)).where(
+        PosSale.shift_id == PosCashShift.id).scalar_subquery()
+    expected_cash = PosCashShift.opening_cash + net_movements + net_sales
     row = db.execute(_member_shifts(principal).where(PosCashShift.id == UUID(shift_id))
-                     .add_columns((PosCashShift.opening_cash + net_movements).label("expected"),
-                                  (PosCashShift.counted_cash - PosCashShift.opening_cash - net_movements)
-                                  .label("difference"))).one_or_none()
+                     .add_columns(expected_cash, PosCashShift.counted_cash - expected_cash)).one_or_none()
     if row is None:
         raise PosCashError(404, "not_found", "No encontramos ese turno para este puesto.")
     shift, expected, difference = row
@@ -150,11 +152,16 @@ def read_shift(db, principal, shift_id):
                      difference=None if difference is None else format(difference, ".2f"))
 
 
-def record_movement(db, principal, command, operation_id, _received_at):
-    shift = db.scalar(_member_shifts(principal).where(PosCashShift.id == UUID(command.shift_id))
+def lock_member_shift(db, principal, shift_id):
+    shift = db.scalar(_member_shifts(principal).where(PosCashShift.id == UUID(shift_id))
                       .with_for_update(of=PosCashShift, key_share=True))
     if shift is None:
         raise PosCashError(404, "not_found", "No encontramos ese turno para este puesto.")
+    return shift
+
+
+def record_movement(db, principal, command, operation_id, _received_at):
+    shift = lock_member_shift(db, principal, command.shift_id)
     if shift.closed_at is not None:
         raise PosCashError(409, "shift_conflict", "El turno está cerrado.")
     amount = Decimal(command.amount)

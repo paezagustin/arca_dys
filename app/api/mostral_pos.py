@@ -16,10 +16,22 @@ from app.services.mostral_pos_access import (
 from app.services.mostral_pos_cash import (
     PosCashError, confirm_operation, open_shift, read_receipt, read_shift, record_movement, session_drawer,
 )
-from contracts.mostral_pos.v1.models import CashMovementCommand, CashShift, Id, OpenShiftCommand, Receipt
+from app.services.mostral_pos_sales import read_sale, record_sale
+from contracts.mostral_pos.v1.models import (
+    CashMovementCommand, CashShift, Id, OpenShiftCommand, Receipt, SaleCommand, SaleRecord,
+)
 
 router = APIRouter(prefix=PREFIX)
 logger = logging.getLogger(__name__)
+COMMAND_ERRORS = {
+    "invalid_cash_movement": "Revisá el importe y el motivo del movimiento.",
+    "line_amount_mismatch": "Un importe no coincide con el precio y la cantidad de la línea.",
+    "sale_total_mismatch": "El total no coincide con la suma de las líneas.",
+    "payment_total_mismatch": "Los cobros deben ser positivos y sumar el total de la venta.",
+    "cash_change_mismatch": "El efectivo entregado menos el vuelto debe coincidir con el importe en efectivo.",
+    "duplicate_payment": "Hay un componente de cobro repetido.",
+    "customer_required": "La parte fiada requiere una cuenta.",
+}
 
 
 def error_response(status, code, message):
@@ -78,9 +90,13 @@ def json_command(model):
         try:
             return model.model_validate_json(await request.body())
         except ValidationError as exc:
-            if any(str(error.get("ctx", {}).get("error")) == "invalid_cash_movement"
-                   for error in exc.errors(include_input=False)):
-                raise PosCashError(422, "invalid_cash_movement", "Revisá el importe y el motivo del movimiento.") from None
+            for error in exc.errors(include_input=False):
+                code = str(error.get("ctx", {}).get("error"))
+                if code in COMMAND_ERRORS:
+                    raise PosCashError(422, code, COMMAND_ERRORS[code]) from None
+                location = error["loc"]
+                if location[:1] == ("payments",) and location[-1] == "status":
+                    raise PosCashError(422, "electronic_unverified", "El cobro electrónico no está confirmado.") from None
             raise PosCashError(422, "invalid_request", "Revisá los datos de la solicitud.") from None
 
     return parse
@@ -179,6 +195,21 @@ def add_shift_movement(shift_id: Id, response: Response,
 
 
 @router.get("/operations/{operation_id}")
-def get_cash_receipt(operation_id: Id, principal: Principal = Depends(authenticated_pos),
-                     db: Session = Depends(get_db)) -> Receipt:
+def get_operation_receipt(operation_id: Id, principal: Principal = Depends(authenticated_pos),
+                          db: Session = Depends(get_db)) -> Receipt:
     return read_receipt(db, principal, operation_id)
+
+
+@router.post("/sales", status_code=201)
+def create_sale(response: Response, principal: Principal = Depends(require_permission(Permission.SELL)),
+                command: SaleCommand = Depends(json_command(SaleCommand)), db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "sale", record_sale)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.get("/sales/{sale_id}")
+def get_sale(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+             db: Session = Depends(get_db)) -> SaleRecord:
+    return read_sale(db, principal, sale_id)
