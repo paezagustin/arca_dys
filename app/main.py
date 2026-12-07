@@ -16,9 +16,12 @@ from alembic.script import ScriptDirectory
 from app.core.config import ENV, INTEGRATIONS_MODE
 from app.core.database import engine
 from app.core.logging import setup_logging
+from app.core.mostral_pos import is_pos_path, private_transport_allowed
 from app.services.dys_catalog import configured_fetch
 from app.api import invoice, mp, page, page_reports_statistics
 from app.api import access, business, dashboard, registers, credits, restock, settings as settings_routes
+from app.api import mostral_pos
+from app.services.mostral_pos_access import AccessDenied
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -69,6 +72,8 @@ app.include_router(dashboard.router)
 app.include_router(registers.router)
 app.include_router(credits.router)
 app.include_router(restock.router)
+app.include_router(mostral_pos.router)
+app.add_exception_handler(AccessDenied, mostral_pos.access_error)
 assets = Path(__file__).resolve().parent / "assets"
 if assets.is_dir():
     app.mount("/assets", StaticFiles(directory=assets), name="assets")
@@ -92,7 +97,10 @@ def health():
 
 @app.middleware("http")
 async def privacy_headers(request, call_next):
-    response = await call_next(request)
+    if is_pos_path(request.scope["path"]) and not private_transport_allowed(request):
+        response = mostral_pos.error_response(404, "not_found", "No encontramos esa ruta.")
+    else:
+        response = await call_next(request)
     if getattr(request.state, "new_session_token", None):
         from app.services.access import COOKIE
         response.set_cookie(COOKIE, request.state.new_session_token, max_age=43200,
@@ -118,16 +126,22 @@ def error_response(request, status, message, headers=None):
 
 @app.exception_handler(StarletteHTTPException)
 async def http_error(request, error):
+    if is_pos_path(request.scope["path"]) and error.status_code == 404:
+        return mostral_pos.error_response(404, "not_found", "No encontramos esa operación.")
     message = error.detail if isinstance(error.detail, str) else "Revisá los datos y volvé a intentarlo"
     return error_response(request, error.status_code, message, error.headers)
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
+    if is_pos_path(request.scope["path"]):
+        return mostral_pos.error_response(422, "invalid_request", "Revisá los datos de la solicitud.")
     return error_response(request, 422, "Revisá los filtros y los datos del formulario; algún valor no es válido.")
 
 
 @app.exception_handler(Exception)
 async def unexpected_error(request, error):
     logger.error("Error web inesperado | tipo=%s", type(error).__name__)
+    if is_pos_path(request.scope["path"]):
+        return mostral_pos.error_response(503, "temporarily_unavailable", "La operación no pudo confirmarse.")
     return error_response(request, 500, "La operación no pudo confirmarse. Si estabas facturando, revisá las solicitudes guardadas antes de repetirla.")

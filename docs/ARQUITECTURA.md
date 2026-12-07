@@ -124,6 +124,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0018_credit_updates | Celular opcional, versión y baja lógica de movimiento. UPDATE controlado con evidencia antes/después por trigger en credit_movement_changes inmutable; conserva identidad/secuencia/tipo y fuente legada. |
 | 0022_restock | Seis tablas aditivas para productos, proveedores asociados, faltantes, pedidos y estado de sincronización. El downgrade se admite con las tablas nuevas vacías. |
 | 0023_restock_catalog | Estados de ficha y categoría de Dulce y Salado, descripción de origen en los pedidos y marcas de sincronización. Las columnas nuevas quedan en NULL para los registros anteriores. |
+| 0024_mostral_pos_access | Puestos y operadores, sesiones ligadas al puesto con ventana de efectivo y auditoría de acceso. Migración aditiva. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |
@@ -177,6 +178,8 @@ Sesiones opacas hasheadas, expiración, roles y CSRF; Facturación, Gestión, Re
 permiten uso anónimo; las demás secciones requieren admin. Health/assets públicos; webhooks usan su propio contrato. CSP sin
 CDN ni scripts inline, límites de cuerpo, salidas HTML escapadas y
 errores sin SQL/credenciales. CSS/JS versionados evitan estilos antiguos al actualizar.
+La API Mostral POS exige transporte privado, dos credenciales y autorización
+por operación. Sus sesiones y auditoría tienen tablas propias. [Acceso Mostral POS](MOSTRAL_POS_ACCESO.md)
 No se agregan exportadores de telemetría ni servicios externos de observabilidad.
 Dependencias directas en requirements.in y resolución fijada en requirements.txt;
 se conserva SQLAlchemy 2.0 y se eliminan pymysql/SDK MP que ya no se utilizan.

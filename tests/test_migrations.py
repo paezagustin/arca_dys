@@ -145,6 +145,27 @@ def test_catalog_rollback_preserves_synced_state(scratch_database):
         assert connection.scalar(text("SELECT watermark IS NOT NULL FROM restock_catalog_sync")) is True
 
 
+def test_pos_access_rollback_preserves_enrolled_stations(scratch_database):
+    migrate(scratch_database, "0023_restock_catalog")
+    with scratch_database.begin() as connection:
+        connection.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('local', 'simulado', 'admin')"))
+    migrate(scratch_database)
+    migrate(scratch_database, "0023_restock_catalog", downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.scalar(text("SELECT username FROM users")) == "local"
+        assert "pos_stations" not in inspect(connection).get_table_names()
+    migrate(scratch_database)
+    from sqlalchemy.orm import Session
+    from app.services.mostral_pos_access import provision_station
+    with Session(scratch_database) as db:
+        station_id, _, _ = provision_station(db, name="Puesto de prueba")
+    with pytest.raises(RuntimeError, match="descartaría registros de acceso de Mostral POS"):
+        migrate(scratch_database, "0023_restock_catalog", downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.scalar(text("SELECT id FROM pos_stations")) == station_id
+        assert connection.scalar(text("SELECT username FROM users")) == "local"
+
+
 def test_existing_export_adopts_without_losing_rows(scratch_database):
     load_export(scratch_database)
     with scratch_database.begin() as connection:

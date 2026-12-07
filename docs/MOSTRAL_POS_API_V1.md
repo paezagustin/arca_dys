@@ -2,8 +2,9 @@
 
 ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
 generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
-Este contrato define los mensajes y sus invariantes para POS 02. Las rutas,
-la autenticación y la persistencia corresponden a los pasos de implementación.
+Este contrato define los mensajes de negocio y sus invariantes para POS 02.
+POS 07 implementa las sesiones privadas y los permisos por operación.
+[Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
 ## Intercambio y compatibilidad
@@ -12,6 +13,8 @@ la autenticación y la persistencia corresponden a los pasos de implementación.
   Cada operación y consulta requiere un puesto habilitado y permiso del
   operador. ARCA valida los IDs contra la identidad autenticada. La sesión
   anónima de la web y el token de catálogo tienen sus propios contratos.
+  El inicio de sesión usa `POST /session` con el token del puesto. Las demás
+  solicitudes envían ese token y el token de operador ligado al puesto.
 - La versión mayor va en el prefijo. Los clientes deben tolerar campos de
   respuesta adicionales y preservar el comando enviado. En v1 se rechazan
   campos desconocidos de escritura. Un cambio que altera campos obligatorios,

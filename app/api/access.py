@@ -7,6 +7,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from app.core import config
 from app.core.database import get_db
+from app.core.mostral_pos import is_pos_path
 from app.services.access import COOKIE, authenticate, start_session, lookup_session
 from app.web import templates
 
@@ -26,8 +27,9 @@ def public_path(path):
 
 
 async def require_web_access(request: Request, db: Session = Depends(get_db)):
-    path = request.url.path
-    if path in {"/login", "/health"} or path.startswith("/mp/webhook") or path.startswith("/assets/"):
+    path = request.scope["path"]
+    if (path in {"/login", "/health"} or path.startswith("/mp/webhook")
+            or path.startswith("/assets/") or is_pos_path(path)):
         return
     identity = lookup_session(db, request.cookies.get(COOKIE))
     if not identity:
