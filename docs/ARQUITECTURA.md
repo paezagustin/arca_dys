@@ -44,6 +44,13 @@ El contrato v1 especifica los mensajes privados de venta, caja y Fiados para
 puestos Windows. Incluye esquemas y casos de prueba independientes del servidor.
 [Contrato Mostral POS v1](MOSTRAL_POS_API_V1.md)
 
+La apertura bloquea el cajón y fija los puestos que comparten el turno. La
+fecha comercial se calcula en Buenos Aires en el momento de recepción. El
+registro `pos_operations` conserva la identidad, huella del comando y recibo.
+El turno o movimiento se confirma en la misma transacción y un reenvío
+autorizado recupera el recibo original. Los retiros pueden enlazar un egreso de
+Gestión mediante una referencia única. [Configuración de cajones](MOSTRAL_POS_ACCESO.md#alta-renovación-y-baja-en-desarrollo)
+
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
 versión de ajustes y vencimiento. TODO resuelve todo el filtro en el servidor;
@@ -125,6 +132,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0022_restock | Seis tablas aditivas para productos, proveedores asociados, faltantes, pedidos y estado de sincronización. El downgrade se admite con las tablas nuevas vacías. |
 | 0023_restock_catalog | Estados de ficha y categoría de Dulce y Salado, descripción de origen en los pedidos y marcas de sincronización. Las columnas nuevas quedan en NULL para los registros anteriores. |
 | 0024_mostral_pos_access | Puestos y operadores, sesiones ligadas al puesto con ventana de efectivo y auditoría de acceso. Migración aditiva. |
+| 0025_mostral_pos_cash | Cajones, turnos, composición por puesto, recibos y movimientos manuales. La asignación de puestos existentes queda en NULL. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

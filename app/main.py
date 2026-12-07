@@ -22,6 +22,7 @@ from app.api import invoice, mp, page, page_reports_statistics
 from app.api import access, business, dashboard, registers, credits, restock, settings as settings_routes
 from app.api import mostral_pos
 from app.services.mostral_pos_access import AccessDenied
+from app.services.mostral_pos_cash import PosCashError
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -74,6 +75,7 @@ app.include_router(credits.router)
 app.include_router(restock.router)
 app.include_router(mostral_pos.router)
 app.add_exception_handler(AccessDenied, mostral_pos.access_error)
+app.add_exception_handler(PosCashError, mostral_pos.cash_error)
 assets = Path(__file__).resolve().parent / "assets"
 if assets.is_dir():
     app.mount("/assets", StaticFiles(directory=assets), name="assets")

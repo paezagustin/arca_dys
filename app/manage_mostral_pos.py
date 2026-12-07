@@ -11,6 +11,7 @@ from app.core.database import engine
 from app.services.mostral_pos_access import (
     Permission, provision_operator, provision_station, revoke_operator, revoke_station, update_operator,
 )
+from app.services.mostral_pos_cash import assign_station, create_cash_register
 
 
 def _password():
@@ -26,6 +27,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="action", required=True)
     subcommands.add_parser("create-station").add_argument("name")
+    subcommands.add_parser("create-register").add_argument("name")
+    assignment = subcommands.add_parser("assign-register")
+    assignment.add_argument("station", type=UUID)
+    assignment.add_argument("register", type=UUID)
+    subcommands.add_parser("unassign-register").add_argument("station", type=UUID)
     for action in ("renew-station", "revoke-station", "renew-operator", "revoke-operator"):
         subcommands.add_parser(action).add_argument("identity", type=UUID)
     create = subcommands.add_parser("create-operator")
@@ -44,6 +50,11 @@ def main():
                                                              station_id=getattr(args, "identity", None))
                 print(f"Puesto {identity} | Vence {expires.isoformat()}")
                 print(f"Token de puesto (se muestra una sola vez): {token}")
+            elif args.action == "create-register":
+                print(f"Cajón creado: {create_cash_register(db, args.name)}")
+            elif args.action in {"assign-register", "unassign-register"}:
+                assign_station(db, args.station, getattr(args, "register", None))
+                print("Asignación del puesto actualizada.")
             elif args.action == "create-operator":
                 identity = provision_operator(db, username=args.username, password=_password(),
                                               permissions=args.permissions)

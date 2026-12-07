@@ -1,11 +1,11 @@
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -13,6 +13,10 @@ from app.core.mostral_pos import PREFIX
 from app.services.mostral_pos_access import (
     AccessDenied, Permission, Principal, authenticate_session, authenticate_station, end_session, start_session,
 )
+from app.services.mostral_pos_cash import (
+    PosCashError, confirm_operation, open_shift, read_receipt, read_shift, record_movement, session_drawer,
+)
+from contracts.mostral_pos.v1.models import CashMovementCommand, CashShift, Id, OpenShiftCommand, Receipt
 
 router = APIRouter(prefix=PREFIX)
 logger = logging.getLogger(__name__)
@@ -30,6 +34,10 @@ async def access_error(_request, error: AccessDenied):
     if error.status == 403:
         return error_response(403, "forbidden", "La operación no está autorizada.")
     return error_response(401, "authentication_required", "Se requieren credenciales válidas de puesto y operador.")
+
+
+async def cash_error(_request, error: PosCashError):
+    return error_response(error.status, error.code, str(error))
 
 
 def _single_header(request, name):
@@ -64,6 +72,20 @@ def require_permission(permission: Permission):
     return dependency
 
 
+def json_command(model):
+    async def parse(request: Request):
+        # The shared contract validates wire JSON, including RFC 3339 timestamps.
+        try:
+            return model.model_validate_json(await request.body())
+        except ValidationError as exc:
+            if any(str(error.get("ctx", {}).get("error")) == "invalid_cash_movement"
+                   for error in exc.errors(include_input=False)):
+                raise PosCashError(422, "invalid_cash_movement", "Revisá el importe y el motivo del movimiento.") from None
+            raise PosCashError(422, "invalid_request", "Revisá los datos de la solicitud.") from None
+
+    return parse
+
+
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: Annotated[str, Field(min_length=1, max_length=80)]
@@ -76,40 +98,87 @@ class OfflineCash(BaseModel):
     valid_until: datetime
 
 
+class ActiveCashShift(BaseModel):
+    shift_id: UUID
+    opened_at: datetime
+    business_date: date
+
+
 class SessionInfo(BaseModel):
     station_id: UUID
     operator_id: UUID
     expires_at: datetime
     permissions: list[Permission]
     offline_cash: OfflineCash | None
+    cash_register_id: UUID | None
+    active_cash_shift: ActiveCashShift | None
 
 
 class LoginResult(SessionInfo):
     operator_token: str
 
 
-def _session_info(principal):
+def _session_info(db, principal):
     offline = None
     if principal.offline_cash_until is not None:
         offline = OfflineCash(authorization_id=principal.session_id, valid_from=principal.issued_at,
                               valid_until=principal.offline_cash_until)
+    cash_register_id, shift = session_drawer(db, principal)
+    active_shift = ActiveCashShift(shift_id=shift.id, opened_at=shift.opened_at,
+                                   business_date=shift.business_date) if shift is not None else None
     return SessionInfo(station_id=principal.station_id, operator_id=principal.operator_id,
-                       expires_at=principal.expires_at, permissions=sorted(principal.permissions), offline_cash=offline)
+                       expires_at=principal.expires_at, permissions=sorted(principal.permissions), offline_cash=offline,
+                       cash_register_id=cash_register_id, active_cash_shift=active_shift)
 
 
 @router.post("/session", status_code=201)
 def login(form: Login, request: Request, db: Session = Depends(get_db)) -> LoginResult:
     station = authenticate_station(db, _station_token(request), for_login=True)
     token, principal = start_session(db, station, form.username, form.password.get_secret_value())
-    return LoginResult(**_session_info(principal).model_dump(), operator_token=token)
+    return LoginResult(**_session_info(db, principal).model_dump(), operator_token=token)
 
 
 @router.get("/session")
-def session_info(principal: Principal = Depends(authenticated_pos)) -> SessionInfo:
-    return _session_info(principal)
+def session_info(principal: Principal = Depends(authenticated_pos), db: Session = Depends(get_db)) -> SessionInfo:
+    return _session_info(db, principal)
 
 
 @router.delete("/session", status_code=204)
 def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     end_session(db, _authenticate(request, db, for_logout=True))
     return Response(status_code=204)
+
+
+@router.post("/cash-shifts", status_code=201)
+def create_shift(response: Response, principal: Principal = Depends(require_permission(Permission.OPEN_CASH)),
+                 command: OpenShiftCommand = Depends(json_command(OpenShiftCommand)),
+                 db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "open_shift", open_shift)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.get("/cash-shifts/{shift_id}")
+def get_cash_shift(shift_id: Id, principal: Principal = Depends(authenticated_pos),
+                   db: Session = Depends(get_db)) -> CashShift:
+    return read_shift(db, principal, shift_id)
+
+
+@router.post("/cash-shifts/{shift_id}/movements", status_code=201)
+def add_shift_movement(shift_id: Id, response: Response,
+                       principal: Principal = Depends(require_permission(Permission.MOVE_CASH)),
+                       command: CashMovementCommand = Depends(json_command(CashMovementCommand)),
+                       db: Session = Depends(get_db)) -> Receipt:
+    if shift_id != command.shift_id:
+        raise PosCashError(422, "invalid_request", "El turno del cuerpo debe coincidir con el de la ruta.")
+    result, replay = confirm_operation(db, principal, command, "cash_movement", record_movement)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.get("/operations/{operation_id}")
+def get_cash_receipt(operation_id: Id, principal: Principal = Depends(authenticated_pos),
+                     db: Session = Depends(get_db)) -> Receipt:
+    return read_receipt(db, principal, operation_id)

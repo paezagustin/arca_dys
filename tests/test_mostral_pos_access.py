@@ -73,7 +73,9 @@ def test_sessions_bind_two_stations_and_three_operators_without_disclosing_clien
         assert response.headers["Cache-Control"] == "no-store"
         assert "set-cookie" not in response.headers
         secret = data.pop("operator_token")
-        assert set(data) == {"station_id", "operator_id", "permissions", "expires_at", "offline_cash"}
+        assert set(data) == {"station_id", "operator_id", "permissions", "expires_at", "offline_cash",
+                             "cash_register_id", "active_cash_shift"}
+        assert data["cash_register_id"] is None and data["active_cash_shift"] is None
         assert data["station_id"] == str(station[0])
         assert data["operator_id"] == str(operators[username])
         assert data["permissions"] == sorted(GRANTS[username])

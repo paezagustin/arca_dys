@@ -1,4 +1,4 @@
-"""Formatos de intercambio de ARCA-52. Este módulo no se carga en la aplicación web."""
+"""Formatos de intercambio compartidos por ARCA y los clientes del POS."""
 
 import json
 from datetime import date
@@ -155,7 +155,8 @@ class CashMovementCommand(WithShift):
 
     @model_validator(mode="after")
     def check_movement(self):
-        if Decimal(self.amount) <= 0 or (self.expense_id is not None and self.kind != "withdrawal"):
+        if (Decimal(self.amount) <= 0 or not self.reason.strip() or "\x00" in self.reason
+                or (self.expense_id is not None and self.kind != "withdrawal")):
             raise ValueError("invalid_cash_movement")
         return self
 

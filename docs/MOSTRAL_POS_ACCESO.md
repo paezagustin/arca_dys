@@ -37,11 +37,15 @@ Enviar el token de puesto exclusivamente en `X-Mostral-Station-Token`.
 | `DELETE /session` | Las mismas dos credenciales | `204`. Revoca esa sesión y su ventana de efectivo |
 
 El estado incluye `station_id`, `operator_id`, `permissions`, `expires_at` y
-`offline_cash`. Los IDs son UUID v4. Las fechas se devuelven con zona horaria.
+`offline_cash`. Para permisos de venta o de caja, `cash_register_id` identifica
+el cajón asignado y `active_cash_shift` contiene su `shift_id`, `opened_at` y
+`business_date`. Estos campos pueden ser `null` si no hay cajón o turno,
+respectivamente, o si falta permiso. Los IDs son UUID v4. Las fechas se devuelven
+con zona horaria.
 `offline_cash` es `null` si falta `sell`. Con ese permiso contiene
 `authorization_id`, `valid_from` y `valid_until`. El ID identifica la ventana
-y carece de valor como credencial. El estado contiene únicamente datos de
-autorización. La respuesta de alta es la única que devuelve el token de operador.
+y carece de valor como credencial. La respuesta de alta es la única que devuelve
+el token de operador.
 
 Un puesto vence a los 90 días. La sesión de operador dura hasta 12 horas, con
 tope en el vencimiento del puesto. Para renovarla, volver a iniciar sesión en
@@ -82,7 +86,12 @@ tabla se verifican en el servidor. Cada tarea de negocio incorpora su endpoint.
 
 La ventana de efectivo dura hasta cuatro horas desde el ingreso en línea, con
 tope en los vencimientos de sesión y puesto. Su inicio es inclusivo y su fin
-exclusivo. Mostral deberá exigir además turno previamente autorizado, revisión
+exclusivo. Mostral deberá obtener en línea una misma respuesta de sesión con
+`offline_cash` y `active_cash_shift`, y conservar `authorization_id`, `shift_id`,
+`cash_register_id`, `station_id`, `operator_id`, `business_date` y los límites de
+la ventana junto a la autorización local. El primer instante utilizable es el
+mayor entre `valid_from` y `opened_at`. Si falta alguno de los dos objetos, el
+puesto debe ponerse en línea antes de operar. Mostral exige además una revisión
 válida del catálogo y secuencia local persistida. Durante la caída sólo se
 admite efectivo. Fiado, abonos, pagos electrónicos y operaciones de caja
 requieren conexión. Una ventana vencida o un reloj dudoso detienen nuevas
@@ -97,8 +106,8 @@ credencial permanente, cambiar permisos o cerrar la sesión original invalida
 sus ventanas afectadas. El puesto desconectado conoce una revocación al volver
 a conectar. El servidor verifica aparte el turno, la revisión, la secuencia y
 las discrepancias del reloj antes de confirmar. Un registro sin autorización
-vigente para su hora requiere conciliación. La cola, el contrato de turno
-desconectado y la recepción de ventas se incorporan en sus tareas.
+vigente para su hora requiere conciliación. La cola y la recepción de ventas se
+incorporan en sus tareas.
 
 ## Alta, renovación y baja en desarrollo
 
@@ -123,6 +132,13 @@ sigue a `python -m app.manage_mostral_pos` por la acción correspondiente.
 | `set-permissions UUID sell read_credit` | Reemplaza los permisos actuales y revoca las sesiones. Sin permisos después del UUID, retira todos |
 | `revoke-station UUID` | Revoca el puesto y sus sesiones |
 | `revoke-operator UUID` | Revoca el operador y sus sesiones en todos los puestos |
+| `create-register "Cajón de prueba"` | Registra un cajón físico y devuelve su UUID |
+| `assign-register UUID_PUESTO UUID_CAJÓN` | Asigna el puesto al cajón. Dos puestos pueden compartir el mismo UUID de cajón |
+| `unassign-register UUID_PUESTO` | Retira la asignación del puesto |
+
+Configurá los puestos antes de abrir el turno. La consola admite cambios de
+asignación cuando los cajones involucrados están sin turno abierto. Los puestos
+ya existentes reciben una asignación vacía al migrar a `0025_mostral_pos_cash`.
 
 La migración `0024_mostral_pos_access` agrega cuatro tablas. La auditoría de
 altas, renovaciones, bajas, permisos e inicio y cierre de sesión queda en

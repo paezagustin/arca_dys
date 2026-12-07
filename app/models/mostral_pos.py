@@ -1,7 +1,7 @@
 from uuid import uuid4
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Uuid
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Uuid, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from app.core.database import Base
 from app.models.billing import utcnow
@@ -16,6 +16,7 @@ class PosStation(Base):
     revoked_at = Column(DateTime(timezone=True))
     login_failures = Column(Integer, nullable=False, default=0)
     login_window_until = Column(DateTime(timezone=True))
+    cash_register_id = Column(Uuid, ForeignKey("pos_cash_registers.id"), index=True)
 
 
 class PosOperator(Base):
@@ -48,3 +49,58 @@ class PosAccessEvent(Base):
     operator_id = Column(Uuid, ForeignKey("pos_operators.id"))
     session_id = Column(Uuid, ForeignKey("pos_sessions.id"))
     permissions = Column(ARRAY(String(32)))
+
+
+class PosCashRegister(Base):
+    __tablename__ = "pos_cash_registers"
+    id = Column(Uuid, primary_key=True, default=uuid4)
+    name = Column(String(80), nullable=False, unique=True)
+
+
+class PosOperation(Base):
+    __tablename__ = "pos_operations"
+    id = Column(Uuid, primary_key=True)
+    station_id = Column(Uuid, ForeignKey("pos_stations.id"), nullable=False)
+    operator_id = Column(Uuid, ForeignKey("pos_operators.id"), nullable=False)
+    occurred_at = Column(DateTime(timezone=True), nullable=False)
+    command_hash = Column(String(64), nullable=False)
+    receipt = Column(JSONB, nullable=False)
+
+
+class PosCashShift(Base):
+    __tablename__ = "pos_cash_shifts"
+    __table_args__ = (
+        Index("uq_pos_cash_shifts_open", "cash_register_id", unique=True,
+              postgresql_where=text("closed_at IS NULL")),
+        CheckConstraint("opening_cash >= 0", name="ck_pos_cash_shifts_opening"),
+        CheckConstraint("(closed_at IS NULL AND counted_cash IS NULL) OR "
+                        "(closed_at IS NOT NULL AND closed_at >= opened_at "
+                        "AND counted_cash IS NOT NULL AND counted_cash >= 0)", name="ck_pos_cash_shifts_close"),
+    )
+    id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    cash_register_id = Column(Uuid, ForeignKey("pos_cash_registers.id"), nullable=False)
+    opened_at = Column(DateTime(timezone=True), nullable=False)
+    business_date = Column(Date, nullable=False)
+    opening_cash = Column(Numeric(18, 2), nullable=False)
+    closed_at = Column(DateTime(timezone=True))
+    counted_cash = Column(Numeric(18, 2))
+
+
+class PosCashShiftStation(Base):
+    __tablename__ = "pos_cash_shift_stations"
+    shift_id = Column(Uuid, ForeignKey("pos_cash_shifts.id"), primary_key=True)
+    station_id = Column(Uuid, ForeignKey("pos_stations.id"), primary_key=True)
+
+
+class PosCashMovement(Base):
+    __tablename__ = "pos_cash_movements"
+    __table_args__ = (
+        CheckConstraint("kind IN ('deposit', 'withdrawal') AND amount > 0", name="ck_pos_cash_movements_amount"),
+        CheckConstraint("expense_id IS NULL OR kind = 'withdrawal'", name="ck_pos_cash_movements_expense"),
+    )
+    id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    shift_id = Column(Uuid, ForeignKey("pos_cash_shifts.id"), nullable=False, index=True)
+    kind = Column(String(10), nullable=False)
+    amount = Column(Numeric(18, 2), nullable=False)
+    reason = Column(String(200), nullable=False)
+    expense_id = Column(Integer, ForeignKey("business_entries.id"), unique=True)

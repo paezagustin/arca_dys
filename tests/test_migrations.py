@@ -166,6 +166,27 @@ def test_pos_access_rollback_preserves_enrolled_stations(scratch_database):
         assert connection.scalar(text("SELECT username FROM users")) == "local"
 
 
+def test_pos_cash_upgrade_preserves_stations_and_rollback_guards_registers(scratch_database):
+    access = "0024_mostral_pos_access"
+    migrate(scratch_database, access)
+    with scratch_database.begin() as connection:
+        station = connection.execute(text("INSERT INTO pos_stations (id, name, token_hash, expires_at, login_failures) "
+                                          "VALUES (gen_random_uuid(), 'Simulado', 'huella', now(), 0) RETURNING *")).one()
+    migrate(scratch_database)
+    with scratch_database.connect() as connection:
+        assert connection.execute(text("SELECT * FROM pos_stations")).one() == (*station, None)
+    migrate(scratch_database, access, downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.execute(text("SELECT * FROM pos_stations")).one() == station
+    migrate(scratch_database)
+    with scratch_database.begin() as connection:
+        connection.execute(text("INSERT INTO pos_cash_registers (id, name) VALUES (gen_random_uuid(), 'Cajón simulado')"))
+    with pytest.raises(RuntimeError, match="descartaría registros de caja"):
+        migrate(scratch_database, access, downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.scalar(text("SELECT name FROM pos_cash_registers")) == "Cajón simulado"
+
+
 def test_existing_export_adopts_without_losing_rows(scratch_database):
     load_export(scratch_database)
     with scratch_database.begin() as connection:

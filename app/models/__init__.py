@@ -11,7 +11,10 @@ from app.models.data_import import DataImport, LegacyImportRow, LegacyImportSupp
 from app.models.registers import SalaryPayment, CustomerCredit
 from app.models.credits import CreditCustomer, CreditMovement, CreditLegacyLink, CreditMovementChange
 from app.models.restock import RestockProduct, RestockProductSupplier, RestockNeed, SupplierOrder, SupplierOrderLine, RestockCatalogSync
-from app.models.mostral_pos import PosAccessEvent, PosOperator, PosSession, PosStation
+from app.models.mostral_pos import (
+    PosAccessEvent, PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation, PosOperation,
+    PosOperator, PosSession, PosStation,
+)
 __all__ = [
     "Payment",
     "Invoice",

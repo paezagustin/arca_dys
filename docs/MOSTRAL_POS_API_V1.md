@@ -2,8 +2,8 @@
 
 ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
 generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
-Este contrato define los mensajes de negocio y sus invariantes para POS 02.
-POS 07 implementa las sesiones privadas y los permisos por operación.
+POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas
+y POS 08 implementó la apertura, los movimientos manuales y sus consultas.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -21,8 +21,8 @@ POS 07 implementa las sesiones privadas y los permisos por operación.
   escalas, significados o la regla de reenvío requiere otra versión mayor.
 - El paquete versionado publica los esquemas JSON Schema 2020-12 y los
   mensajes ficticios. Los nombres de la tabla apuntan a `#/$defs/<nombre>`.
-  Las validaciones entre campos se ejecutan en Python y serán autoritativas en
-  ARCA. Mostral puede usar el esquema y los ejemplos para su transporte sin
+  ARCA aplica las validaciones entre campos de los modelos compartidos.
+  Mostral puede usar el esquema y los ejemplos para su transporte sin
   importar los servicios financieros de ARCA.
   [Esquema](../contracts/mostral_pos/v1/schema.json)
   · [Ejemplos](../contracts/mostral_pos/v1/examples.json)
@@ -100,9 +100,19 @@ El servidor conserva la secuencia y la procedencia de cada operación.
 ## Caja y Fiados
 
 - Cada cajón tiene un turno abierto y un fondo común, incluso con dos puestos.
-  El retiro vinculado a un egreso de Gestión conserva su `expense_id` y afecta
-  el cajón una vez. Se guarda el motivo del movimiento y se valida su permiso.
-  Registrar un retiro no vuelve a cargar el gasto en Gestión.
+  ARCA fija el conjunto de puestos al abrir el turno. Una apertura incompatible
+  recibe `409 shift_conflict`. El puesto consulta el turno del cajón con
+  `GET /session`. Abrir el turno requiere `open_cash`. Los ingresos y retiros
+  requieren `move_cash` y un motivo con texto. `GET /cash-shifts/{shift_id}`
+  exige pertenencia al turno y alguno de `sell`, `open_cash`, `move_cash` o
+  `close_cash`. `GET /operations/{operation_id}` exige el puesto, operador y
+  permiso de la operación original. Se puede recuperar desde una sesión nueva.
+- Un retiro con `expense_id` enlaza un egreso vigente de Gestión del mismo
+  importe exacto. Si falta, es una venta, está dado de baja, difiere en importe
+  o tiene otro retiro vinculado, ARCA devuelve `409 reconciliation_required`.
+  La referencia es única entre cajones. El retiro conserva su propio importe y
+  el egreso conserva el suyo. Las ediciones posteriores del egreso dejan intacto
+  el retiro confirmado. El movimiento afecta el esperado del turno una sola vez.
 - El esperado suma fondo, ventas en efectivo, cobranzas de deuda en efectivo
   e ingresos. Resta retiros y los reintegros en efectivo cuando se incorporen.
   El arqueo devuelve efectivo contado y `difference = counted_cash - expected_cash`.
@@ -110,6 +120,9 @@ El servidor conserva la secuencia y la procedencia de cada operación.
   exige el último número de venta confirmado de cada puesto y una cola sin
   pendientes. Un puesto sin ventas informa 0. Los huecos, estaciones ausentes
   o ventas tardías requieren conciliación.
+- En POS 08, `expected_cash` refleja fondo, ingresos y retiros manuales. Si el
+  retiro deja un esperado negativo, el signo queda visible para conciliar.
+  Las ventas y el cierre se incorporan en ARCA-55 y ARCA-58, respectivamente.
 - Una venta fiada confirma juntos el snapshot, el reparto, el movimiento del
   cajón y el movimiento de Fiados que corresponda. ARCA serializa el cambio de
   saldo por cuenta y conserva el vínculo con la venta. Un abono posterior
@@ -181,8 +194,9 @@ La suite del contrato valida el esquema publicado, los comandos y respuestas de
 ejemplo, los repartos, la deuda, el arqueo compartido y el redondeo. El doble de
 prueba conserva el recibo al perder la respuesta, permite recuperarlo por ID,
 acepta diez reenvíos idénticos y rechaza el mismo ID con otro contenido. El
-doble funciona en memoria. La recepción HTTP, la concurrencia de escrituras y
-la atomicidad del POS quedan para sus tareas de servidor.
+doble funciona en memoria. `tests/test_mostral_pos_cash.py` ejercita los endpoints
+de caja con PostgreSQL descartable, aperturas y movimientos simultáneos,
+permisos, doble envío, cambio de día y egresos existentes.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego
