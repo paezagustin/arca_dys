@@ -1,0 +1,187 @@
+# Contrato privado Mostral POS v1
+
+ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
+generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
+Este contrato define los mensajes y sus invariantes para POS 02. Las rutas,
+la autenticación y la persistencia corresponden a los pasos de implementación.
+[ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
+
+## Intercambio y compatibilidad
+
+- Prefijo privado `/api/mostral/pos/v1`. Peticiones y respuestas JSON UTF-8.
+  Cada operación y consulta requiere un puesto habilitado y permiso del
+  operador. ARCA valida los IDs contra la identidad autenticada. La sesión
+  anónima de la web y el token de catálogo tienen sus propios contratos.
+- La versión mayor va en el prefijo. Los clientes deben tolerar campos de
+  respuesta adicionales y preservar el comando enviado. En v1 se rechazan
+  campos desconocidos de escritura. Un cambio que altera campos obligatorios,
+  escalas, significados o la regla de reenvío requiere otra versión mayor.
+- El paquete versionado publica los esquemas JSON Schema 2020-12 y los
+  mensajes ficticios. Los nombres de la tabla apuntan a `#/$defs/<nombre>`.
+  Las validaciones entre campos se ejecutan en Python y serán autoritativas en
+  ARCA. Mostral puede usar el esquema y los ejemplos para su transporte sin
+  importar los servicios financieros de ARCA.
+  [Esquema](../contracts/mostral_pos/v1/schema.json)
+  · [Ejemplos](../contracts/mostral_pos/v1/examples.json)
+
+| Método y ruta bajo el prefijo | Esquema de entrada | Resultado |
+| --- | --- | --- |
+| `POST /sales` | `SaleCommand` | `Receipt` con el ID de venta |
+| `GET /sales/{sale_id}` | UUID de venta | `SaleRecord` con el snapshot confirmado y, si corresponde, el ID de movimiento de Fiados |
+| `POST /cash-shifts` | `OpenShiftCommand` | `Receipt` con el ID del turno |
+| `GET /cash-shifts/{shift_id}` | UUID de turno | `CashShift` con estado y arqueo |
+| `POST /cash-shifts/{shift_id}/movements` | `CashMovementCommand` | `Receipt` con el ID del ingreso o retiro |
+| `POST /cash-shifts/{shift_id}/close` | `CloseShiftCommand` | `Receipt` con el ID del turno |
+| `POST /credit-customers` | `CreateCustomerCommand` | `Receipt` con el ID de la persona |
+| `GET /credit-customers?q=…&cursor=…` | Texto de búsqueda y cursor opcional | `CreditAccounts` |
+| `GET /credit-customers/{customer_id}` | ID de persona | `CreditAccount` con el saldo central |
+| `GET /credit-customers/{customer_id}/movements?cursor=…` | ID de persona y cursor opcional | `CreditMovements` |
+| `POST /credit-customers/{customer_id}/payments` | `CreditPaymentCommand` | `Receipt` con el ID del movimiento de Fiados |
+| `GET /operations/{operation_id}` | UUID de operación | `Receipt` original |
+
+Las rutas de escritura que incluyen un ID también lo reciben en el cuerpo.
+Ambos deben coincidir. Los cursores de consulta son opacos y `null` indica fin
+de lista. La búsqueda de personas admite nombre, alias o teléfono. Conserva
+homónimos con su ID individual. El alta señala coincidencias que requieren
+revisión sin vincular personas automáticamente.
+
+## Identidad y tiempos
+
+| Campo | Regla |
+| --- | --- |
+| `operation_id` | UUID v4 canónico en minúsculas, generado y persistido por quien inicia la operación. Es único en todo el prefijo, aunque cambien la ruta o el puesto. |
+| `sale_id`, `shift_id` | El ID de la venta y el ID del turno son el `operation_id` de la venta y de la apertura, respectivamente. En caja, el ID de un ingreso o retiro coincide con el de su operación. |
+| `cash_register_id`, `station_id`, `operator_id` | UUID v4 de cajón físico, puesto y operador emitidos por ARCA. Un turno puede reunir varios puestos del mismo cajón. |
+| `station_sale_seq` | Entero consecutivo desde 1 por combinación de turno y puesto. Asignarlo al guardar en forma durable la venta y su envío local. Reintentar conserva tanto la secuencia como el ID. |
+| `customer_id` | Entero positivo de `credit_customers.id`, la misma cuenta que ve el celular. Los movimientos de Fiados usan sus IDs existentes. |
+| `presentation_id`, `catalog_revision` | Valores opacos de texto de Dulce y Salado. El ID identifica la presentación. La revisión identifica la versión de catálogo aplicada al producir la venta. Se preservan literalmente, incluidos los ceros. |
+| `occurred_at`, `received_at`, `business_date` | Hora efectiva informada por el puesto en RFC 3339 con desplazamiento, hora de recepción aceptada por ARCA en UTC y fecha comercial `AAAA-MM-DD`. ARCA conserva la hora de recepción original al reenviar. |
+
+La fecha comercial de un turno es la fecha de apertura aceptada por ARCA en
+`America/Argentina/Buenos_Aires`. Una venta recibida tarde o tomada después de
+medianoche conserva su hora efectiva y su turno original. Si el turno ya está
+cerrado o hay discrepancias de horario, ARCA exige conciliación explícita.
+El servidor conserva la secuencia y la procedencia de cada operación.
+
+## Venta y cobro
+
+- Moneda ARS. En el JSON, los importes de entrada son cadenas decimales
+  canónicas de hasta 16 dígitos enteros y exactamente dos decimales, como
+  `"10000.00"`. Se calculan con `Decimal` y se guardan como numéricos exactos.
+  Las entradas monetarias se expresan en positivo salvo el fondo inicial,
+  el efectivo contado, el vuelto y los importes de línea, que admiten cero.
+  El tipo de movimiento determina el signo. Saldos y arqueos derivados
+  conservan todos sus dígitos.
+- Una línea `unit` usa unidades enteras positivas por el precio de una
+  presentación cerrada. Una línea `weight` usa gramos netos enteros positivos
+  por el precio de referencia dividido por su base en gramos. Se redondea cada
+  línea al centavo, mitad hacia arriba. Con 150 g a `"100.01"` por 100 g la línea
+  resulta `"150.02"`. Una línea `open` usa rubro, descripción e importe directo.
+  Descripción, precio, cantidad y revisión quedan como se usaron en la venta.
+- El total positivo debe ser idéntico a la suma de líneas y al reparto. El
+  componente `cash` usa `tendered - change = amount`. Sólo `amount` entra al
+  cajón. Se admite un componente de efectivo y uno de fiado por venta.
+  Las confirmaciones electrónicas se distinguen por método y referencia.
+- Los métodos electrónicos son `transfer`, `debit`, `credit_card` y
+  `mercado_pago`. El reparto sólo admite `confirmed` con referencia opaca de
+  verificación. ARCA valida la evidencia disponible antes de confirmar, y la
+  palabra `confirmed` del puesto por sí sola no acredita un pago. Un intento
+  pendiente o incierto queda separado de la venta confirmada. Las
+  adquisiciones y verificaciones externas se definen en sus tareas específicas.
+- El componente `on_account` requiere un `customer_id` existente y un importe
+  en pesos enteros expresado con `.00`, como la cuenta vigente. La venta mixta
+  de `"30000.00"` suma `"10000.00"` de efectivo, `"15000.00"` electrónicos
+  confirmados y `"5000.00"` de deuda nueva. La venta vale el total y la cuenta
+  incorpora sólo la parte fiada.
+
+## Caja y Fiados
+
+- Cada cajón tiene un turno abierto y un fondo común, incluso con dos puestos.
+  El retiro vinculado a un egreso de Gestión conserva su `expense_id` y afecta
+  el cajón una vez. Se guarda el motivo del movimiento y se valida su permiso.
+  Registrar un retiro no vuelve a cargar el gasto en Gestión.
+- El esperado suma fondo, ventas en efectivo, cobranzas de deuda en efectivo
+  e ingresos. Resta retiros y los reintegros en efectivo cuando se incorporen.
+  El arqueo devuelve efectivo contado y `difference = counted_cash - expected_cash`.
+  Mientras el turno esté abierto, contado y diferencia son `null`. El cierre
+  exige el último número de venta confirmado de cada puesto y una cola sin
+  pendientes. Un puesto sin ventas informa 0. Los huecos, estaciones ausentes
+  o ventas tardías requieren conciliación.
+- Una venta fiada confirma juntos el snapshot, el reparto, el movimiento del
+  cajón y el movimiento de Fiados que corresponda. ARCA serializa el cambio de
+  saldo por cuenta y conserva el vínculo con la venta. Un abono posterior
+  debita la deuda y sólo suma al cajón su parte en efectivo. Se valida que el
+  saldo alcance y que el total del abono sea entero. El abono es cobranza y no
+  aparece como otra venta. Los movimientos vinculados al POS se corrigen
+  mediante operaciones trazables, conservando su origen.
+- Con LAN caída, Mostral podrá guardar efectivo con turno autorizado, última
+  revisión válida y su secuencia local. Se verifica la autorización al
+  sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
+  conexión y se validan antes de operar.
+
+## Confirmación, errores y reintentos
+
+Al cobrar o registrar una operación, Mostral conserva el ID y el mensaje
+original. ARCA comprueba autorización y serializa por ID. La recepción,
+el resultado y todos los efectos propios quedan en una sola transacción.
+El primer éxito devuelve `201` y `Receipt`. Una repetición idéntica devuelve
+`200` con el mismo recibo, incluso si el catálogo o el turno cambiaron.
+
+La huella incluye tipo de operación y contenido validado completo, con claves
+de objetos ordenadas, listas en orden original, valores opcionales con su
+default y timestamps normalizados al mismo instante UTC. Se conservan cadenas
+e importes canónicos. La autorización se verifica en cada consulta o reenvío.
+Con un mismo ID y contenido distinto se devuelve `409 operation_id_conflict`
+y se conserva el resultado original.
+
+Ante respuesta perdida, primero consultar `GET /operations/{operation_id}`.
+Con `200` confirmar localmente usando el recibo. Con `404`, la operación puede
+seguir en vuelo. Reenviar sólo el mismo comando con el mismo ID y espera
+creciente. Los errores transitorios conservan la operación en cola. Los errores
+definitivos detienen el reenvío para revisión. Corregir un comando requiere
+resolver antes si la operación original se confirmó y si ya hubo un cobro.
+El reenvío de un registro nunca vuelve a cobrar ni vuelve a emitir una factura.
+
+| HTTP | Códigos de `Error` | Acción de Mostral |
+| --- | --- | --- |
+| 401 / 403 | `authentication_required` / `forbidden` | Recuperar acceso autorizado antes de continuar. |
+| 404 | `not_found` | Consultar o reenviar el mismo ID según el paso de recuperación. Si falta una cuenta o turno, revisar la referencia. |
+| 409 | `operation_in_progress` | Consultar por ID y reintentar con el mismo contenido. |
+| 409 | `operation_id_conflict`, `shift_conflict`, `reconciliation_required`, `customer_conflict` | Conservar el mensaje original y resolver el conflicto con el dato central. |
+| 422 | `invalid_request` o código de validación del modelo, como `payment_total_mismatch`, `insufficient_balance` o `electronic_unverified` | Revisar el mensaje y el estado del cobro antes de iniciar una corrección. |
+| 503 | `temporarily_unavailable` | Recuperar por ID con espera creciente. |
+
+`message` es informativo. El cliente decide por HTTP y `code`, y también
+trata timeout o corte de conexión como resultado incierto. Las operaciones
+rechazadas carecen de efectos comprometidos. La búsqueda por ID sólo expone
+recibos accesibles al solicitante.
+
+## Límites con las funciones actuales
+
+| Función | Relación con el contrato |
+| --- | --- |
+| Fiados | Reutiliza `credit_customers`, `credit_movements`, bloqueo de cuenta y cálculo central. La futura integración necesita un límite transaccional común porque el servicio de alta actual confirma por sí mismo. Conserva vínculos y fuentes heredadas. [Fiados](FIADOS.md) |
+| Gestión | El cierre manual diario conserva totales y procedencia. Un turno POS registra operaciones propias. Los egresos relacionados usan referencias para facilitar la conciliación. [Gestión](GESTION.md) |
+| Mercado Pago | El recibo comercial conserva la referencia informada. El vínculo posterior usa la identidad operativa de MP y su estado canónico, excluyendo ambigüedades históricas. [Mercado Pago](MERCADO_PAGO.md) |
+| Facturación | La operación fiscal se solicita por separado y usa la recuperación existente de solicitudes, reservas y resultados inciertos. Confirmar indicador electrónico o venta no dispara emisión. [Arquitectura](ARQUITECTURA.md#flujos-fiscales) |
+| Faltantes | La reposición, las asociaciones de proveedores y los pedidos conservan su flujo. Avisar de un faltante desde el POS tiene su propia tarea. [Faltantes](FALTANTES.md) |
+| Pedido web | La solicitud del catálogo público tiene su propia identidad y finalidad. Su creación, pausa o cancelación carece de efectos de venta, caja, Fiados y facturación. |
+
+## Pruebas reproducibles
+
+```powershell
+docker compose -f docker-compose.test.yml run --build --rm test
+docker compose -f docker-compose.test.yml run --rm --no-deps test python -m unittest discover -s tests -p test_mostral_pos_contract.py -v
+```
+
+La suite del contrato valida el esquema publicado, los comandos y respuestas de
+ejemplo, los repartos, la deuda, el arqueo compartido y el redondeo. El doble de
+prueba conserva el recibo al perder la respuesta, permite recuperarlo por ID,
+acepta diez reenvíos idénticos y rechaza el mismo ID con otro contenido. El
+doble funciona en memoria. La recepción HTTP, la concurrencia de escrituras y
+la atomicidad del POS quedan para sus tareas de servidor.
+
+Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
+primero `docker compose -f docker-compose.test.yml build test`, y luego
+`docker compose -f docker-compose.test.yml run --rm --no-deps test python -m contracts.mostral_pos.v1.models`.
+Guardar su salida estándar UTF-8 en `contracts/mostral_pos/v1/schema.json`.

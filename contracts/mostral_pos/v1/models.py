@@ -1,0 +1,286 @@
+"""Formatos de intercambio de ARCA-52. Este módulo no se carga en la aplicación web."""
+
+import json
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic.json_schema import models_json_schema
+
+
+Id = Annotated[str, StringConstraints(
+    pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)]
+AccountId = Annotated[int, Field(gt=0, le=2_147_483_647)]
+Sequence = Annotated[int, Field(ge=1, le=2_147_483_647)]
+Quantity = Annotated[int, Field(ge=1, le=999_999_999)]
+Money = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,15})\.[0-9]{2}$")]
+SignedMoney = Annotated[str, StringConstraints(
+    pattern=r"^((0|-?[1-9][0-9]*)\.[0-9]{2}|-0\.(0[1-9]|[1-9][0-9]))$"
+)]
+WholePesos = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,15}\.00$")]
+Balance = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]*)\.00$")]
+Reference = Annotated[str, StringConstraints(min_length=1, max_length=160)]
+Description = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+Phone = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{9}$")]
+CENT = Decimal("0.01")
+
+
+class ContractModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Command(ContractModel):
+    operation_id: Id
+    station_id: Id
+    operator_id: Id
+    occurred_at: AwareDatetime
+
+
+class WithShift(Command):
+    shift_id: Id
+
+
+class Line(ContractModel):
+    description: Description
+    amount: Money
+
+
+class UnitLine(Line):
+    kind: Literal["unit"]
+    presentation_id: Reference
+    units: Quantity
+    reference_price: Money
+
+    @model_validator(mode="after")
+    def check_amount(self):
+        if Decimal(self.amount) != Decimal(self.reference_price) * self.units:
+            raise ValueError("line_amount_mismatch")
+        return self
+
+
+class WeightLine(Line):
+    kind: Literal["weight"]
+    presentation_id: Reference
+    net_grams: Quantity
+    price_basis_grams: Quantity
+    reference_price: Money
+
+    @model_validator(mode="after")
+    def check_amount(self):
+        amount = Decimal(self.reference_price) * self.net_grams / self.price_basis_grams
+        if Decimal(self.amount) != amount.quantize(CENT, rounding=ROUND_HALF_UP):
+            raise ValueError("line_amount_mismatch")
+        return self
+
+
+class OpenLine(Line):
+    kind: Literal["open"]
+    category: Description
+
+
+class Cash(ContractModel):
+    method: Literal["cash"]
+    amount: Money
+    tendered: Money
+    change: Money
+
+    @model_validator(mode="after")
+    def check_change(self):
+        if Decimal(self.tendered) - Decimal(self.change) != Decimal(self.amount):
+            raise ValueError("cash_change_mismatch")
+        return self
+
+
+class Electronic(ContractModel):
+    method: Literal["transfer", "debit", "credit_card", "mercado_pago"]
+    status: Literal["confirmed"]
+    amount: Money
+    confirmation_reference: Reference
+
+
+class OnAccount(ContractModel):
+    method: Literal["on_account"]
+    amount: WholePesos
+
+
+SaleLine = Annotated[UnitLine | WeightLine | OpenLine, Field(discriminator="kind")]
+Payment = Annotated[Cash | Electronic | OnAccount, Field(discriminator="method")]
+Collection = Annotated[Cash | Electronic, Field(discriminator="method")]
+
+
+def validate_payments(payments, total):
+    amounts = [Decimal(payment.amount) for payment in payments]
+    if any(amount <= 0 for amount in amounts) or sum(amounts) != Decimal(total):
+        raise ValueError("payment_total_mismatch")
+    methods = [payment.method for payment in payments if not isinstance(payment, Electronic)]
+    if len(methods) != len(set(methods)):
+        raise ValueError("duplicate_payment")
+    references = [(payment.method, payment.confirmation_reference) for payment in payments
+                  if isinstance(payment, Electronic)]
+    if len(references) != len(set(references)):
+        raise ValueError("duplicate_payment")
+
+
+class SaleCommand(WithShift):
+    station_sale_seq: Sequence
+    catalog_revision: Reference
+    customer_id: AccountId | None = None
+    currency: Literal["ARS"]
+    total: Money
+    lines: Annotated[list[SaleLine], Field(min_length=1, max_length=200)]
+    payments: Annotated[list[Payment], Field(min_length=1, max_length=20)]
+
+    @model_validator(mode="after")
+    def check_distribution(self):
+        if sum(Decimal(line.amount) for line in self.lines) != Decimal(self.total):
+            raise ValueError("sale_total_mismatch")
+        validate_payments(self.payments, self.total)
+        if self.customer_id is None and any(isinstance(p, OnAccount) for p in self.payments):
+            raise ValueError("customer_required")
+        return self
+
+
+class OpenShiftCommand(Command):
+    cash_register_id: Id
+    opening_cash: Money
+
+
+class CashMovementCommand(WithShift):
+    kind: Literal["deposit", "withdrawal"]
+    amount: Money
+    reason: Description
+    expense_id: AccountId | None = None
+
+    @model_validator(mode="after")
+    def check_movement(self):
+        if Decimal(self.amount) <= 0 or (self.expense_id is not None and self.kind != "withdrawal"):
+            raise ValueError("invalid_cash_movement")
+        return self
+
+
+class StationCheckpoint(ContractModel):
+    station_id: Id
+    last_sale_seq: Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
+class CloseShiftCommand(WithShift):
+    counted_cash: Money
+    stations: Annotated[list[StationCheckpoint], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def check_stations(self):
+        if len({station.station_id for station in self.stations}) != len(self.stations):
+            raise ValueError("duplicate_station")
+        return self
+
+
+class CreateCustomerCommand(Command):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=150)]
+    alias: Annotated[str, StringConstraints(max_length=80)] = ""
+    phone: Phone | None = None
+
+
+class CreditPaymentCommand(WithShift):
+    customer_id: AccountId
+    amount: WholePesos
+    payments: Annotated[list[Collection], Field(min_length=1, max_length=20)]
+
+    @model_validator(mode="after")
+    def check_distribution(self):
+        validate_payments(self.payments, self.amount)
+        return self
+
+
+OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment"]
+
+
+class Receipt(ContractModel):
+    operation_id: Id
+    operation_type: OperationType
+    resource_id: Id | AccountId
+    received_at: AwareDatetime
+
+
+class SaleRecord(ContractModel):
+    sale: SaleCommand
+    received_at: AwareDatetime
+    business_date: date
+    credit_movement_id: AccountId | None
+
+
+class CashShift(ContractModel):
+    shift_id: Id
+    cash_register_id: Id
+    opened_at: AwareDatetime
+    business_date: date
+    status: Literal["open", "closed"]
+    opening_cash: Money
+    expected_cash: SignedMoney
+    counted_cash: Money | None
+    difference: SignedMoney | None
+
+
+class CreditAccount(ContractModel):
+    customer_id: AccountId
+    name: Description
+    alias: str
+    phone: Phone | None
+    balance: Balance
+    version: Sequence
+
+
+class CreditMovement(ContractModel):
+    movement_id: AccountId
+    account_seq: Sequence
+    kind: Literal["opening", "purchase", "payment", "reversal"]
+    delta: SignedMoney
+    business_date: date
+    operation_id: Id | None
+    sale_id: Id | None
+
+
+class CreditAccounts(ContractModel):
+    items: list[CreditAccount]
+    next_cursor: Reference | None
+
+
+class CreditMovements(ContractModel):
+    items: list[CreditMovement]
+    next_cursor: Reference | None
+
+
+class Error(ContractModel):
+    code: Literal[
+        "invalid_request", "line_amount_mismatch", "sale_total_mismatch", "payment_total_mismatch",
+        "cash_change_mismatch", "duplicate_payment", "customer_required", "invalid_cash_movement",
+        "duplicate_station", "authentication_required", "forbidden", "not_found",
+        "operation_id_conflict", "operation_in_progress", "shift_conflict", "reconciliation_required",
+        "customer_conflict", "insufficient_balance", "electronic_unverified", "temporarily_unavailable",
+    ]
+    message: Description
+
+
+REQUESTS = {
+    "sale": SaleCommand,
+    "open_shift": OpenShiftCommand,
+    "cash_movement": CashMovementCommand,
+    "close_shift": CloseShiftCommand,
+    "create_customer": CreateCustomerCommand,
+    "credit_payment": CreditPaymentCommand,
+}
+
+
+def contract_schema():
+    public_models = (*REQUESTS.values(), Receipt, SaleRecord, CashShift, CreditAccount,
+                     CreditAccounts, CreditMovements, Error)
+    _, schema = models_json_schema(
+        [(model, "validation") for model in public_models],
+        title="ARCA DyS · Mostral POS v1",
+    )
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", **schema}
+
+
+if __name__ == "__main__":
+    print(json.dumps(contract_schema(), indent=2, ensure_ascii=True))

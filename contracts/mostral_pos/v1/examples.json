@@ -1,0 +1,141 @@
+{
+  "commands": {
+    "open_shift": {
+      "operation_id": "10000000-0000-4000-8000-000000000001",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:00:00-03:00",
+      "cash_register_id": "40000000-0000-4000-8000-000000000001",
+      "opening_cash": "50000.00"
+    },
+    "create_customer": {
+      "operation_id": "10000000-0000-4000-8000-000000000002",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:01:00-03:00",
+      "name": "Cliente de Prueba",
+      "alias": "Cuenta de ejemplo"
+    },
+    "sale_cash": {
+      "operation_id": "10000000-0000-4000-8000-000000000003",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:05:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "station_sale_seq": 1,
+      "catalog_revision": "revision-prueba-01",
+      "currency": "ARS",
+      "total": "34800.00",
+      "lines": [
+        {
+          "kind": "unit", "presentation_id": "presentacion-sintetica-01", "description": "Bolsa sellada de 100 g",
+          "units": 2, "reference_price": "17400.00", "amount": "34800.00"
+        }
+      ],
+      "payments": [{"method": "cash", "amount": "34800.00", "tendered": "40000.00", "change": "5200.00"}]
+    },
+    "sale_combined": {
+      "operation_id": "10000000-0000-4000-8000-000000000004",
+      "station_id": "20000000-0000-4000-8000-000000000002",
+      "operator_id": "30000000-0000-4000-8000-000000000002",
+      "occurred_at": "2026-12-07T14:10:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "station_sale_seq": 1,
+      "catalog_revision": "revision-prueba-01",
+      "customer_id": 42,
+      "currency": "ARS",
+      "total": "30000.00",
+      "lines": [
+        {
+          "kind": "weight", "presentation_id": "presentacion-sintetica-02", "description": "Producto a granel",
+          "net_grams": 375, "price_basis_grams": 100, "reference_price": "4000.00", "amount": "15000.00"
+        },
+        {"kind": "open", "category": "Repostería", "description": "Venta por rubro", "amount": "15000.00"}
+      ],
+      "payments": [
+        {"method": "cash", "amount": "10000.00", "tendered": "10000.00", "change": "0.00"},
+        {
+          "method": "transfer", "status": "confirmed", "amount": "15000.00",
+          "confirmation_reference": "confirmacion-sintetica-01"
+        },
+        {"method": "on_account", "amount": "5000.00"}
+      ]
+    },
+    "sale_on_account": {
+      "operation_id": "10000000-0000-4000-8000-000000000005",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:15:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "station_sale_seq": 2,
+      "catalog_revision": "revision-prueba-01",
+      "customer_id": 42,
+      "currency": "ARS",
+      "total": "8000.00",
+      "lines": [{"kind": "open", "category": "Cotillón", "description": "Venta fiada de prueba", "amount": "8000.00"}],
+      "payments": [{"method": "on_account", "amount": "8000.00"}]
+    },
+    "credit_payment": {
+      "operation_id": "10000000-0000-4000-8000-000000000006",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:18:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "customer_id": 42,
+      "amount": "2000.00",
+      "payments": [{"method": "cash", "amount": "2000.00", "tendered": "2000.00", "change": "0.00"}]
+    },
+    "cash_movement": {
+      "operation_id": "10000000-0000-4000-8000-000000000007",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:20:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "kind": "withdrawal",
+      "amount": "5000.00",
+      "reason": "Pago a proveedor ya registrado en Gestión",
+      "expense_id": 37
+    },
+    "close_shift": {
+      "operation_id": "10000000-0000-4000-8000-000000000008",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:30:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "counted_cash": "91300.00",
+      "stations": [
+        {"station_id": "20000000-0000-4000-8000-000000000001", "last_sale_seq": 2},
+        {"station_id": "20000000-0000-4000-8000-000000000002", "last_sale_seq": 1}
+      ]
+    }
+  },
+  "recovery": {
+    "receipt": {
+      "operation_id": "10000000-0000-4000-8000-000000000004",
+      "operation_type": "sale",
+      "resource_id": "10000000-0000-4000-8000-000000000004",
+      "received_at": "2026-12-07T17:10:05Z"
+    },
+    "conflict": {"code": "operation_id_conflict", "message": "El ID ya corresponde a otro contenido."},
+    "invalid_split": {"code": "payment_total_mismatch", "message": "La suma de los pagos debe coincidir con el total."}
+  },
+  "closed_shift": {
+    "shift_id": "10000000-0000-4000-8000-000000000001",
+    "cash_register_id": "40000000-0000-4000-8000-000000000001",
+    "opened_at": "2026-12-07T17:00:00Z",
+    "business_date": "2026-12-07",
+    "status": "closed",
+    "opening_cash": "50000.00",
+    "expected_cash": "91800.00",
+    "counted_cash": "91300.00",
+    "difference": "-500.00"
+  },
+  "credit_account": {
+    "customer_id": 42,
+    "name": "Cliente de Prueba",
+    "alias": "Cuenta de ejemplo",
+    "phone": null,
+    "balance": "11000.00",
+    "version": 4
+  }
+}

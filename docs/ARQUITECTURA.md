@@ -38,6 +38,12 @@ flowchart LR
 | Reportes | services/metrics.py | SQL/Decimal, datos vigentes, fuentes separadas y gráficos SVG. |
 | Configuración | services/settings.py, access.py | Roles, sesiones revocables, límites/emisor versionados. |
 
+## Mostral POS
+
+El contrato v1 especifica los mensajes privados de venta, caja y Fiados para
+puestos Windows. Incluye esquemas y casos de prueba independientes del servidor.
+[Contrato Mostral POS v1](MOSTRAL_POS_API_V1.md)
+
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
 versión de ajustes y vencimiento. TODO resuelve todo el filtro en el servidor;
