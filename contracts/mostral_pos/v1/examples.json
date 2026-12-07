@@ -137,5 +137,36 @@
     "phone": null,
     "balance": "11000.00",
     "version": 4
+  },
+  "credit_lookup": {
+    "items": [
+      {"customer_id": 42, "name": "Cliente de Prueba", "alias": "Cuenta de ejemplo", "phone": null,
+        "balance": "11000.00", "version": 4},
+      {"customer_id": 43, "name": "Cliente de Prueba", "alias": "Otro hogar ficticio", "phone": null,
+        "balance": "0.00", "version": 1}
+    ],
+    "next_cursor": null
+  },
+  "credit_movements": {
+    "items": [
+      {"movement_id": 58, "account_seq": 3, "kind": "payment", "delta": "-2000.00",
+        "business_date": "2026-12-07", "operation_id": null, "sale_id": null},
+      {"movement_id": 57, "account_seq": 2, "kind": "purchase", "delta": "8000.00",
+        "business_date": "2026-12-07", "operation_id": null, "sale_id": null},
+      {"movement_id": 56, "account_seq": 1, "kind": "opening", "delta": "5000.00",
+        "business_date": "2026-11-28", "operation_id": null, "sale_id": null}
+    ],
+    "next_cursor": null
+  },
+  "credit_customer_creation": {
+    "receipt": {
+      "operation_id": "10000000-0000-4000-8000-000000000002",
+      "operation_type": "create_customer",
+      "resource_id": 42,
+      "received_at": "2026-12-07T17:01:03Z"
+    },
+    "forbidden": {"code": "forbidden", "message": "La operación no está autorizada."},
+    "conflict": {"code": "customer_conflict",
+      "message": "Hay una posible coincidencia de nombre o teléfono. Revisá la cuenta en Fiados."}
   }
 }

@@ -25,6 +25,7 @@ class Permission(StrEnum):
     SELL = "sell"
     SELL_ON_ACCOUNT = "sell_on_account"
     READ_CREDIT = "read_credit"
+    CREATE_CREDIT_CUSTOMER = "create_credit_customer"
     COLLECT_CREDIT = "collect_credit"
     VOID_SALE = "void_sale"
     OPEN_CASH = "open_cash"

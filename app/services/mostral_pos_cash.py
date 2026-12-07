@@ -19,7 +19,7 @@ from contracts.mostral_pos.v1.models import CashShift, Receipt
 BUENOS_AIRES = ZoneInfo("America/Argentina/Buenos_Aires")
 SHIFT_PERMISSIONS = frozenset((Permission.SELL, Permission.OPEN_CASH, Permission.MOVE_CASH, Permission.CLOSE_CASH))
 RECEIPT_PERMISSIONS = {"open_shift": Permission.OPEN_CASH, "cash_movement": Permission.MOVE_CASH,
-                       "sale": Permission.SELL}
+                       "sale": Permission.SELL, "create_customer": Permission.CREATE_CREDIT_CUSTOMER}
 
 
 class PosCashError(Exception):
@@ -76,11 +76,15 @@ def confirm_operation(db, principal, command, operation_type, apply):
     received_at = utcnow()
     receipt = Receipt(operation_id=command.operation_id, operation_type=operation_type,
                       resource_id=command.operation_id, received_at=received_at)
-    db.add(PosOperation(id=operation_id, station_id=principal.station_id, operator_id=principal.operator_id,
-                        occurred_at=command.occurred_at, command_hash=fingerprint,
-                        receipt=receipt.model_dump(mode="json")))
+    operation = PosOperation(id=operation_id, station_id=principal.station_id, operator_id=principal.operator_id,
+                             occurred_at=command.occurred_at, command_hash=fingerprint,
+                             receipt=receipt.model_dump(mode="json"))
+    db.add(operation)
     db.flush()
-    apply(db, principal, command, operation_id, received_at)
+    resource_id = apply(db, principal, command, operation_id, received_at)
+    if resource_id is not None:
+        receipt.resource_id = resource_id
+        operation.receipt = receipt.model_dump(mode="json")
     db.commit()
     return receipt, False
 

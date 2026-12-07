@@ -10,7 +10,7 @@ from unittest import TestCase
 from pydantic import ValidationError
 
 from contracts.mostral_pos.v1.models import (
-    REQUESTS, CashShift, CreditAccount, CreditPaymentCommand, Error, Receipt, SaleCommand,
+    REQUESTS, CashShift, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Error, Receipt, SaleCommand,
     SaleRecord, WeightLine, contract_schema,
 )
 
@@ -84,6 +84,20 @@ class MostralPosContractTests(TestCase):
         self.assertEqual(payment.amount, "34800.00")
         self.assertEqual(payment.tendered, "40000.00")
         self.assertEqual(payment.change, "5200.00")
+
+    def test_credit_lookup_movements_creation_and_errors(self):
+        lookup = parse(CreditAccounts, EXAMPLES["credit_lookup"])
+        movements = parse(CreditMovements, EXAMPLES["credit_movements"])
+        first, second = lookup.items
+        self.assertEqual(first.name, second.name)
+        self.assertNotEqual(first.customer_id, second.customer_id)
+        self.assertEqual(sum(Decimal(movement.delta) for movement in movements.items), Decimal(first.balance))
+        responses = EXAMPLES["credit_customer_creation"]
+        receipt = parse(Receipt, responses["receipt"])
+        self.assertEqual(receipt.operation_id, command("create_customer").operation_id)
+        self.assertEqual(receipt.resource_id, first.customer_id)
+        self.assertEqual(parse(Error, responses["forbidden"]).code, "forbidden")
+        self.assertEqual(parse(Error, responses["conflict"]).code, "customer_conflict")
 
     def test_split_cash_electronic_and_credit(self):
         sale = command("sale_combined")

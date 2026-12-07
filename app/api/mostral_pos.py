@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy.orm import Session
@@ -16,9 +16,11 @@ from app.services.mostral_pos_access import (
 from app.services.mostral_pos_cash import (
     PosCashError, confirm_operation, open_shift, read_receipt, read_shift, record_movement, session_drawer,
 )
+from app.services.mostral_pos_credits import read_account, read_movements, register_customer, search_accounts
 from app.services.mostral_pos_sales import read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
-    CashMovementCommand, CashShift, Id, OpenShiftCommand, Receipt, SaleCommand, SaleRecord,
+    AccountId, CashMovementCommand, CashShift, CreateCustomerCommand, CreditAccount, CreditAccounts, CreditMovements,
+    Id, OpenShiftCommand, Receipt, SaleCommand, SaleRecord,
 )
 
 router = APIRouter(prefix=PREFIX)
@@ -213,3 +215,31 @@ def create_sale(response: Response, principal: Principal = Depends(require_permi
 def get_sale(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
              db: Session = Depends(get_db)) -> SaleRecord:
     return read_sale(db, principal, sale_id)
+
+
+@router.get("/credit-customers", dependencies=[Depends(require_permission(Permission.READ_CREDIT))])
+def get_credit_customers(q: str = Query("", max_length=150), cursor: str | None = Query(None, max_length=160),
+                         db: Session = Depends(get_db)) -> CreditAccounts:
+    return search_accounts(db, q, cursor)
+
+
+@router.get("/credit-customers/{customer_id}", dependencies=[Depends(require_permission(Permission.READ_CREDIT))])
+def get_credit_customer(customer_id: AccountId, db: Session = Depends(get_db)) -> CreditAccount:
+    return read_account(db, customer_id)
+
+
+@router.get("/credit-customers/{customer_id}/movements", dependencies=[Depends(require_permission(Permission.READ_CREDIT))])
+def get_credit_movements(customer_id: AccountId, cursor: str | None = Query(None, max_length=160),
+                         db: Session = Depends(get_db)) -> CreditMovements:
+    return read_movements(db, customer_id, cursor)
+
+
+@router.post("/credit-customers", status_code=201)
+def create_credit_customer(response: Response,
+                           principal: Principal = Depends(require_permission(Permission.CREATE_CREDIT_CUSTOMER)),
+                           command: CreateCustomerCommand = Depends(json_command(CreateCustomerCommand)),
+                           db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "create_customer", register_customer)
+    if replay:
+        response.status_code = 200
+    return result

@@ -58,6 +58,11 @@ puesto y secuencia es única. El esperado de caja suma el efectivo directamente
 desde las ventas y usa los movimientos manuales para los ingresos y retiros.
 Las ventas conservan la fecha comercial de su turno y el catálogo aplicado.
 
+La API privada de Fiados consulta `credit_customers` y el saldo de sus
+movimientos vigentes. El alta comparte la validación y el bloqueo de nombres de
+la web, y confirma la persona y su recibo en una sola transacción. La persona
+conserva el ID central entero. Los permisos de consulta y alta son independientes.
+
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
 versión de ajustes y vencimiento. TODO resuelve todo el filtro en el servidor;

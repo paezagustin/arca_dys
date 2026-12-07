@@ -6,7 +6,7 @@ import json
 import re
 from urllib.parse import quote
 from uuid import UUID
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, or_, text
 from app.models.credits import CreditCustomer, CreditMovement, CreditLegacyLink, CreditMovementChange
 from app.models.registers import CustomerCredit
 from app.models.billing import utcnow
@@ -161,13 +161,16 @@ def customer(db, identifier, *, lock=False):
     return row
 
 
-def accounts_statement(query="", state="all"):
+def accounts_statement(query="", state="all", *, include_phone=False):
     balances = select(CreditMovement.customer_id,
         func.sum(CreditMovement.delta).label("balance")).where(CreditMovement.deleted_at.is_(None)).group_by(CreditMovement.customer_id).subquery()
     balance = func.coalesce(balances.c.balance, 0).label("balance")
     statement = select(CreditCustomer, balance).outerjoin(balances, balances.c.customer_id == CreditCustomer.id)
     for term in normalized(query).split():
-        statement = statement.where(CreditCustomer.search_text.contains(term, autoescape=True))
+        match = CreditCustomer.search_text.contains(term, autoescape=True)
+        if include_phone and term.isascii() and term.isdecimal():
+            match = or_(match, CreditCustomer.phone.contains(term, autoescape=True))
+        statement = statement.where(match)
     if state not in {"all", "debt", "clear"}:
         raise ValueError("Elegí un filtro de cuentas válido")
     if state != "all":
@@ -202,12 +205,29 @@ def similar_customers(db, name, exclude=None):
 def _person_values(values):
     name = " ".join(word.capitalize() for word in clean_text(values.get("name"), "el nombre", 150, True).split())
     alias = clean_text(values.get("alias"), "la referencia", 80)
-    return {"name": name, "alias": alias, "phone": normalize_phone(values.get("phone", "")), "search_text": normalized(name + " " + alias)}
+    return {"name": clean_text(name, "el nombre", 150, True), "alias": alias,
+            "phone": normalize_phone(values.get("phone", "")), "search_text": normalized(name + " " + alias)}
 
 
-def _new_customer(db, values, key):
+def _exact_customer_match(db, data):
+    # search_text also contains the alias. Compare the name itself after filtering the prefix in SQL.
+    name = normalized(data["name"])
+    phone = data["phone"]
+    match = or_(CreditCustomer.search_text == name, CreditCustomer.search_text.startswith(name + " ", autoescape=True))
+    if phone:
+        match = or_(match, CreditCustomer.phone == phone)
+    return next((row for row in db.scalars(select(CreditCustomer).where(match))
+                 if normalized(row.name) == name or (phone and row.phone == phone)), None)
+
+
+def create_customer(db, values, key, *, check_exact=False):
+    """Create a person inside the caller's transaction."""
     _lock_command(db, "customer-names")
     data = _person_values(values)
+    if check_exact:
+        match = _exact_customer_match(db, data)
+        if match is not None:
+            raise SimilarCustomers([match])
     matches = similar_customers(db, data["name"])
     if matches and values.get("distinct_person") != "1":
         raise SimilarCustomers(matches)
@@ -228,7 +248,7 @@ def save_customer(db, values, identifier=None):
             if previous.name == data["name"] and previous.alias == data["alias"] and previous.phone == data["phone"]:
                 return previous
             raise CreditConflict("Este formulario ya fue usado con otros datos")
-        row = _new_customer(db, values, key)
+        row = create_customer(db, values, key)
     else:
         row = customer(db, identifier, lock=True)
         _version(row, values.get("version"))
@@ -256,7 +276,7 @@ def _identity(values):
 
 def _resolve(db, identity, values, key):
     if "new" in identity:
-        return _new_customer(db, values, key)
+        return create_customer(db, values, key)
     try:
         row = customer(db, identity["id"], lock=True)
     except LookupError:

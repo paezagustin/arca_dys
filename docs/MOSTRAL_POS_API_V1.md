@@ -3,7 +3,8 @@
 ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
 generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
 POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas,
-POS 08 la apertura y los movimientos manuales, y POS 09 las ventas en efectivo.
+POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
+POS 10 la consulta y el alta de personas en Fiados.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -157,6 +158,40 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
   conexión y se validan antes de operar.
 
+### Fiados disponible en POS 10
+
+- Las tres consultas requieren `read_credit`. La búsqueda devuelve cuentas por ID
+  ascendente, incluidas las saldadas. `q` admite hasta 150 caracteres y combina
+  términos parciales de nombre, alias o dígitos consecutivos del celular local.
+  Los términos se comparan sin tildes ni distinción de mayúsculas. Los homónimos
+  aparecen cada uno con su `customer_id`, alias y celular si fue registrado.
+- La ficha devuelve el saldo vigente en pesos, con `.00`, y la versión de la
+  cuenta. Los movimientos aparecen por secuencia descendente, con todos los
+  períodos vigentes e incorporaciones de saldo anterior ya revisadas. La baja
+  lógica se excluye del saldo y de esta lista. Los originales de Fiados
+  anteriores y sus vínculos siguen disponibles para revisión en la web. Campos
+  `operation_id` y `sale_id` son `null` para el historial previo a la integración
+  de cobros y ventas de ARCA-57.
+- Las listas devuelven hasta 25 elementos. Para seguir, copiar `next_cursor`
+  exactamente y mantener el mismo filtro o ID de cuenta. Un cursor inválido
+  devuelve `422 invalid_request`. Las consultas leen los datos vigentes al
+  momento de cada página.
+- `POST /credit-customers` requiere `create_credit_customer`. Guardar el
+  `operation_id` del comando. El `resource_id` del recibo es el entero de la
+  cuenta que se abre también en la web. Alta y recibo se guardan juntos. El
+  mismo puesto y operador, con el permiso vigente, pueden recuperar el recibo
+  con `GET /operations/{operation_id}` desde otra sesión.
+- Una posible coincidencia de nombre o un celular ya registrado produce
+  `409 customer_conflict`. Con `read_credit`, consultar las cuentas y confirmar
+  el ID correcto. Si se confirma que se trata de otra persona, usar el alta con
+  revisión de coincidencias de la web. El contrato v1 mantiene el alta mínima
+  y la decisión explícita de homonimia en la web.
+
+Los ejemplos `credit_lookup`, `credit_movements` y `credit_customer_creation`
+muestran las respuestas de listas, alta y errores. La prueba de pago parcial en
+POS 10 se carga desde Fiados web. ARCA-57 incorpora la escritura de ventas fiadas
+y cobros desde Mostral. [Ejemplos ficticios](../contracts/mostral_pos/v1/examples.json)
+
 ## Confirmación, errores y reintentos
 
 Al cobrar o registrar una operación, Mostral conserva el ID y el mensaje
@@ -198,7 +233,7 @@ recibos accesibles al solicitante.
 
 | Función | Relación con el contrato |
 | --- | --- |
-| Fiados | Reutiliza `credit_customers`, `credit_movements`, bloqueo de cuenta y cálculo central. La futura integración necesita un límite transaccional común porque el servicio de alta actual confirma por sí mismo. Conserva vínculos y fuentes heredadas. [Fiados](FIADOS.md) |
+| Fiados | Reutiliza `credit_customers`, `credit_movements` y el cálculo central. El alta comparte la validación de personas y la transacción del recibo POS. Conserva vínculos y fuentes heredadas. [Fiados](FIADOS.md) |
 | Gestión | El cierre manual diario conserva totales y procedencia. Un turno POS registra operaciones propias. Los egresos relacionados usan referencias para facilitar la conciliación. [Gestión](GESTION.md) |
 | Mercado Pago | El recibo comercial conserva la referencia informada. El vínculo posterior usa la identidad operativa de MP y su estado canónico, excluyendo ambigüedades históricas. [Mercado Pago](MERCADO_PAGO.md) |
 | Facturación | La operación fiscal se solicita por separado y usa la recuperación existente de solicitudes, reservas y resultados inciertos. Confirmar indicador electrónico o venta no dispara emisión. [Arquitectura](ARQUITECTURA.md#flujos-fiscales) |
@@ -222,6 +257,9 @@ permisos, doble envío, cambio de día y egresos existentes.
 `tests/test_mostral_pos_sales.py` prueba el guardado y la recuperación de ventas
 contra PostgreSQL, con peticiones simultáneas, conflictos, fallo intermedio y
 reversión, cambio de revisión de catálogo y conciliación del efectivo neto.
+`tests/test_mostral_pos_credits.py` verifica dos puestos, saldo compartido con
+Fiados web después de un pago parcial, homónimos, búsqueda y páginas, permisos,
+recepción simultánea, reversión de fallos y conservación de vínculos históricos.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego
