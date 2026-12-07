@@ -1,5 +1,5 @@
 """Cuenta por persona, movimientos vigentes y evidencia inmutable de correcciones."""
-from sqlalchemy import (Column, Integer, String, Text, Date, DateTime, Numeric, ForeignKey,
+from sqlalchemy import (Column, Integer, String, Text, Date, DateTime, Numeric, Uuid, ForeignKey,
                         ForeignKeyConstraint, CheckConstraint, UniqueConstraint, Index, func)
 from app.core.database import Base
 from sqlalchemy.dialects.postgresql import JSONB
@@ -27,10 +27,13 @@ class CreditMovement(Base):
     __table_args__ = (
         UniqueConstraint("customer_id", "account_seq", name="uq_credit_movement_sequence"),
         UniqueConstraint("id", "customer_id", name="uq_credit_movement_owner"),
+        UniqueConstraint("pos_operation_id", name="uq_credit_movement_pos_operation"),
         ForeignKeyConstraint(["reversal_of", "customer_id"], ["credit_movements.id", "credit_movements.customer_id"],
                              name="fk_credit_reversal_owner", ondelete="RESTRICT"),
         CheckConstraint("delta <> 0 AND delta = trunc(delta) AND abs(delta) < 10000000000000000", name="ck_credit_movement_integer"),
         CheckConstraint("account_seq > 0", name="ck_credit_movement_sequence"),
+        CheckConstraint("pos_operation_id IS NULL OR (kind IN ('purchase', 'payment') AND deleted_at IS NULL)",
+                        name="ck_credit_movement_pos_origin"),
         CheckConstraint("(kind IN ('purchase','opening') AND delta > 0 AND reversal_of IS NULL) OR "
                         "(kind = 'payment' AND delta < 0 AND reversal_of IS NULL) OR "
                         "(kind = 'reversal' AND reversal_of IS NOT NULL AND reversal_of <> id)",
@@ -53,6 +56,7 @@ class CreditMovement(Base):
     change_key = Column(String(36))
     change_hash = Column(String(64))
     changed_by = Column(String(80))
+    pos_operation_id = Column(Uuid, ForeignKey("pos_operations.id", name="fk_credit_movement_pos_operation"))
 
 
 class CreditMovementChange(Base):

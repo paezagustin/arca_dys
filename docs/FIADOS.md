@@ -68,9 +68,12 @@ Detener una instancia conserva su volumen; no hace falta borrar datos.
   saldados se recalculan con los movimientos vigentes.
 - Los saldos legados incorporados y movimientos con una anulación anterior no
   se editan desde estos controles; su fuente y la relación histórica se conservan.
+- Las compras y los abonos de Mostral actualizan el mismo saldo y se muestran
+  como **Mostral POS**. La ficha conserva esos movimientos para consulta.
+  [Contrato de Mostral POS](MOSTRAL_POS_API_V1.md#cuentas-y-movimientos-de-fiados)
 
-No se marcan compras individuales como pagadas: los pagos se aplican al saldo de
-la persona. No se crean ventas, egresos, cobros MP ni comprobantes fiscales.
+Los pagos se aplican al saldo de la persona. Los registrados desde Fiados web
+se mantienen independientes de Gestión, caja POS, Mercado Pago y Facturación.
 
 ## Búsqueda sin saltos del formulario
 

@@ -163,6 +163,8 @@ def reversal_form(identifier: int, request: Request, db: Session = Depends(get_d
     original = db.get(CreditMovement, identifier)
     if original is None:
         raise HTTPException(404, "Movimiento no encontrado")
+    if original.pos_operation_id is not None:
+        raise HTTPException(409, service.POS_MOVEMENT_CONFLICT)
     person = service.customer(db, original.customer_id)
     return form_page(request, db, "reversal", defaults(version=person.version), person=person, original=original)
 
@@ -199,6 +201,8 @@ def movement_change_form(identifier: int, request: Request, db: Session = Depend
     original = db.get(CreditMovement, identifier)
     if original is None or original.deleted_at is not None:
         raise HTTPException(404, "Movimiento no encontrado")
+    if original.pos_operation_id is not None:
+        raise HTTPException(409, service.POS_MOVEMENT_CONFLICT)
     person = service.customer(db, original.customer_id)
     return form_page(request, db, "delete" if request.url.path.endswith("/eliminar") else "edit", defaults(
         version=person.version, movement_version=original.version, amount=str(int(abs(original.delta))),

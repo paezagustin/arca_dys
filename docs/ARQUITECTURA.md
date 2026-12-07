@@ -55,13 +55,21 @@ Gestión mediante una referencia única. [Configuración de cajones](MOSTRAL_POS
 efectivo neto. La venta y su recibo en `pos_operations` se confirman en la misma
 transacción. El bloqueo del turno coordina las altas y la combinación de turno,
 puesto y secuencia es única. El esperado de caja suma el efectivo directamente
-desde las ventas y usa los movimientos manuales para los ingresos y retiros.
+desde las ventas y los abonos de Fiados, y usa los movimientos manuales para
+los ingresos y retiros.
 Las ventas conservan la fecha comercial de su turno y el catálogo aplicado.
 
 La API privada de Fiados consulta `credit_customers` y el saldo de sus
 movimientos vigentes. El alta comparte la validación y el bloqueo de nombres de
 la web, y confirma la persona y su recibo en una sola transacción. La persona
 conserva el ID central entero. Los permisos de consulta y alta son independientes.
+
+La venta fiada añade una compra por la parte adeudada en la transacción de la
+venta. El abono guarda el reparto de una cobranza en `pos_credit_payments` y
+debita la cuenta en la transacción de su recibo. Ambas escrituras bloquean el
+turno y luego la cuenta. El diario enlaza el movimiento a `pos_operations`
+y protege sus filas POS de correcciones manuales. La web y los puestos leen
+el mismo saldo. La verificación electrónica real corresponde a ARCA-59.
 
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
@@ -146,6 +154,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0024_mostral_pos_access | Puestos y operadores, sesiones ligadas al puesto con ventana de efectivo y auditoría de acceso. Migración aditiva. |
 | 0025_mostral_pos_cash | Cajones, turnos, composición por puesto, recibos y movimientos manuales. La asignación de puestos existentes queda en NULL. |
 | 0026_mostral_pos_sales | Ventas confirmadas con snapshot de líneas y cobros, secuencia única por turno y puesto y efectivo neto. Reversión limitada a una tabla de ventas vacía. |
+| 0027_mostral_pos_credits | Origen POS nullable en el diario de Fiados y cobranzas por turno con desglose. Conserva los movimientos y las ventas anteriores. La reversión exige que no existan movimientos vinculados ni cobranzas POS. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |
@@ -221,8 +230,9 @@ ningún saldo por secuencia sea negativo al corregir importes. Los vínculos y
 fuentes vinculadas permanecen inmutables. customer_credits permanece como
 fuente histórica; una revisión humana crea credit_legacy_links y, si corresponde,
 un saldo inicial, sin reconstruir pagos desconocidos. Los originales vinculados
-quedan protegidos; los eliminados no se reactivan. No hay efecto en caja, ventas,
-MP, facturación ni métricas. Ver [Fiados](FIADOS.md).
+quedan protegidos; los eliminados no se reactivan. Las operaciones manuales de
+Fiados son independientes de la caja POS, Gestión, MP y Facturación.
+Ver [Fiados](FIADOS.md).
 No hay nuevas dependencias ni servicios de aplicación; el Compose adicional solo
 aísla la instancia local de revisión y su volumen.
 

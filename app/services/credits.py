@@ -26,6 +26,13 @@ class CreditConflict(ValueError):
     pass
 
 
+class InsufficientBalance(ValueError):
+    pass
+
+
+POS_MOVEMENT_CONFLICT = "Los movimientos de Mostral POS se corrigen desde su operación de origen"
+
+
 def _version(row, value):
     try:
         check_version(row, value)
@@ -57,6 +64,8 @@ def change_movement(db, identifier, values, *, delete=False, actor="Local"):
     if original is None:
         raise LookupError("Movimiento no encontrado")
     owner = customer(db, original.customer_id, lock=True)
+    if original.pos_operation_id is not None:
+        raise CreditConflict(POS_MOVEMENT_CONFLICT)
     _version(owner, values.get("version"))
     db.refresh(original)
     if original.deleted_at or original.kind not in {"purchase", "payment"} or db.scalar(
@@ -296,16 +305,18 @@ def _amount(value):
     return money(require_grouped_pesos(value))
 
 
-def _record(db, row, *, key, digest, kind, delta, day, note, actor, reversal_of=None):
+def record_locked_movement(db, row, *, key, digest, kind, delta, day, note, actor,
+                           reversal_of=None, pos_operation_id=None):
+    """Append to a locked account inside the caller's transaction."""
     resulting = account_balance(db, row.id) + delta
     if resulting < 0:
-        raise ValueError("El pago o la anulación supera la deuda. No se admite saldo a favor")
+        raise InsufficientBalance("El pago o la anulación supera la deuda. No se admite saldo a favor")
     money(resulting, allow_zero=True)
     row.last_seq += 1
     row.version += 1
     movement = CreditMovement(customer_id=row.id, account_seq=row.last_seq,
         entry_key=key, payload_hash=digest, kind=kind, delta=delta, entry_date=day,
-        observation=note, actor=actor, reversal_of=reversal_of, created_at=utcnow())
+        observation=note, actor=actor, reversal_of=reversal_of, pos_operation_id=pos_operation_id, created_at=utcnow())
     db.add(movement)
     db.flush()
     return movement
@@ -331,7 +342,7 @@ def save_movement(db, values, actor="Local"):
     row = _resolve(db, identity, values, key)
     if kind == "settlement" and amount != account_balance(db, row.id):
         raise CreditConflict("El saldo cambió. Volvé a revisar el importe para saldar")
-    movement = _record(db, row, key=key, digest=digest, kind="purchase" if kind == "purchase" else "payment",
+    movement = record_locked_movement(db, row, key=key, digest=digest, kind="purchase" if kind == "purchase" else "payment",
         delta=amount if kind == "purchase" else -amount, day=day, note=note, actor=actor)
     db.commit()
     return movement
@@ -351,10 +362,12 @@ def reverse_movement(db, identifier, values, actor="Local"):
     if original is None:
         raise LookupError("Movimiento no encontrado")
     row = customer(db, original.customer_id, lock=True)
+    if original.pos_operation_id is not None:
+        raise CreditConflict(POS_MOVEMENT_CONFLICT)
     _version(row, values.get("version"))
     if original.deleted_at is not None or original.kind == "reversal" or db.scalar(select(CreditMovement.id).where(CreditMovement.reversal_of == identifier)):
         raise CreditConflict("Este movimiento ya fue anulado o es una anulación")
-    reversal = _record(db, row, key=key, digest=digest, kind="reversal", delta=-original.delta,
+    reversal = record_locked_movement(db, row, key=key, digest=digest, kind="reversal", delta=-original.delta,
         day=business_today(), note=reason, actor=actor, reversal_of=identifier)
     db.commit()
     return reversal
@@ -400,7 +413,7 @@ def link_legacy(db, identifier, values, actor="Local"):
     row = _resolve(db, identity, values, key)
     opening = None
     if not original.paid:
-        opening = _record(db, row, key=key, digest=digest, kind="opening", delta=original.amount,
+        opening = record_locked_movement(db, row, key=key, digest=digest, kind="opening", delta=original.amount,
             day=original.entry_date, note=original.observation, actor=actor)
     else:
         row.version += 1

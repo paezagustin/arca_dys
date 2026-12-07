@@ -4,7 +4,7 @@ ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
 generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
 POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas,
 POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
-POS 10 la consulta y el alta de personas en Fiados.
+POS 10 la consulta y el alta de personas en Fiados, y POS 11 las ventas fiadas y los abonos.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -98,7 +98,7 @@ El servidor conserva la secuencia y la procedencia de cada operación.
   confirmados y `"5000.00"` de deuda nueva. La venta vale el total y la cuenta
   incorpora sólo la parte fiada.
 
-### Alcance disponible en POS 09
+### Confirmación de ventas
 
 `POST /sales` exige `sell` y pertenencia al turno abierto. La venta debe ocurrir
 después de la apertura del turno y del inicio de la sesión autenticada, y hasta
@@ -110,14 +110,16 @@ La comprobación de huecos se hace al cerrar el turno en ARCA-58.
 Se guarda el reparto original, incluido efectivo entregado y vuelto, con todas
 las líneas y la revisión. `GET /sales/{sale_id}` y `GET /operations/{operation_id}`
 permiten recuperar el resultado con el mismo puesto, operador y permiso `sell`,
-incluso desde una sesión nueva. El precio y el redondeo quedan como se calcularon
+incluso desde una sesión nueva. Se exige además `sell_on_account` para confirmar,
+reenviar o recuperar una venta con parte fiada. El precio y el redondeo quedan como se calcularon
 al vender. Una revisión posterior se usa sólo en las ventas que la declaran.
 
 Los pagos electrónicos pendientes, inciertos o sin evidencia verificable reciben
 `422 electronic_unverified`. La referencia y el estado `confirmed` que declara
 el puesto se conservan en su comando local para conciliación. El servidor sólo
 devuelve recibo cuando confirma el reparto completo. La verificación electrónica
-queda para su integración y la parte fiada se habilita en ARCA-57. El envío de
+queda a cargo de ARCA-59. En POS 11 se prueba el flujo mixto con evidencia
+simulada por el servidor de pruebas. El envío de
 ventas tomadas sin conexión se incorpora con su autorización de origen en POS 18.
 
 ## Caja y Fiados
@@ -127,8 +129,8 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   recibe `409 shift_conflict`. El puesto consulta el turno del cajón con
   `GET /session`. Abrir el turno requiere `open_cash`. Los ingresos y retiros
   requieren `move_cash` y un motivo con texto. `GET /cash-shifts/{shift_id}`
-  exige pertenencia al turno y alguno de `sell`, `open_cash`, `move_cash` o
-  `close_cash`. `GET /operations/{operation_id}` exige el puesto, operador y
+  exige pertenencia al turno y alguno de `sell`, `open_cash`, `move_cash`,
+  `close_cash` o `collect_credit`. `GET /operations/{operation_id}` exige el puesto, operador y
   permiso de la operación original. Se puede recuperar desde una sesión nueva.
 - Un retiro con `expense_id` enlaza un egreso vigente de Gestión del mismo
   importe exacto. Si falta, es una venta, está dado de baja, difiere en importe
@@ -143,11 +145,11 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   exige el último número de venta confirmado de cada puesto y una cola sin
   pendientes. Un puesto sin ventas informa 0. Los huecos, estaciones ausentes
   o ventas tardías requieren conciliación.
-- En POS 09, `expected_cash` incluye fondo, ingresos, retiros manuales y
-  efectivo neto de las ventas confirmadas. Si el retiro deja un esperado
+- `expected_cash` incluye fondo, ingresos, retiros manuales y efectivo neto
+  de ventas y abonos confirmados. Si el retiro deja un esperado
   negativo, el signo queda visible para conciliar. El cierre se incorpora en ARCA-58.
-- Una venta fiada confirma juntos el snapshot, el reparto, el movimiento del
-  cajón y el movimiento de Fiados que corresponda. ARCA serializa el cambio de
+- Una venta fiada confirma juntos el snapshot, el reparto, su efectivo neto
+  y el movimiento de Fiados que corresponda. ARCA serializa el cambio de
   saldo por cuenta y conserva el vínculo con la venta. Un abono posterior
   debita la deuda y sólo suma al cajón su parte en efectivo. Se valida que el
   saldo alcance y que el total del abono sea entero. El abono es cobranza y no
@@ -158,7 +160,7 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
   conexión y se validan antes de operar.
 
-### Fiados disponible en POS 10
+### Cuentas y movimientos de Fiados
 
 - Las tres consultas requieren `read_credit`. La búsqueda devuelve cuentas por ID
   ascendente, incluidas las saldadas. `q` admite hasta 150 caracteres y combina
@@ -170,8 +172,9 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   períodos vigentes e incorporaciones de saldo anterior ya revisadas. La baja
   lógica se excluye del saldo y de esta lista. Los originales de Fiados
   anteriores y sus vínculos siguen disponibles para revisión en la web. Campos
-  `operation_id` y `sale_id` son `null` para el historial previo a la integración
-  de cobros y ventas de ARCA-57.
+  `operation_id` y `sale_id` son `null` para los movimientos ajenos al POS.
+  La compra fiada registra ambos campos. El abono POS devuelve su
+  `operation_id` y deja `sale_id` vacío.
 - Las listas devuelven hasta 25 elementos. Para seguir, copiar `next_cursor`
   exactamente y mantener el mismo filtro o ID de cuenta. Un cursor inválido
   devuelve `422 invalid_request`. Las consultas leen los datos vigentes al
@@ -187,10 +190,19 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   revisión de coincidencias de la web. El contrato v1 mantiene el alta mínima
   y la decisión explícita de homonimia en la web.
 
-Los ejemplos `credit_lookup`, `credit_movements` y `credit_customer_creation`
-muestran las respuestas de listas, alta y errores. La prueba de pago parcial en
-POS 10 se carga desde Fiados web. ARCA-57 incorpora la escritura de ventas fiadas
-y cobros desde Mostral. [Ejemplos ficticios](../contracts/mostral_pos/v1/examples.json)
+- `POST /credit-customers/{customer_id}/payments` requiere `collect_credit`,
+  el ID de cuenta de la ruta y del cuerpo iguales y un turno vigente del puesto.
+  Usa la fecha comercial de ese turno. Un pago mayor que el saldo vigente
+  devuelve `422 insufficient_balance`. Un pago del saldo completo salda la cuenta.
+  El `resource_id` del recibo es el ID entero del movimiento de Fiados. El
+  puesto y operador originales pueden recuperar el recibo o reenviar el comando.
+- La web muestra el origen Mostral POS en las filas vinculadas. La edición,
+  baja y anulación manual de esas filas se rechazan para preservar el vínculo.
+  El circuito de corrección de ventas está previsto en ARCA-60.
+
+Los ejemplos `credit_lookup`, `credit_movements`, `credit_customer_creation`
+y `credit_payment` muestran consultas, altas y abonos.
+[Ejemplos ficticios](../contracts/mostral_pos/v1/examples.json)
 
 ## Confirmación, errores y reintentos
 
@@ -260,6 +272,9 @@ reversión, cambio de revisión de catálogo y conciliación del efectivo neto.
 `tests/test_mostral_pos_credits.py` verifica dos puestos, saldo compartido con
 Fiados web después de un pago parcial, homónimos, búsqueda y páginas, permisos,
 recepción simultánea, reversión de fallos y conservación de vínculos históricos.
+`tests/test_mostral_pos_credit_payments.py` prueba compras y abonos concurrentes,
+recuperación de recibos, reparto mixto con evidencia simulada, efectivo esperado,
+reversión de fallos y protección de los movimientos vinculados al POS.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego

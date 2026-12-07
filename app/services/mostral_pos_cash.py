@@ -10,16 +10,19 @@ from sqlalchemy import and_, case, func, select
 
 from app.models.billing import utcnow
 from app.models.business import BusinessEntry
+from app.models.credits import CreditMovement
 from app.models.mostral_pos import (
-    PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation, PosOperation, PosSale, PosStation,
+    PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation, PosCreditPayment, PosOperation, PosSale, PosStation,
 )
 from app.services.mostral_pos_access import Permission
-from contracts.mostral_pos.v1.models import CashShift, Receipt
+from contracts.mostral_pos.v1.models import Cash, CashShift, Electronic, Receipt
 
 BUENOS_AIRES = ZoneInfo("America/Argentina/Buenos_Aires")
-SHIFT_PERMISSIONS = frozenset((Permission.SELL, Permission.OPEN_CASH, Permission.MOVE_CASH, Permission.CLOSE_CASH))
+SHIFT_PERMISSIONS = frozenset((Permission.SELL, Permission.COLLECT_CREDIT, Permission.OPEN_CASH,
+                               Permission.MOVE_CASH, Permission.CLOSE_CASH))
 RECEIPT_PERMISSIONS = {"open_shift": Permission.OPEN_CASH, "cash_movement": Permission.MOVE_CASH,
-                       "sale": Permission.SELL, "create_customer": Permission.CREATE_CREDIT_CUSTOMER}
+                       "sale": Permission.SELL, "create_customer": Permission.CREATE_CREDIT_CUSTOMER,
+                       "credit_payment": Permission.COLLECT_CREDIT}
 
 
 class PosCashError(Exception):
@@ -95,6 +98,9 @@ def read_receipt(db, principal, operation_id):
         raise PosCashError(404, "not_found", "No encontramos esa operación.")
     receipt = Receipt.model_validate(operation.receipt, strict=False)
     principal.require(RECEIPT_PERMISSIONS[receipt.operation_type])
+    if receipt.operation_type == "sale" and db.scalar(
+            select(CreditMovement.id).where(CreditMovement.pos_operation_id == operation.id)) is not None:
+        principal.require(Permission.SELL_ON_ACCOUNT)
     return receipt
 
 
@@ -143,7 +149,9 @@ def read_shift(db, principal, shift_id):
     ).where(PosCashMovement.shift_id == PosCashShift.id).scalar_subquery()
     net_sales = select(func.coalesce(func.sum(PosSale.cash_amount), 0)).where(
         PosSale.shift_id == PosCashShift.id).scalar_subquery()
-    expected_cash = PosCashShift.opening_cash + net_movements + net_sales
+    net_collections = select(func.coalesce(func.sum(PosCreditPayment.cash_amount), 0)).where(
+        PosCreditPayment.shift_id == PosCashShift.id).scalar_subquery()
+    expected_cash = PosCashShift.opening_cash + net_movements + net_sales + net_collections
     row = db.execute(_member_shifts(principal).where(PosCashShift.id == UUID(shift_id))
                      .add_columns(expected_cash, PosCashShift.counted_cash - expected_cash)).one_or_none()
     if row is None:
@@ -162,6 +170,31 @@ def lock_member_shift(db, principal, shift_id):
     if shift is None:
         raise PosCashError(404, "not_found", "No encontramos ese turno para este puesto.")
     return shift
+
+
+def lock_active_shift(db, principal, command, received_at):
+    shift = lock_member_shift(db, principal, command.shift_id)
+    if shift.closed_at is not None:
+        raise PosCashError(409, "reconciliation_required", "El turno está cerrado. Conciliá la operación original.")
+    if not max(shift.opened_at, principal.issued_at) <= command.occurred_at <= received_at:
+        raise PosCashError(409, "reconciliation_required", "La hora de la operación queda fuera del turno o de la sesión.")
+    return shift
+
+
+def net_cash(payments):
+    return sum((Decimal(payment.amount) for payment in payments if isinstance(payment, Cash)), Decimal(0))
+
+
+def verified_electronic_amount(_db, _method, _reference):
+    # ARCA-59 supplies provider evidence. Tests inject independently confirmed amounts.
+    return None
+
+
+def require_verified_electronic(db, payments):
+    for payment in payments:
+        if isinstance(payment, Electronic) and verified_electronic_amount(
+                db, payment.method, payment.confirmation_reference) != Decimal(payment.amount):
+            raise PosCashError(422, "electronic_unverified", "ARCA no pudo verificar ese cobro electrónico.")
 
 
 def record_movement(db, principal, command, operation_id, _received_at):

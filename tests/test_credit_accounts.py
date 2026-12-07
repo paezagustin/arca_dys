@@ -362,11 +362,11 @@ def test_database_rejects_fractional_or_out_of_range_money_without_rounding(amou
 
 
 def test_transaction_failure_rolls_back_customer_and_first_purchase(client,monkeypatch):
-    record=service._record
+    record=service.record_locked_movement
     def fail(*args,**kwargs):
         record(*args,**kwargs)
         raise RuntimeError('SIMULATED FAILURE AFTER INSERT')
-    monkeypatch.setattr(service,'_record',fail)
+    monkeypatch.setattr(service,'record_locked_movement',fail)
     payload={'entry_key':str(uuid4()),'new_customer':'1','name':'Persona de rollback',
         'kind':'purchase','amount':'10000','entry_date':str(business_today())}
     with pytest.raises(RuntimeError,match='SIMULATED'):
@@ -378,7 +378,7 @@ def test_transaction_failure_rolls_back_customer_and_first_purchase(client,monke
 
 def test_lost_ack_after_commit_can_retry_same_uuid_without_double_effect(client,monkeypatch):
     identifier=person(); data=draft(identifier)
-    original_record=service._record; original_commit=Session.commit
+    original_record=service.record_locked_movement; original_commit=Session.commit
     def record(db,*args,**kwargs):
         result=original_record(db,*args,**kwargs)
         db.info['fail_ack']=True
@@ -386,7 +386,7 @@ def test_lost_ack_after_commit_can_retry_same_uuid_without_double_effect(client,
     def commit(db):
         original_commit(db)
         if db.info.pop('fail_ack',False):raise RuntimeError('SIMULATED LOST ACK')
-    monkeypatch.setattr(service,'_record',record); monkeypatch.setattr(Session,'commit',commit)
+    monkeypatch.setattr(service,'record_locked_movement',record); monkeypatch.setattr(Session,'commit',commit)
     with pytest.raises(RuntimeError,match='LOST ACK'):client.post('/fiados',data=data)
     assert balance(identifier)==1000
     assert client.post('/fiados',data=data).status_code==200

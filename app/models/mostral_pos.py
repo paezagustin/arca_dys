@@ -125,3 +125,19 @@ class PosSale(Base):
     total = Column(Numeric(18, 2), nullable=False)
     cash_amount = Column(Numeric(18, 2), nullable=False)
     snapshot = Column(JSONB, nullable=False)
+
+
+class PosCreditPayment(Base):
+    __tablename__ = "pos_credit_payments"
+    __table_args__ = (
+        ForeignKeyConstraint(("shift_id", "station_id"), ("pos_cash_shift_stations.shift_id",
+                             "pos_cash_shift_stations.station_id"), name="fk_pos_credit_payment_shift_station"),
+        CheckConstraint("amount > 0 AND amount = trunc(amount) AND cash_amount BETWEEN 0 AND amount",
+                        name="ck_pos_credit_payment_amounts"),
+    )
+    id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    shift_id = Column(Uuid, nullable=False, index=True)
+    station_id = Column(Uuid, nullable=False)
+    amount = Column(Numeric(18, 2), nullable=False)
+    cash_amount = Column(Numeric(18, 2), nullable=False)
+    snapshot = Column(JSONB, nullable=False)

@@ -141,7 +141,7 @@ def test_sale_rolls_back_receipt_snapshot_and_cash_on_database_failure(pos, desk
       {"method": "transfer", "amount": "200.00", "status": "confirmed", "confirmation_reference": "sim-1"}],
      422, "electronic_unverified"),
     ([{"method": "cash", "amount": "200.03", "tendered": "200.03", "change": "0.00"},
-      {"method": "on_account", "amount": "200.00"}], 409, "reconciliation_required"),
+      {"method": "on_account", "amount": "200.00"}], 404, "not_found"),
 ])
 def test_invalid_or_unavailable_distributions_have_no_effect(pos, desks, identities, payments, status, code):
     front = desks[0]

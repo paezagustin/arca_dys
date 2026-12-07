@@ -1,13 +1,15 @@
 """Private POS access to the same Fiados accounts the web uses."""
 
+from decimal import Decimal
 from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy import select
 
 from app.models.credits import CreditCustomer, CreditMovement
+from app.models.mostral_pos import PosCreditPayment, PosOperation
 from app.services import credits
-from app.services.mostral_pos_cash import PosCashError
+from app.services.mostral_pos_cash import PosCashError, lock_active_shift, net_cash, require_verified_electronic
 from app.utils.text import normalized
 from contracts.mostral_pos.v1.models import CreditAccount, CreditAccounts, CreditMovement as Movement, CreditMovements
 
@@ -72,7 +74,9 @@ def read_movements(db, customer_id, cursor):
     rows = db.scalars(statement.order_by(CreditMovement.account_seq.desc()).limit(PAGE_SIZE + 1)).all()
     items = [Movement(movement_id=row.id, account_seq=row.account_seq, kind=row.kind,
                       delta=format(row.delta, ".2f"), business_date=row.entry_date,
-                      operation_id=None, sale_id=None) for row in rows[:PAGE_SIZE]]
+                      operation_id=str(row.pos_operation_id) if row.pos_operation_id is not None else None,
+                      sale_id=str(row.pos_operation_id) if row.pos_operation_id is not None and row.kind == "purchase" else None)
+             for row in rows[:PAGE_SIZE]]
     next_cursor = f"{scope}.{items[-1].account_seq}" if len(rows) > PAGE_SIZE else None
     return CreditMovements(items=items, next_cursor=next_cursor)
 
@@ -89,3 +93,32 @@ def register_customer(db, _principal, command, _operation_id, _received_at):
                            "Hay una posible coincidencia de nombre o teléfono. Revisá la cuenta en Fiados.") from None
     except ValueError:
         raise PosCashError(422, "invalid_request", "Revisá los datos de la persona.") from None
+
+
+def record_credit_movement(db, customer_id, *, operation_id, kind, delta, business_date):
+    try:
+        account = credits.customer(db, customer_id, lock=True)
+    except LookupError:
+        raise _account_not_found() from None
+    try:
+        return credits.record_locked_movement(
+            db, account, key=str(uuid4()), digest=db.get(PosOperation, operation_id).command_hash,
+            kind=kind, delta=delta, day=business_date, note="", actor="Mostral POS",
+            pos_operation_id=operation_id,
+        )
+    except credits.InsufficientBalance:
+        raise PosCashError(422, "insufficient_balance", "El abono supera el saldo pendiente.") from None
+    except ValueError:
+        raise PosCashError(409, "reconciliation_required", "El saldo resultante supera el rango de Fiados.") from None
+
+
+def collect_credit(db, principal, command, operation_id, received_at):
+    shift = lock_active_shift(db, principal, command, received_at)
+    require_verified_electronic(db, command.payments)
+    amount = Decimal(command.amount)
+    db.add(PosCreditPayment(id=operation_id, shift_id=shift.id, station_id=principal.station_id,
+                           amount=amount, cash_amount=net_cash(command.payments),
+                           snapshot=command.model_dump(mode="json")))
+    movement = record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="payment",
+                                      delta=-amount, business_date=shift.business_date)
+    return movement.id

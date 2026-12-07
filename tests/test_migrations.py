@@ -187,6 +187,52 @@ def test_pos_cash_upgrade_preserves_stations_and_rollback_guards_registers(scrat
         assert connection.scalar(text("SELECT name FROM pos_cash_registers")) == "Cajón simulado"
 
 
+def test_pos_credit_migration_preserves_prior_movements_and_guards_rollback(scratch_database):
+    previous = "0026_mostral_pos_sales"
+    migrate(scratch_database, previous)
+    with scratch_database.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO credit_customers (entry_key, name, search_text, last_seq)
+            VALUES ('persona-ficticia', 'Demo', 'demo', 1)
+        """))
+        before = connection.execute(text("""
+            INSERT INTO credit_movements (customer_id, account_seq, entry_key, payload_hash, kind, delta, entry_date, actor)
+            VALUES (1, 1, 'origen-ficticio', 'huella', 'purchase', 15000, '2026-12-07', 'Local')
+            RETURNING *
+        """)).one()
+    migrate(scratch_database)
+    with scratch_database.connect() as connection:
+        assert connection.execute(text("SELECT * FROM credit_movements")).one() == (*before, None)
+    migrate(scratch_database, previous, downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.execute(text("SELECT * FROM credit_movements")).one() == before
+        assert "pos_credit_payments" not in inspect(connection).get_table_names()
+    migrate(scratch_database)
+    with scratch_database.begin() as connection:
+        operation_id = connection.scalar(text("""
+            WITH station AS (
+                INSERT INTO pos_stations (id, name, token_hash, expires_at, login_failures)
+                VALUES (gen_random_uuid(), 'Puesto ficticio', 'huella puesto', now(), 0) RETURNING id
+            ), operator AS (
+                INSERT INTO pos_operators (id, username, password_hash, permissions)
+                VALUES (gen_random_uuid(), 'operador-ficticio', 'huella operador', '{}') RETURNING id
+            )
+            INSERT INTO pos_operations (id, station_id, operator_id, occurred_at, command_hash, receipt)
+            SELECT gen_random_uuid(), station.id, operator.id, now(), 'huella operación', '{}'
+            FROM station, operator RETURNING id
+        """))
+        connection.execute(text("""
+            INSERT INTO credit_movements (customer_id, account_seq, entry_key, payload_hash, kind, delta,
+                                          entry_date, actor, pos_operation_id)
+            VALUES (1, 2, 'movimiento-pos-ficticio', 'huella', 'purchase', 8000, '2026-12-07', 'Mostral POS', :operation)
+        """), {"operation": operation_id})
+    with pytest.raises(RuntimeError, match="descartaría movimientos confirmados"):
+        migrate(scratch_database, previous, downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.execute(text("SELECT * FROM credit_movements WHERE id=1")).one() == (*before, None)
+        assert connection.scalar(text("SELECT pos_operation_id FROM credit_movements WHERE id=2")) == operation_id
+
+
 def test_existing_export_adopts_without_losing_rows(scratch_database):
     load_export(scratch_database)
     with scratch_database.begin() as connection:

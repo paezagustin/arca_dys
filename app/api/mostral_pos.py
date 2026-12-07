@@ -16,11 +16,11 @@ from app.services.mostral_pos_access import (
 from app.services.mostral_pos_cash import (
     PosCashError, confirm_operation, open_shift, read_receipt, read_shift, record_movement, session_drawer,
 )
-from app.services.mostral_pos_credits import read_account, read_movements, register_customer, search_accounts
+from app.services.mostral_pos_credits import collect_credit, read_account, read_movements, register_customer, search_accounts
 from app.services.mostral_pos_sales import read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
     AccountId, CashMovementCommand, CashShift, CreateCustomerCommand, CreditAccount, CreditAccounts, CreditMovements,
-    Id, OpenShiftCommand, Receipt, SaleCommand, SaleRecord,
+    CreditPaymentCommand, Id, OnAccount, OpenShiftCommand, Receipt, SaleCommand, SaleRecord,
 )
 
 router = APIRouter(prefix=PREFIX)
@@ -29,7 +29,7 @@ COMMAND_ERRORS = {
     "invalid_cash_movement": "Revisá el importe y el motivo del movimiento.",
     "line_amount_mismatch": "Un importe no coincide con el precio y la cantidad de la línea.",
     "sale_total_mismatch": "El total no coincide con la suma de las líneas.",
-    "payment_total_mismatch": "Los cobros deben ser positivos y sumar el total de la venta.",
+    "payment_total_mismatch": "Los componentes del cobro deben ser positivos y sumar el total.",
     "cash_change_mismatch": "El efectivo entregado menos el vuelto debe coincidir con el importe en efectivo.",
     "duplicate_payment": "Hay un componente de cobro repetido.",
     "customer_required": "La parte fiada requiere una cuenta.",
@@ -205,6 +205,8 @@ def get_operation_receipt(operation_id: Id, principal: Principal = Depends(authe
 @router.post("/sales", status_code=201)
 def create_sale(response: Response, principal: Principal = Depends(require_permission(Permission.SELL)),
                 command: SaleCommand = Depends(json_command(SaleCommand)), db: Session = Depends(get_db)) -> Receipt:
+    if any(isinstance(payment, OnAccount) for payment in command.payments):
+        principal.require(Permission.SELL_ON_ACCOUNT)
     result, replay = confirm_operation(db, principal, command, "sale", record_sale)
     if replay:
         response.status_code = 200
@@ -240,6 +242,19 @@ def create_credit_customer(response: Response,
                            command: CreateCustomerCommand = Depends(json_command(CreateCustomerCommand)),
                            db: Session = Depends(get_db)) -> Receipt:
     result, replay = confirm_operation(db, principal, command, "create_customer", register_customer)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.post("/credit-customers/{customer_id}/payments", status_code=201)
+def add_credit_payment(customer_id: AccountId, response: Response,
+                       principal: Principal = Depends(require_permission(Permission.COLLECT_CREDIT)),
+                       command: CreditPaymentCommand = Depends(json_command(CreditPaymentCommand)),
+                       db: Session = Depends(get_db)) -> Receipt:
+    if customer_id != command.customer_id:
+        raise PosCashError(422, "invalid_request", "La cuenta del cuerpo debe coincidir con la de la ruta.")
+    result, replay = confirm_operation(db, principal, command, "credit_payment", collect_credit)
     if replay:
         response.status_code = 200
     return result
