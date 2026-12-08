@@ -7,7 +7,8 @@ POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
 POS 10 la consulta y el alta de personas en Fiados, POS 11 las ventas fiadas y los abonos, y
 POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías, y
 POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable,
-POS 24 las anulaciones y devoluciones trazables, y POS 27 los avisos de faltantes.
+POS 24 las anulaciones y devoluciones trazables, POS 27 los avisos de faltantes
+y POS 37 el reporte de revisión aplicada y pendientes por puesto.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -57,6 +58,8 @@ POS 24 las anulaciones y devoluciones trazables, y POS 27 los avisos de faltante
 | `POST /credit-customers/{customer_id}/payments` | `CreditPaymentCommand` | `Receipt` con el ID del movimiento de Fiados |
 | `POST /restock/needs` | `RestockNoticeCommand` | `RestockNotice` con recibo y estado del faltante compartido |
 | `GET /restock/needs/{operation_id}` | UUID del aviso | `RestockNotice` con estado actual del mismo faltante |
+| `GET /catalog/status` | Sin cuerpo | `CatalogStatusReceipt` del puesto autenticado o `null` |
+| `PUT /catalog/status` | `CatalogStatusReport` | `CatalogStatusReceipt` con la última secuencia aceptada del puesto |
 | `GET /operations/{operation_id}` | UUID de operación | `Receipt` original |
 
 Las rutas de escritura que incluyen un ID también lo reciben en el cuerpo.
@@ -64,6 +67,57 @@ Ambos deben coincidir. Los cursores de consulta son opacos y `null` indica fin
 de lista. La búsqueda de personas admite nombre, alias o teléfono. Conserva
 homónimos con su ID individual. El alta señala coincidencias que requieren
 revisión sin vincular personas automáticamente.
+
+## Revisión aplicada y pendientes del puesto
+
+`GET` y `PUT /catalog/status` requieren ambas credenciales y el permiso `sell`.
+ARCA obtiene el puesto de la sesión. El cuerpo incluye sólo estos campos.
+
+```json
+{
+  "report_seq": 7,
+  "observed_at": "2026-12-08T19:04:00-03:00",
+  "catalog_revision": "00000000000000000000000000000000000000000000000000000000000000ab",
+  "applied_at": "2026-12-08T19:03:15-03:00",
+  "pending_sales": 2,
+  "pending_labels": 4
+}
+```
+
+- Reportá la revisión de la instantánea v2 de DYS instalada para vender. Tomá
+  su identificador de 64 caracteres hexadecimales en minúsculas después de
+  confirmar la instalación local. Una descarga o un `304` por sí solos no
+  prueban que esa revisión quedó aplicada. Si el puesto carece de un catálogo
+  aplicado, enviá `catalog_revision` y `applied_at` en `null`.
+- `applied_at` es la hora de instalación de la revisión. Conservála entre
+  reportes mientras permanezca instalada. `observed_at` es la hora en que se
+  leyó el estado local, incluida la cantidad de ventas esperando confirmación
+  y de etiquetas pendientes. Las horas llevan zona y la observación admite
+  hasta dos minutos de adelanto respecto del reloj del servidor.
+- El puesto asigna y persiste `report_seq` al tomar cada observación. Empieza
+  en 1, aumenta por puesto entre sesiones y es independiente del turno y de
+  la secuencia de venta. Reportá al instalar o al cambiar un pendiente. Mientras
+  haya sesión activa, enviá además una observación nueva periódica, por ejemplo
+  cada 5 minutos. Si se pierde la respuesta, reenviá exactamente el mismo
+  reporte con la misma secuencia.
+- El servidor responde `200` con `report_seq` y `received_at` de la observación
+  aceptada. Un reenvío idéntico conserva la fecha de recepción. Una secuencia
+  inferior devuelve el recibo más reciente sin reemplazarlo. Reutilizar la
+  secuencia vigente con datos diferentes devuelve `409 report_seq_conflict`.
+  Tras restaurar o perder el contador local, consultá el `GET`, conservá
+  el mayor valor conocido y tomá una observación nueva antes de emitir otro
+  número. Si el `GET` devuelve `null`, ARCA todavía carece de un reporte de ese
+  puesto.
+
+En **Caja Mostral → Estado de los puestos**, una persona administradora
+puede ver revisión aplicada, hora y pendientes informados por cada puesto.
+La referencia es el último comprobante de publicación con revisión, en el
+orden registrado por DYS. Revisá los puestos que muestran una revisión
+distinta. Una edición posterior en el catálogo de DYS también puede cambiarla.
+Tras 15 minutos sin una observación vigente o sin recibir un reporte nuevo,
+el tablero señala la falta de un reporte reciente. Los contadores de este
+tablero muestran la última observación. El cierre sigue usando los checkpoints
+y la conciliación de su turno.
 
 ## Identidad y tiempos
 

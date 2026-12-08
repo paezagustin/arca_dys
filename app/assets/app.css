@@ -965,6 +965,12 @@ input[readonly] { background: var(--ground) !important; font-weight: 600; }
 .table-wrap tbody tr:hover { background:#edf4f8; }
 .table-wrap tbody th[scope=row] { background:inherit; font-weight:650; }
 .table-wrap tbody tr:last-child > :is(th,td) { border-bottom:0; }
+.mostral-stations thead th { white-space:normal; }
+.mostral-stations tbody th { min-width:8rem; }
+.mostral-stations td code { display:block; width:11rem; margin-inline:auto; line-height:1.4; }
+.mostral-stations td small { display:block; margin-top:5px; color:var(--muted); }
+.mostral-stations .catalog-current { background:#e8f4ec; color:var(--ok); }
+.mostral-stations .catalog-review { background:#fff8db; color:#735610; }
 .table-wrap .edit-column,
 .table-wrap table:has(.edit-column) > tbody > tr > td:first-child:not([colspan]) {
   position:sticky;

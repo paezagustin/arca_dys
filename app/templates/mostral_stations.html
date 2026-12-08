@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% block title %}Estado de los puestos{% endblock %}
+{% block content %}
+{{ breadcrumb([('Caja Mostral', '/caja-mostral'), ('Estado de los puestos', none)]) }}
+<div class="page-head"><h1>Estado de los puestos</h1></div>
+<section class="card" aria-labelledby="published-revision">
+  <h2 id="published-revision">Última publicación de precios confirmada por DYS</h2>
+  {% if publication %}
+    <p><code class="wrap">{{ publication.revision }}</code> · {{ publication.recorded_at|local_date }}</p>
+  {% else %}
+    <p>Todavía no hay una revisión publicada para comparar.</p>
+  {% endif %}
+</section>
+<section class="card" aria-label="Revisiones aplicadas y pendientes por puesto">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Reportes por puesto">
+    <table class="mostral-stations">
+      <thead><tr>
+        <th scope="col">Puesto</th><th scope="col">Estado del catálogo</th>
+        <th scope="col">Revisión aplicada</th><th scope="col">Último reporte</th>
+        <th scope="col">Ventas en cola</th><th scope="col">Etiquetas pendientes</th>
+      </tr></thead>
+      <tbody>
+      {% for name, report, status in stations.items %}
+        <tr>
+          <th scope="row" class="wrap">{{ name }}</th>
+          <td><span class="badge {{ 'catalog-current' if status == 'current' else 'catalog-review' }}">{{ status_labels[status] }}</span></td>
+          <td>
+            {% if report and report.catalog_revision %}
+              <code>{{ report.catalog_revision }}</code>
+              <small>{{ report.applied_at|local_date }}</small>
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if report %}
+              {{ report.observed_at|local_date }}
+              {% if report.received_at|local_date != report.observed_at|local_date %}
+                <small>Recibido {{ report.received_at|local_date }}</small>
+              {% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td>{{ report.pending_sales if report else '—' }}</td>
+          <td>{{ report.pending_labels if report else '—' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No hay puestos habilitados.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(stations) }}
+</section>
+{% endblock %}

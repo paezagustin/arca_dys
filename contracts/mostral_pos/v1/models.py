@@ -26,6 +26,7 @@ Reference = Annotated[str, StringConstraints(min_length=1, max_length=160)]
 Description = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 Phone = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{9}$")]
 CatalogPresentationId = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,18}$")]
+CatalogRevision = Annotated[str, StringConstraints(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")]
 RestockQuantity = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,8})(\.[0-9]{1,3})?$")]
 CENT = Decimal("0.01")
 
@@ -172,6 +173,28 @@ class StationCheckpoint(ContractModel):
 class CheckpointCommand(WithShift):
     last_sale_seq: Counter
     pending_operations: Counter
+
+
+class CatalogStatusReport(ContractModel):
+    report_seq: Sequence
+    observed_at: AwareDatetime
+    catalog_revision: CatalogRevision | None
+    applied_at: AwareDatetime | None
+    pending_sales: Counter
+    pending_labels: Counter
+
+    @model_validator(mode="after")
+    def check_application_time(self):
+        if (self.catalog_revision is None) != (self.applied_at is None):
+            raise ValueError("catalog_revision_and_applied_at_required_together")
+        if self.applied_at is not None and self.applied_at > self.observed_at:
+            raise ValueError("catalog_application_after_observation")
+        return self
+
+
+class CatalogStatusReceipt(ContractModel):
+    report_seq: Sequence
+    received_at: AwareDatetime
 
 
 class CloseShiftCommand(WithShift):
@@ -412,7 +435,7 @@ class Error(ContractModel):
         "duplicate_station", "authentication_required", "forbidden", "not_found",
         "operation_id_conflict", "operation_in_progress", "shift_conflict", "reconciliation_required",
         "customer_conflict", "insufficient_balance", "electronic_unverified", "temporarily_unavailable",
-        "billing_conflict", "billing_amount_invalid", "invalid_correction", "product_unavailable",
+        "billing_conflict", "billing_amount_invalid", "invalid_correction", "product_unavailable", "report_seq_conflict",
     ]
     message: Description
 
@@ -423,6 +446,7 @@ REQUESTS = {
     "cash_movement": CashMovementCommand,
     "close_shift": CloseShiftCommand,
     "cash_checkpoint": CheckpointCommand,
+    "catalog_status": CatalogStatusReport,
     "create_customer": CreateCustomerCommand,
     "credit_payment": CreditPaymentCommand,
     "sale_correction": SaleCorrectionCommand,
@@ -433,7 +457,7 @@ REQUESTS = {
 def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
-                     CashShift, CashShiftReport, CreditAccount,
+                     CashShift, CashShiftReport, CatalogStatusReceipt, CreditAccount,
                      CreditAccounts, CreditMovements, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],

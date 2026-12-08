@@ -451,6 +451,92 @@
       "title": "CashTotals",
       "type": "object"
     },
+    "CatalogStatusReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "report_seq": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Report Seq",
+          "type": "integer"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "report_seq",
+        "received_at"
+      ],
+      "title": "CatalogStatusReceipt",
+      "type": "object"
+    },
+    "CatalogStatusReport": {
+      "additionalProperties": false,
+      "properties": {
+        "report_seq": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Report Seq",
+          "type": "integer"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "catalog_revision": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 64,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Catalog Revision"
+        },
+        "applied_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Applied At"
+        },
+        "pending_sales": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Pending Sales",
+          "type": "integer"
+        },
+        "pending_labels": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Pending Labels",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "report_seq",
+        "observed_at",
+        "catalog_revision",
+        "applied_at",
+        "pending_sales",
+        "pending_labels"
+      ],
+      "title": "CatalogStatusReport",
+      "type": "object"
+    },
     "CheckpointCommand": {
       "additionalProperties": false,
       "properties": {
@@ -1072,7 +1158,8 @@
             "billing_conflict",
             "billing_amount_invalid",
             "invalid_correction",
-            "product_unavailable"
+            "product_unavailable",
+            "report_seq_conflict"
           ],
           "title": "Code",
           "type": "string"

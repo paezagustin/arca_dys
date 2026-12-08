@@ -31,6 +31,26 @@ class PosOperator(Base):
     revoked_at = Column(DateTime(timezone=True))
 
 
+class PosCatalogStatus(Base):
+    __tablename__ = "pos_catalog_status"
+    __table_args__ = (
+        CheckConstraint("report_seq > 0 AND pending_sales >= 0 AND pending_labels >= 0",
+                        name="ck_pos_catalog_status_counters"),
+        CheckConstraint("(catalog_revision IS NULL AND applied_at IS NULL) OR "
+                        "(catalog_revision IS NOT NULL AND catalog_revision ~ '^[0-9a-f]{64}$' "
+                        "AND applied_at IS NOT NULL AND applied_at <= observed_at)",
+                        name="ck_pos_catalog_status_application"),
+    )
+    station_id = Column(Uuid, ForeignKey("pos_stations.id"), primary_key=True)
+    report_seq = Column(Integer, nullable=False)
+    observed_at = Column(DateTime(timezone=True), nullable=False)
+    catalog_revision = Column(String(64))
+    applied_at = Column(DateTime(timezone=True))
+    pending_sales = Column(Integer, nullable=False)
+    pending_labels = Column(Integer, nullable=False)
+    received_at = Column(DateTime(timezone=True), nullable=False)
+
+
 class PosSession(Base):
     __tablename__ = "pos_sessions"
     id = Column(Uuid, primary_key=True, default=uuid4)

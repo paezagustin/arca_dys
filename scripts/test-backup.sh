@@ -54,6 +54,10 @@ UPDATE restock_products SET source='dulce-salado', external_id='123', catalog_st
   catalog_product_active=true, catalog_category_id=5, catalog_category_name='Categoría de prueba', catalog_category_active=true;
 INSERT INTO restock_catalog_sync(source,last_attempt_at,last_success_at,watermark,last_full_sync_at)
   VALUES ('dulce-salado',now(),now(),now(),now());
+INSERT INTO pos_stations(id,name,token_hash,expires_at,login_failures)
+  VALUES (md5('$sentinel-station')::uuid,'Puesto ficticio de restauración',repeat('7',64),now() + interval '1 day',0);
+INSERT INTO pos_catalog_status(station_id,report_seq,observed_at,catalog_revision,applied_at,pending_sales,pending_labels,received_at)
+  SELECT id,7,now(),repeat('b',64),now() - interval '1 minute',2,3,now() FROM pos_stations;
 SQL
 output="$(sh /scripts/backup-db.sh)"
 printf '%s\n' "$output"
@@ -93,6 +97,7 @@ fi
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_product_suppliers WHERE preferred')" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM restock_products WHERE external_id = '123' AND catalog_product_active AND catalog_category_id = 5")" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_catalog_sync WHERE watermark IS NOT NULL AND last_full_sync_at IS NOT NULL')" = "1" ]
+[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pos_catalog_status JOIN pos_stations ON pos_stations.id = station_id WHERE report_seq = 7 AND catalog_revision = repeat('b',64) AND pending_sales = 2 AND pending_labels = 3 AND applied_at < observed_at AND observed_at = received_at")" = "1" ]
 if psql -d "$restore_db" -v ON_ERROR_STOP=1 -c "INSERT INTO restock_needs
  (request_key,product_id,status,unit,notes,version,created_at,updated_at)
  SELECT md5('$sentinel-duplicate-need')::uuid::text,product_id,'pending','','',1,now(),now() FROM restock_needs" >/dev/null 2>&1; then
@@ -100,6 +105,7 @@ if psql -d "$restore_db" -v ON_ERROR_STOP=1 -c "INSERT INTO restock_needs
   exit 1
 fi
 printf 'Faltantes restaurados: vínculo preferido, solicitud activa única y dos intentos históricos conservados\n'
+printf 'Mostral restaurado: revisión aplicada, hora, secuencia y pendientes por puesto\n'
 printf 'Sueldos restaurados: pago eliminado conservado, saldo vigente 500\n'
 printf 'Restauración comprobada: importe 12345.67 y revisión %s\n' "$revision"
 printf 'Fiados restaurados: saldo 7500, 2 movimientos, archivo anterior sin fecha inventada e inmutabilidad activa\n'

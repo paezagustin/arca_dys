@@ -99,6 +99,15 @@ cuenta de Fiados usa un movimiento negativo propio para reducir deuda, y
 protege el efectivo de abonos usados como respaldo de reintegros. Los pagos y
 comprobantes originales conservan su historial.
 
+Cada puesto autenticado con permiso de venta puede informar su revisión
+instalada, hora de aplicación y cantidades pendientes. `pos_catalog_status`
+conserva una fila por puesto y acepta reemplazarla sólo con una secuencia
+mayor. **Caja Mostral** avisa sobre revisiones distintas o desconocidas, falta
+de reportes recientes y credenciales vencidas. La comparación usa la última
+publicación conciliada según la fecha registrada en DYS. Los reportes se
+mantienen independientes de los checkpoints y arqueos del turno.
+[Contrato de reporte por puesto](MOSTRAL_POS_API_V1.md#revisión-aplicada-y-pendientes-del-puesto)
+
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
 versión de ajustes y vencimiento. TODO resuelve todo el filtro en el servidor;
@@ -191,6 +200,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0033_supplier_markup | Historial de recargos por presentación desde la fecha de lista, con porcentaje anterior, fila de origen y cuenta que confirmó. La reversión requiere el historial vacío. |
 | 0034_supplier_price_review | Decisión única por fila, con identidad estable para las aprobaciones que se enviarán a DYS. Conserva costo, precio esperado, precio final y origen de revisión. La reversión requiere que la tabla de decisiones esté vacía. |
 | 0035_supplier_price_publish | Cola transaccional de lotes DYS y operaciones por decisión con precio/revisión aprobados. Conserva el comprobante de DYS con sus resultados y revisión de catálogo. Reversión con el historial de publicaciones vacío. |
+| 0036_pos_catalog_status | Último reporte de revisión aplicada, contacto y cantidades pendientes por puesto. Los puestos existentes parten sin reporte. La reversión requiere que la tabla de reportes esté vacía. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

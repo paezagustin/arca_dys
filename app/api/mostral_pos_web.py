@@ -11,6 +11,9 @@ from app.core.database import get_db
 from app.models.mostral_pos import PosCashRegister, PosCashShift, PosLateSale, PosOperator, PosStation
 from app.services.listings import paginate
 from app.services.mostral_pos_cash import PosCashError
+from app.services.mostral_pos_catalog import (
+    STATUS_LABELS, latest_publication, station_statuses, stations_needing_review,
+)
 from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_sales import reconcile_late_sale
 from app.web import templates
@@ -25,7 +28,18 @@ def list_shifts(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Ses
                  .join(PosCashRegister, PosCashRegister.id == PosCashShift.cash_register_id)
                  .order_by(PosCashShift.opened_at.desc(), PosCashShift.id.desc()))
     return templates.TemplateResponse(request=request, name="mostral_shifts.html",
-                                      context={"shifts": paginate(db, statement, page, scalars=False)})
+                                      context={"shifts": paginate(db, statement, page, scalars=False),
+                                               "stations_needing_review": stations_needing_review(db)})
+
+
+@router.get("/puestos")
+def list_station_statuses(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+    publication = latest_publication(db)
+    statement = station_statuses(publication.revision if publication else None).order_by(PosStation.name)
+    return templates.TemplateResponse(request=request, name="mostral_stations.html", context={
+        "publication": publication, "stations": paginate(db, statement, page, scalars=False),
+        "status_labels": STATUS_LABELS,
+    })
 
 
 def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, note=""):

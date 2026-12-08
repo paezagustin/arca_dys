@@ -2,7 +2,17 @@
 {% from "components.html" import pager with context %}
 {% block title %}Caja Mostral{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Caja Mostral</h1></div>
+<div class="page-head">
+  <h1>Caja Mostral</h1>
+  <a class="button quiet" href="/caja-mostral/puestos">Estado de los puestos</a>
+</div>
+{% if stations_needing_review %}
+  <p class="notice warning">
+    <a href="/caja-mostral/puestos">
+      {% if stations_needing_review == 1 %}1 puesto requiere revisión{% else %}{{ stations_needing_review }} puestos requieren revisión{% endif %}
+    </a>
+  </p>
+{% endif %}
 <section class="card" aria-label="Turnos">
   <div class="table-wrap"><table>
     <thead><tr><th>Fecha comercial</th><th>Cajón</th><th>Apertura</th><th>Estado</th><th>Detalle</th></tr></thead>

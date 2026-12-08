@@ -6,6 +6,7 @@
 {{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Precios',review_url),('Publicaciones',none)]) }}
 <div class="page-head business-heading">
   <div><h1>Publicaciones de precio</h1><p>{{ row.description }} · Línea {{ row.line_number }}</p></div>
+  <a class="button quiet" href="/caja-mostral/puestos">Estado de los puestos</a>
 </div>
 {% if attempts %}
   {% if attempts[0].can_correct %}

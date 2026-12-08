@@ -21,6 +21,7 @@ from app.services.mostral_pos_cash import (
     PosCashError, close_shift, confirm_operation, open_shift, read_receipt, read_shift, record_checkpoint,
     record_movement, require_cash_read, session_drawer,
 )
+from app.services.mostral_pos_catalog import read_catalog_status, record_catalog_status
 from app.services.mostral_pos_corrections import correction_history, correction_options, record_correction
 from app.services.mostral_pos_credits import collect_credit, read_account, read_movements, register_customer, search_accounts
 from app.services.mostral_pos_billing import invoice_request, invoice_status
@@ -29,7 +30,8 @@ from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_restock import notice_state, register_notice
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
-    AccountId, CashMovementCommand, CashShift, CashShiftReport, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
+    AccountId, CashMovementCommand, CashShift, CashShiftReport, CatalogStatusReceipt, CatalogStatusReport,
+    CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
     MPPaymentStatus, OnAccount, OpenShiftCommand, Receipt, Reference, SaleCommand, SaleCorrectionCommand,
     SaleCorrections, SaleInvoice, SalePayments, SaleRecord, RestockNotice, RestockNoticeCommand,
@@ -179,6 +181,19 @@ def session_info(principal: Principal = Depends(authenticated_pos), db: Session 
 def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     end_session(db, _authenticate(request, db, for_logout=True))
     return Response(status_code=204)
+
+
+@router.get("/catalog/status")
+def get_catalog_status(principal: Principal = Depends(require_permission(Permission.SELL)),
+                       db: Session = Depends(get_db)) -> CatalogStatusReceipt | None:
+    return read_catalog_status(db, principal.station_id)
+
+
+@router.put("/catalog/status")
+def put_catalog_status(principal: Principal = Depends(require_permission(Permission.SELL)),
+                       report: CatalogStatusReport = Depends(json_command(CatalogStatusReport)),
+                       db: Session = Depends(get_db)) -> CatalogStatusReceipt:
+    return record_catalog_status(db, principal.station_id, report)
 
 
 @router.post("/cash-shifts", status_code=201)
