@@ -7,7 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.models.credits import CreditCustomer, CreditMovement
-from app.models.mostral_pos import PosCreditPayment, PosOperation
+from app.models.mostral_pos import PosCreditPayment, PosOperation, PosSaleCorrection
 from app.services import credits
 from app.services.mostral_pos_cash import (
     PosCashError, invalidate_checkpoint, lock_active_shift, net_cash, require_verified_electronic,
@@ -69,16 +69,18 @@ def read_movements(db, customer_id, cursor):
     before = _cursor_position(cursor, scope)
     if db.get(CreditCustomer, customer_id) is None:
         raise _account_not_found()
-    statement = select(CreditMovement).where(CreditMovement.customer_id == customer_id,
-                                             CreditMovement.deleted_at.is_(None))
+    statement = (select(CreditMovement, PosSaleCorrection.sale_id)
+                 .outerjoin(PosSaleCorrection, PosSaleCorrection.id == CreditMovement.pos_operation_id)
+                 .where(CreditMovement.customer_id == customer_id, CreditMovement.deleted_at.is_(None)))
     if before is not None:
         statement = statement.where(CreditMovement.account_seq < before)
-    rows = db.scalars(statement.order_by(CreditMovement.account_seq.desc()).limit(PAGE_SIZE + 1)).all()
-    items = [Movement(movement_id=row.id, account_seq=row.account_seq, kind=row.kind,
+    rows = db.execute(statement.order_by(CreditMovement.account_seq.desc()).limit(PAGE_SIZE + 1)).all()
+    items = [Movement(movement_id=row.id, account_seq=row.account_seq, kind="reversal" if row.kind == "pos_return" else row.kind,
                       delta=format(row.delta, ".2f"), business_date=row.entry_date,
                       operation_id=str(row.pos_operation_id) if row.pos_operation_id is not None else None,
-                      sale_id=str(row.pos_operation_id) if row.pos_operation_id is not None and row.kind == "purchase" else None)
-             for row in rows[:PAGE_SIZE]]
+                      sale_id=str(row.pos_operation_id) if row.kind == "purchase" and row.pos_operation_id is not None
+                      else (str(sale_id) if sale_id is not None else None))
+             for row, sale_id in rows[:PAGE_SIZE]]
     next_cursor = f"{scope}.{items[-1].account_seq}" if len(rows) > PAGE_SIZE else None
     return CreditMovements(items=items, next_cursor=next_cursor)
 

@@ -32,11 +32,12 @@ class CreditMovement(Base):
                              name="fk_credit_reversal_owner", ondelete="RESTRICT"),
         CheckConstraint("delta <> 0 AND delta = trunc(delta) AND abs(delta) < 10000000000000000", name="ck_credit_movement_integer"),
         CheckConstraint("account_seq > 0", name="ck_credit_movement_sequence"),
-        CheckConstraint("pos_operation_id IS NULL OR (kind IN ('purchase', 'payment') AND deleted_at IS NULL)",
+        CheckConstraint("pos_operation_id IS NULL OR (kind IN ('purchase', 'payment', 'pos_return') AND deleted_at IS NULL)",
                         name="ck_credit_movement_pos_origin"),
         CheckConstraint("(kind IN ('purchase','opening') AND delta > 0 AND reversal_of IS NULL) OR "
                         "(kind = 'payment' AND delta < 0 AND reversal_of IS NULL) OR "
-                        "(kind = 'reversal' AND reversal_of IS NOT NULL AND reversal_of <> id)",
+                        "(kind = 'reversal' AND reversal_of IS NOT NULL AND reversal_of <> id) OR "
+                        "(kind = 'pos_return' AND delta < 0 AND reversal_of IS NULL AND pos_operation_id IS NOT NULL)",
                         name="ck_credit_movement_kind"),
         Index("ix_credit_movement_date", "customer_id", "entry_date", "id"),)
     id = Column(Integer, primary_key=True)

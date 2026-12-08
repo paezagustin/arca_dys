@@ -6,7 +6,8 @@ POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privada
 POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
 POS 10 la consulta y el alta de personas en Fiados, POS 11 las ventas fiadas y los abonos, y
 POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías, y
-POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable.
+POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable, y
+POS 24 las anulaciones y devoluciones trazables.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -40,6 +41,9 @@ POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable.
 | `POST /sales/{sale_id}/invoice` | UUID de venta, sin cuerpo | `SaleInvoice` con la solicitud única de la venta |
 | `POST /sales/{sale_id}/invoice/recover` y `/retry` | UUID de venta, sin cuerpo | `SaleInvoice` con el estado de esa misma solicitud |
 | `GET /sales/{sale_id}/invoice/pdf` | UUID de venta | PDF fiscal guardado, si ya está disponible |
+| `GET /sales/{sale_id}/corrections/options` | UUID de venta | `CorrectionOptions` con la venta original y los saldos por línea y por cobro |
+| `GET /sales/{sale_id}/corrections?cursor=…` | UUID de venta y cursor opcional | `SaleCorrections` con historial paginado y cursor para la página siguiente |
+| `POST /sales/{sale_id}/corrections` | `SaleCorrectionCommand` con venta, turno, motivo, líneas y reparto | `Receipt` de tipo `sale_correction` |
 | `POST /cash-shifts` | `OpenShiftCommand` | `Receipt` con el ID del turno |
 | `GET /cash-shifts/{shift_id}` | UUID de turno | `CashShift` con estado y arqueo |
 | `GET /cash-shifts/{shift_id}/report` | UUID de turno | `CashShiftReport` por turno, puesto y operador |
@@ -169,6 +173,43 @@ autorización de origen de POS 18.
 Las devoluciones de MP actualizan su estado sin alterar la venta. El pago, la
 venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
 
+### Anulaciones y devoluciones
+
+- `void_sale` autoriza la corrección en un turno activo del puesto. La sesión
+  y el comando identifican al operador responsable. Una venta de un turno
+  anterior se corrige en el turno actual y conserva su arqueo original. El
+  operador que registró la venta también puede consultar sus correcciones con
+  los permisos de lectura de esa venta.
+- Con `kind: "void"` se corrigen todas las líneas de una venta que todavía no
+  tiene correcciones. Con `kind: "return"` se corrigen una o varias líneas con
+  saldo. `line_no` y `payment_no` empiezan en uno según el orden del snapshot.
+  `quantity` se expresa en unidades, gramos netos o 1 para una línea abierta.
+  ARCA calcula el importe con el precio original. En un pesable descuenta la
+  diferencia del valor acumulado redondeado antes y después de la devolución.
+  Con 150 g a $100,01 por 100 g, tres devoluciones de 50 g suman $150,02.
+- El reparto de `allocations` suma el importe calculado. El saldo disponible
+  se valida por línea y por componente de cobro, bajo bloqueo de la venta. Una
+  asignación de efectivo registra la salida en el turno actual. Mercado Pago
+  exige evidencia local del reintegro acumulado del pago canónico. ARCA lee
+  el importe que ya recibió su inbox. El puesto puede consultar y reintentar
+  el mismo UUID si falta la acreditación del reintegro.
+- La asignación de la parte fiada usa pesos enteros. Sin `credit_payment_id`
+  reduce la deuda vigente. Con `credit_payment_id` referencia el UUID de un
+  abono POS previo en efectivo de la misma cuenta y registra la devolución de
+  la parte ya cobrada. ARCA valida el efectivo disponible de ese abono, incluso
+  si se usó en otra corrección. El operador identifica expresamente el abono.
+  Otros medios de reintegro requieren conciliación. Fiados web muestra
+  «Devolución Mostral» y el diario v1 la devuelve como `reversal` con su venta.
+- Si existe una solicitud fiscal en curso, se recupera primero su resultado.
+  Cuando hay comprobantes asociados, la corrección conserva sus referencias y
+  marca `fiscal_review_required` para revisión. Una venta corregida se bloquea
+  para emisión por el importe original desde el POS. Las emisiones existentes
+  conservan su comprobante y acceso al PDF.
+- `GET /operations/{operation_id}` recupera el recibo de la corrección. Otro
+  UUID debe respetar el saldo restante. El historial devuelve hasta 25
+  correcciones por página y conserva los datos originales junto a los
+  importes, la solicitud fiscal, el turno y el motivo de cada ajuste.
+
 ## Caja y Fiados
 
 - Cada cajón tiene un turno abierto y un fondo común, incluso con dos puestos.
@@ -228,8 +269,10 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
 El reporte detalla ventas, efectivo, electrónicos, deuda nueva, abonos, ingresos y
 retiros. `supplier_withdrawals` es la porción de retiros que ya está vinculada a
 un egreso de Gestión. Los electrónicos aparecen por separado en ventas y en
-cobros de deuda. `voids` queda en cero hasta que se incorporen las anulaciones
-trazables de ARCA-60. La web administradora muestra **Caja Mostral** con el
+cobros de deuda. `voids`, `returns`, `cash_refunds`, `mp_refunds` y
+`debt_reductions` muestran las compensaciones del turno. `sales_net` resta
+las anulaciones y devoluciones de ese turno, y el efectivo esperado resta sus
+reintegros en efectivo. La web administradora muestra **Caja Mostral** con el
 listado de turnos y su detalle adaptable a móvil.
 
 ### Venta recibida después del cierre
@@ -370,6 +413,9 @@ operador, acceso administrativo, CSRF y conciliación explícita de una venta ta
 `tests/test_mostral_pos_billing.py` reproduce evidencia MP pendiente, rechazada y
 repetida, vínculo único, emisión fiscal concurrente, respuesta perdida después
 del CAE simulado, reconexión, recuperación del PDF y devolución tardía.
+`tests/test_mostral_pos_corrections.py` prueba una devolución pesada en tres
+partes, reparto mixto, reintegro de un abono de Fiados, concurrencia, recuperación
+del recibo, arqueo original y preservación del comprobante fiscal simulado.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego

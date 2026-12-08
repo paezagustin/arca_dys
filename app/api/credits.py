@@ -13,7 +13,8 @@ from app.services.listings import paginate, business_today
 from app.web import templates
 
 router = APIRouter(prefix="/fiados", tags=["Fiados"])
-LABELS = {"purchase": "Compra fiada", "payment": "Pago", "opening": "Saldo anterior incorporado", "reversal": "Anulación"}
+LABELS = {"purchase": "Compra fiada", "payment": "Pago", "opening": "Saldo anterior incorporado",
+          "reversal": "Anulación", "pos_return": "Devolución Mostral"}
 
 
 def found(call, *args, **kwargs):

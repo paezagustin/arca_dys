@@ -8,7 +8,7 @@ from sqlalchemy import case, func, literal, select, union_all
 from app.models.credits import CreditMovement
 from app.models.mostral_pos import (
     PosCashClosure, PosCashMovement, PosCashShift, PosCashShiftStation, PosCreditPayment, PosLateSale,
-    PosOperation, PosOperator, PosSale,
+    PosOperation, PosOperator, PosSale, PosSaleCorrection,
 )
 from app.services.mostral_pos_cash import PosCashError, checkpoint_ready, shift_details, station_checkpoints
 from contracts.mostral_pos.v1.models import CashOperatorReport, CashShiftReport, CashStationReport, CashTotals
@@ -40,7 +40,14 @@ def _amounts(db, shift_id):
         withdrawals=case((PosCashMovement.kind == "withdrawal", PosCashMovement.amount), else_=0),
         supplier_withdrawals=case((PosCashMovement.expense_id.is_not(None), PosCashMovement.amount), else_=0),
     )
-    amounts = union_all(sales, collections, movements).subquery()
+    corrections = _source(
+        PosSaleCorrection, shift_id, PosSaleCorrection.station_id, sales_net=-PosSaleCorrection.amount,
+        voids=case((PosSaleCorrection.kind == "void", PosSaleCorrection.amount), else_=0),
+        returns=case((PosSaleCorrection.kind == "return", PosSaleCorrection.amount), else_=0),
+        cash_refunds=PosSaleCorrection.cash_refund, mp_refunds=PosSaleCorrection.mp_refund,
+        debt_reductions=PosSaleCorrection.debt_reduction,
+    )
+    amounts = union_all(sales, collections, movements, corrections).subquery()
     return db.execute(
         select(amounts.c.station_id, amounts.c.operator_id, PosOperator.username,
                *(func.sum(amounts.c[key]).label(key) for key in CashTotals.model_fields))

@@ -201,7 +201,7 @@ class CreditPaymentCommand(WithShift):
 
 
 OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment",
-                        "cash_checkpoint"]
+                        "cash_checkpoint", "sale_correction"]
 
 
 class Receipt(ContractModel):
@@ -239,6 +239,67 @@ class SaleInvoice(ContractModel):
     message: str | None
 
 
+class CorrectionLine(ContractModel):
+    line_no: Annotated[int, Field(ge=1, le=200)]
+    quantity: Quantity
+
+
+class CorrectionAllocation(ContractModel):
+    payment_no: Annotated[int, Field(ge=1, le=20)]
+    amount: Money
+    credit_payment_id: Id | None = None
+
+
+class SaleCorrectionCommand(WithShift):
+    sale_id: Id
+    kind: Literal["void", "return"]
+    reason: Description
+    lines: Annotated[list[CorrectionLine], Field(min_length=1, max_length=200)]
+    allocations: Annotated[list[CorrectionAllocation], Field(max_length=40)]
+
+    @model_validator(mode="after")
+    def check_correction(self):
+        if not self.reason.strip() or "\x00" in self.reason or self.sale_id == self.operation_id:
+            raise ValueError("invalid_correction")
+        if len({line.line_no for line in self.lines}) != len(self.lines):
+            raise ValueError("invalid_correction")
+        if (len({(part.payment_no, part.credit_payment_id) for part in self.allocations}) != len(self.allocations)
+                or any(Decimal(part.amount) <= 0 for part in self.allocations)):
+            raise ValueError("invalid_correction")
+        return self
+
+
+class CorrectedLine(CorrectionLine):
+    amount: Money
+
+
+class SaleCorrection(ContractModel):
+    correction: SaleCorrectionCommand
+    received_at: AwareDatetime
+    lines: list[CorrectedLine]
+    total: Money
+    cash_refund: Money
+    mp_refund: Money
+    debt_reduction: Money
+    credit_movement_id: AccountId | None
+    fiscal_request_id: Id | None
+    fiscal_invoice_id: AccountId | None
+    related_invoice_ids: list[AccountId]
+    fiscal_review_required: bool
+
+
+class CorrectionOptions(ContractModel):
+    sale: SaleCommand
+    remaining_lines: list[CorrectionLine]
+    remaining_payments: list[CorrectionAllocation]
+    can_void: bool
+
+
+class SaleCorrections(ContractModel):
+    items: list[SaleCorrection]
+    next_cursor: Id | None
+
+
 class CashShift(ContractModel):
     shift_id: Id
     cash_register_id: Id
@@ -254,6 +315,10 @@ class CashShift(ContractModel):
 class CashTotals(ContractModel):
     sales_net: SignedMoney
     voids: SignedMoney
+    returns: SignedMoney
+    cash_refunds: SignedMoney
+    mp_refunds: SignedMoney
+    debt_reductions: SignedMoney
     cash_sales: SignedMoney
     electronic_sales: SignedMoney
     new_debt: SignedMoney
@@ -329,7 +394,7 @@ class Error(ContractModel):
         "duplicate_station", "authentication_required", "forbidden", "not_found",
         "operation_id_conflict", "operation_in_progress", "shift_conflict", "reconciliation_required",
         "customer_conflict", "insufficient_balance", "electronic_unverified", "temporarily_unavailable",
-        "billing_conflict", "billing_amount_invalid",
+        "billing_conflict", "billing_amount_invalid", "invalid_correction",
     ]
     message: Description
 
@@ -342,11 +407,13 @@ REQUESTS = {
     "cash_checkpoint": CheckpointCommand,
     "create_customer": CreateCustomerCommand,
     "credit_payment": CreditPaymentCommand,
+    "sale_correction": SaleCorrectionCommand,
 }
 
 
 def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
+                     SaleCorrection, SaleCorrections, CorrectionOptions,
                      CashShift, CashShiftReport, CreditAccount,
                      CreditAccounts, CreditMovements, Error)
     _, schema = models_json_schema(

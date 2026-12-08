@@ -88,7 +88,8 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
     assert (report["shift"]["expected_cash"], report["shift"]["counted_cash"], report["shift"]["difference"]) == (
         "235000.00", "234500.00", "-500.00")
     assert report["totals"] == {
-        "sales_net": "258000.00", "voids": "0.00", "cash_sales": "250000.00", "electronic_sales": "0.00",
+        "sales_net": "258000.00", "voids": "0.00", "returns": "0.00", "cash_refunds": "0.00",
+        "mp_refunds": "0.00", "debt_reductions": "0.00", "cash_sales": "250000.00", "electronic_sales": "0.00",
         "new_debt": "8000.00", "debt_collections": "5000.00", "cash_collections": "1000.00",
         "electronic_collections": "4000.00", "deposits": "0.02", "withdrawals": "66000.02",
         "supplier_withdrawals": "45000.00", "late_sales": "0.00", "late_cash": "0.00",

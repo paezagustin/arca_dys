@@ -2,7 +2,9 @@
 {% from "components.html" import breadcrumb, metric_card, pager with context %}
 {% set shift = report.shift %}
 {% set fields = [
-  ('sales_net', 'Ventas netas'), ('voids', 'Anulaciones'), ('cash_sales', 'Ventas en efectivo'),
+  ('sales_net', 'Ventas netas'), ('voids', 'Anulaciones'), ('returns', 'Devoluciones'),
+  ('cash_refunds', 'Reintegros en efectivo'), ('mp_refunds', 'Reintegros Mercado Pago'),
+  ('debt_reductions', 'Reducciones de Fiados'), ('cash_sales', 'Ventas en efectivo'),
   ('electronic_sales', 'Ventas electrónicas'), ('new_debt', 'Fiado nuevo'), ('debt_collections', 'Cobros de deuda'),
   ('cash_collections', 'Abonos en efectivo'), ('electronic_collections', 'Abonos electrónicos'),
   ('deposits', 'Ingresos'), ('withdrawals', 'Retiros'), ('supplier_withdrawals', 'De retiros, a proveedores'),

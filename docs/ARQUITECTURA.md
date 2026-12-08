@@ -91,6 +91,14 @@ pagos MP completos en el circuito fiscal existente. La confirmación fiscal
 persiste el comprobante, los vínculos y las marcas MP juntos. El PDF del POS usa
 el comprobante fiscal guardado y puede descargarse después de renovar la sesión.
 
+Las correcciones de Mostral agregan una operación compensatoria con líneas y
+reparto, vinculada a la venta original y al turno que atiende la devolución.
+El bloqueo de la venta coordina tanto los topes de corrección como el pedido
+fiscal. El arqueo descuenta sólo los reintegros en efectivo de su turno. La
+cuenta de Fiados usa un movimiento negativo propio para reducir deuda, y
+protege el efectivo de abonos usados como respaldo de reintegros. Los pagos y
+comprobantes originales conservan su historial.
+
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
 versión de ajustes y vencimiento. TODO resuelve todo el filtro en el servidor;
@@ -177,6 +185,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0027_mostral_pos_credits | Origen POS nullable en el diario de Fiados y cobranzas por turno con desglose. Conserva los movimientos y las ventas anteriores. La reversión exige que no existan movimientos vinculados ni cobranzas POS. |
 | 0028_mostral_pos_close | Confirmaciones por puesto, arqueos y ventas tardías. La reversión exige que las tres tablas nuevas estén vacías. |
 | 0029_mostral_pos_billing | Vínculos únicos de venta a cobros MP y solicitudes fiscales. Conserva las ventas, pagos y solicitudes anteriores. La reversión exige ausencia de vínculos. |
+| 0030_mostral_pos_corrections | Operaciones compensatorias de ventas, origen de reintegros de abonos y tipo aditivo en el diario de Fiados. Conserva las ventas y arqueos previos. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

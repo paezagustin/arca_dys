@@ -353,6 +353,26 @@
           "title": "Voids",
           "type": "string"
         },
+        "returns": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Returns",
+          "type": "string"
+        },
+        "cash_refunds": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Cash Refunds",
+          "type": "string"
+        },
+        "mp_refunds": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Mp Refunds",
+          "type": "string"
+        },
+        "debt_reductions": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Debt Reductions",
+          "type": "string"
+        },
         "cash_sales": {
           "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
           "title": "Cash Sales",
@@ -412,6 +432,10 @@
       "required": [
         "sales_net",
         "voids",
+        "returns",
+        "cash_refunds",
+        "mp_refunds",
+        "debt_reductions",
         "cash_sales",
         "electronic_sales",
         "new_debt",
@@ -532,6 +556,127 @@
         "stations"
       ],
       "title": "CloseShiftCommand",
+      "type": "object"
+    },
+    "CorrectedLine": {
+      "additionalProperties": false,
+      "properties": {
+        "line_no": {
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Line No",
+          "type": "integer"
+        },
+        "quantity": {
+          "maximum": 999999999,
+          "minimum": 1,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "amount": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Amount",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line_no",
+        "quantity",
+        "amount"
+      ],
+      "title": "CorrectedLine",
+      "type": "object"
+    },
+    "CorrectionAllocation": {
+      "additionalProperties": false,
+      "properties": {
+        "payment_no": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Payment No",
+          "type": "integer"
+        },
+        "amount": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "credit_payment_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Credit Payment Id"
+        }
+      },
+      "required": [
+        "payment_no",
+        "amount"
+      ],
+      "title": "CorrectionAllocation",
+      "type": "object"
+    },
+    "CorrectionLine": {
+      "additionalProperties": false,
+      "properties": {
+        "line_no": {
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Line No",
+          "type": "integer"
+        },
+        "quantity": {
+          "maximum": 999999999,
+          "minimum": 1,
+          "title": "Quantity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "line_no",
+        "quantity"
+      ],
+      "title": "CorrectionLine",
+      "type": "object"
+    },
+    "CorrectionOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "sale": {
+          "$ref": "#/$defs/SaleCommand"
+        },
+        "remaining_lines": {
+          "items": {
+            "$ref": "#/$defs/CorrectionLine"
+          },
+          "title": "Remaining Lines",
+          "type": "array"
+        },
+        "remaining_payments": {
+          "items": {
+            "$ref": "#/$defs/CorrectionAllocation"
+          },
+          "title": "Remaining Payments",
+          "type": "array"
+        },
+        "can_void": {
+          "title": "Can Void",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sale",
+        "remaining_lines",
+        "remaining_payments",
+        "can_void"
+      ],
+      "title": "CorrectionOptions",
       "type": "object"
     },
     "CreateCustomerCommand": {
@@ -925,7 +1070,8 @@
             "electronic_unverified",
             "temporarily_unavailable",
             "billing_conflict",
-            "billing_amount_invalid"
+            "billing_amount_invalid",
+            "invalid_correction"
           ],
           "title": "Code",
           "type": "string"
@@ -1103,7 +1249,8 @@
             "close_shift",
             "create_customer",
             "credit_payment",
-            "cash_checkpoint"
+            "cash_checkpoint",
+            "sale_correction"
           ],
           "title": "Operation Type",
           "type": "string"
@@ -1273,6 +1420,223 @@
         "payments"
       ],
       "title": "SaleCommand",
+      "type": "object"
+    },
+    "SaleCorrection": {
+      "additionalProperties": false,
+      "properties": {
+        "correction": {
+          "$ref": "#/$defs/SaleCorrectionCommand"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/CorrectedLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "total": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Total",
+          "type": "string"
+        },
+        "cash_refund": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Cash Refund",
+          "type": "string"
+        },
+        "mp_refund": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Mp Refund",
+          "type": "string"
+        },
+        "debt_reduction": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Debt Reduction",
+          "type": "string"
+        },
+        "credit_movement_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credit Movement Id"
+        },
+        "fiscal_request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fiscal Request Id"
+        },
+        "fiscal_invoice_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fiscal Invoice Id"
+        },
+        "related_invoice_ids": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647,
+            "type": "integer"
+          },
+          "title": "Related Invoice Ids",
+          "type": "array"
+        },
+        "fiscal_review_required": {
+          "title": "Fiscal Review Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "correction",
+        "received_at",
+        "lines",
+        "total",
+        "cash_refund",
+        "mp_refund",
+        "debt_reduction",
+        "credit_movement_id",
+        "fiscal_request_id",
+        "fiscal_invoice_id",
+        "related_invoice_ids",
+        "fiscal_review_required"
+      ],
+      "title": "SaleCorrection",
+      "type": "object"
+    },
+    "SaleCorrectionCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "shift_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Shift Id",
+          "type": "string"
+        },
+        "sale_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Sale Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "void",
+            "return"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/CorrectionLine"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "title": "Lines",
+          "type": "array"
+        },
+        "allocations": {
+          "items": {
+            "$ref": "#/$defs/CorrectionAllocation"
+          },
+          "maxItems": 40,
+          "title": "Allocations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "shift_id",
+        "sale_id",
+        "kind",
+        "reason",
+        "lines",
+        "allocations"
+      ],
+      "title": "SaleCorrectionCommand",
+      "type": "object"
+    },
+    "SaleCorrections": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SaleCorrection"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "title": "SaleCorrections",
       "type": "object"
     },
     "SaleInvoice": {

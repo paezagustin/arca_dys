@@ -149,6 +149,36 @@ class PosSaleMPPayment(Base):
     sale_id = Column(Uuid, ForeignKey("pos_sales.id"), nullable=False, index=True)
 
 
+class PosSaleCorrection(Base):
+    __tablename__ = "pos_sale_corrections"
+    __table_args__ = (
+        ForeignKeyConstraint(("shift_id", "station_id"), ("pos_cash_shift_stations.shift_id",
+                             "pos_cash_shift_stations.station_id"), name="fk_pos_sale_correction_shift_station"),
+        CheckConstraint("kind IN ('void', 'return') AND cash_refund >= 0 AND mp_refund >= 0 "
+                        "AND debt_reduction >= 0 AND amount = cash_refund + mp_refund + debt_reduction",
+                        name="ck_pos_sale_correction_amounts"),
+    )
+    id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    sale_id = Column(Uuid, ForeignKey("pos_sales.id"), nullable=False, index=True)
+    shift_id = Column(Uuid, nullable=False, index=True)
+    station_id = Column(Uuid, nullable=False)
+    kind = Column(String(8), nullable=False)
+    amount = Column(Numeric(18, 2), nullable=False)
+    cash_refund = Column(Numeric(18, 2), nullable=False)
+    mp_refund = Column(Numeric(18, 2), nullable=False)
+    debt_reduction = Column(Numeric(18, 2), nullable=False)
+    fiscal_request_id = Column(String(36), ForeignKey("billing_requests.id"))
+    snapshot = Column(JSONB, nullable=False)
+
+
+class PosSaleCreditRefund(Base):
+    __tablename__ = "pos_sale_credit_refunds"
+    __table_args__ = (CheckConstraint("amount > 0 AND amount = trunc(amount)", name="ck_pos_sale_credit_refund_amount"),)
+    correction_id = Column(Uuid, ForeignKey("pos_sale_corrections.id"), primary_key=True)
+    credit_payment_id = Column(Uuid, ForeignKey("pos_credit_payments.id"), primary_key=True, index=True)
+    amount = Column(Numeric(18, 2), nullable=False)
+
+
 class PosCashCheckpoint(Base):
     __tablename__ = "pos_cash_checkpoints"
     __table_args__ = (

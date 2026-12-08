@@ -21,6 +21,7 @@ from app.services.mostral_pos_cash import (
     PosCashError, close_shift, confirm_operation, open_shift, read_receipt, read_shift, record_checkpoint,
     record_movement, require_cash_read, session_drawer,
 )
+from app.services.mostral_pos_corrections import correction_history, correction_options, record_correction
 from app.services.mostral_pos_credits import collect_credit, read_account, read_movements, register_customer, search_accounts
 from app.services.mostral_pos_billing import invoice_request, invoice_status
 from app.services.mostral_pos_payments import lookup_mp_payment, sale_mp_payments
@@ -28,8 +29,9 @@ from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
-    CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money, MPPaymentStatus, OnAccount,
-    OpenShiftCommand, Receipt, Reference, SaleCommand, SaleInvoice, SalePayments, SaleRecord,
+    CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
+    MPPaymentStatus, OnAccount, OpenShiftCommand, Receipt, Reference, SaleCommand, SaleCorrectionCommand,
+    SaleCorrections, SaleInvoice, SalePayments, SaleRecord,
 )
 
 router = APIRouter(prefix=PREFIX)
@@ -43,6 +45,7 @@ COMMAND_ERRORS = {
     "duplicate_payment": "Hay un componente de cobro repetido.",
     "customer_required": "La parte fiada requiere una cuenta.",
     "duplicate_station": "Cada puesto debe aparecer una sola vez en el cierre.",
+    "invalid_correction": "Revisá el motivo y los componentes de la corrección.",
 }
 
 
@@ -264,6 +267,30 @@ def get_sale(sale_id: Id, principal: Principal = Depends(require_permission(Perm
 @router.get("/payments/mercado-pago", dependencies=[Depends(require_permission(Permission.SELL))])
 def get_mp_payment(reference: Reference, amount: Money, db: Session = Depends(get_db)) -> MPPaymentStatus:
     return lookup_mp_payment(db, reference, Decimal(amount))
+
+
+@router.get("/sales/{sale_id}/corrections/options")
+def get_correction_options(sale_id: Id, principal: Principal = Depends(authenticated_pos),
+                           db: Session = Depends(get_db)) -> CorrectionOptions:
+    return correction_options(db, principal, sale_id)
+
+
+@router.get("/sales/{sale_id}/corrections")
+def get_corrections(sale_id: Id, cursor: Id | None = None, principal: Principal = Depends(authenticated_pos),
+                    db: Session = Depends(get_db)) -> SaleCorrections:
+    return correction_history(db, principal, sale_id, cursor)
+
+
+@router.post("/sales/{sale_id}/corrections", status_code=201)
+def create_correction(sale_id: Id, response: Response, principal: Principal = Depends(require_permission(Permission.VOID_SALE)),
+                      command: SaleCorrectionCommand = Depends(json_command(SaleCorrectionCommand)),
+                      db: Session = Depends(get_db)) -> Receipt:
+    if sale_id != command.sale_id:
+        raise PosCashError(422, "invalid_request", "La venta del cuerpo debe coincidir con la de la ruta.")
+    receipt, replay = confirm_operation(db, principal, command, "sale_correction", record_correction)
+    if replay:
+        response.status_code = 200
+    return receipt
 
 
 @router.get("/sales/{sale_id}/payments")

@@ -101,7 +101,8 @@ def whatsapp_statement(db, identifier, *, entire=False):
         query = query.where(CreditMovement.account_seq > current_boundary(db, identifier))
     rows = db.scalars(query.order_by(CreditMovement.account_seq)).all()
     pesos = lambda value: "$ " + f"{int(value):,}".replace(",", ".")
-    labels = {"purchase":"Compra fiada", "payment":"Pago", "opening":"Saldo anterior", "reversal":"Anulación"}
+    labels = {"purchase":"Compra fiada", "payment":"Pago", "opening":"Saldo anterior", "reversal":"Anulación",
+              "pos_return":"Devolución Mostral"}
     lines = ["🧁 *Dulce y Salado*", "📋 *Detalle de cuenta*", f"Cliente: {person.name}",
         "Historial completo" if entire else "Período actual", f"Al {business_today():%d/%m/%Y}", ""]
     for row in rows:

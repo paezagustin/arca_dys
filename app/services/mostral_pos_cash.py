@@ -13,17 +13,18 @@ from app.models.business import BusinessEntry
 from app.models.credits import CreditMovement
 from app.models.mostral_pos import (
     PosCashCheckpoint, PosCashClosure, PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation,
-    PosCreditPayment, PosLateSale, PosOperation, PosSale, PosStation,
+    PosCreditPayment, PosLateSale, PosOperation, PosSale, PosSaleCorrection, PosStation,
 )
 from app.services.mostral_pos_access import Permission
 from contracts.mostral_pos.v1.models import Cash, CashShift, Electronic, Receipt
 
 BUENOS_AIRES = ZoneInfo("America/Argentina/Buenos_Aires")
 SHIFT_PERMISSIONS = frozenset((Permission.SELL, Permission.COLLECT_CREDIT, Permission.OPEN_CASH,
-                               Permission.MOVE_CASH, Permission.CLOSE_CASH))
+                               Permission.MOVE_CASH, Permission.CLOSE_CASH, Permission.VOID_SALE))
 RECEIPT_PERMISSIONS = {"open_shift": Permission.OPEN_CASH, "cash_movement": Permission.MOVE_CASH,
                        "sale": Permission.SELL, "create_customer": Permission.CREATE_CREDIT_CUSTOMER,
-                       "credit_payment": Permission.COLLECT_CREDIT, "close_shift": Permission.CLOSE_CASH}
+                       "credit_payment": Permission.COLLECT_CREDIT, "close_shift": Permission.CLOSE_CASH,
+                       "sale_correction": Permission.VOID_SALE}
 
 
 class PosCashError(Exception):
@@ -180,7 +181,9 @@ def expected_cash_expression():
     ).scalar_subquery()
     net_collections = select(func.coalesce(func.sum(PosCreditPayment.cash_amount), 0)).where(
         PosCreditPayment.shift_id == PosCashShift.id).scalar_subquery()
-    return PosCashShift.opening_cash + net_movements + net_sales + net_collections
+    refunds = select(func.coalesce(func.sum(PosSaleCorrection.cash_refund), 0)).where(
+        PosSaleCorrection.shift_id == PosCashShift.id).scalar_subquery()
+    return PosCashShift.opening_cash + net_movements + net_sales + net_collections - refunds
 
 
 def shift_details(db, statement):

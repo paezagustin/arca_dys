@@ -13,7 +13,7 @@ from app.core import config
 from app.core.database import engine as default_engine
 from app.models.billing import BillingRequest, BillingReservation
 from app.models.invoice import Invoice
-from app.models.mostral_pos import PosSale, PosSaleMPPayment
+from app.models.mostral_pos import PosSale, PosSaleCorrection, PosSaleMPPayment
 from app.models.payment import Payment
 from app.models.payment_invoice import PaymentInvoice
 from app.services.arca.billing import validate_amount
@@ -40,6 +40,19 @@ class BillingResult:
 
 def result(row):
     return BillingResult(row.id, row.state, row.invoice_id, row.error)
+
+
+def sale_has_corrections(db, sale_id):
+    return sale_id is not None and db.scalar(select(PosSaleCorrection.id)
+                                              .where(PosSaleCorrection.sale_id == sale_id).limit(1)) is not None
+
+
+def request_has_corrected_sale(db, row):
+    if sale_has_corrections(db, row.pos_sale_id):
+        return True
+    return bool(row.payment_ids) and db.scalar(
+        select(PosSaleCorrection.id).join(PosSaleMPPayment, PosSaleMPPayment.sale_id == PosSaleCorrection.sale_id)
+        .where(PosSaleMPPayment.payment_id.in_(row.payment_ids)).limit(1)) is not None
 
 
 class BillingService:
@@ -100,6 +113,8 @@ class BillingService:
                 if manual_amount is not None and prior.total != Decimal(str(manual_amount)):
                     raise BillingConflict("La operación ya existe con otro importe")
                 return result(prior)
+            if sale_has_corrections(db, pos_sale_id):
+                raise BillingConflict("La venta tiene una corrección registrada. Revisá el importe fiscal en Facturación.")
             db.execute(text("SELECT pg_advisory_xact_lock_shared(72422,1)"))
             snapshot, version = fiscal_configuration(db)
             if snapshot["point"] != point:
@@ -156,6 +171,10 @@ class BillingService:
                                .order_by(Payment.id_payment_mp.collate("C")).with_for_update()))
 
     def _send(self, db, row, gateway=None):
+        if request_has_corrected_sale(db, row):
+            row.state, row.error = "rejected", "La venta tiene una corrección registrada. Revisá el importe fiscal."
+            db.commit()
+            return result(row)
         payments = self._lock_payments(db, row.payment_ids)
         amounts = {item["id"]: Decimal(item["amount"]) for item in row.payment_snapshot} if row.pos_sale_id else None
         if (len(payments) != len(row.payment_ids)
@@ -282,6 +301,10 @@ class BillingService:
             if row is None:
                 raise ValueError("Solicitud no encontrada")
             if row.state in {"authorized", "sending", *QUEUED_STATES}:
+                return result(row)
+            if retry and request_has_corrected_sale(db, row):
+                row.error = "La venta tiene una corrección registrada. Revisá el importe fiscal."
+                db.commit()
                 return result(row)
             row.state = "retry_queued" if retry else "check_queued"
             row.error = None

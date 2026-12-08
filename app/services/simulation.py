@@ -28,6 +28,7 @@ def simulated_payment(resource):
         "id": f"SIM-{payment_id}", "status": scenario,
         "status_detail": "accredited" if scenario == "approved" else scenario,
         "transaction_amount": str(value), "payment_type_id": "bank_transfer", "currency_id": "ARS",
+        "transaction_amount_refunded": str(value) if scenario == "refunded" else "0",
         "date_approved": now if scenario in {"approved", "refunded"} else None,
         "date_last_updated": now,
         "live_mode": False,
