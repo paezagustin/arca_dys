@@ -4,34 +4,78 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from app.models.billing import utcnow
 from app.models.credits import CreditMovement
-from app.models.mostral_pos import PosCashShift, PosOperation, PosSale
+from app.models.mostral_pos import PosCashShift, PosLateSale, PosOperation, PosSale
 from app.services.mostral_pos_access import Permission
-from app.services.mostral_pos_cash import PosCashError, lock_active_shift, net_cash, require_verified_electronic
+from app.services.mostral_pos_cash import (
+    PosCashError, insert_operation, invalidate_checkpoint, lock_active_shift, lock_member_shift, lock_operation,
+    net_cash, require_verified_electronic,
+)
 from app.services.mostral_pos_credits import record_credit_movement
-from contracts.mostral_pos.v1.models import OnAccount, OpenLine, SaleRecord
+from contracts.mostral_pos.v1.models import Electronic, OnAccount, OpenLine, SaleCommand, SaleRecord
+
+
+def prepare_sale(db, principal, command, operation_id, received_at, fingerprint):
+    texts = [command.catalog_revision]
+    for line in command.lines:
+        texts.extend((line.description, line.category if isinstance(line, OpenLine) else line.presentation_id))
+    texts.extend(payment.confirmation_reference for payment in command.payments if isinstance(payment, Electronic))
+    if any("\x00" in value for value in texts):
+        raise PosCashError(422, "invalid_request", "Revisá los textos de la venta.")
+    shift = lock_member_shift(db, principal, command.shift_id)
+    if shift.closed_at is not None:
+        db.add(PosLateSale(id=operation_id, shift_id=shift.id, station_id=principal.station_id,
+                           operator_id=principal.operator_id, command_hash=fingerprint,
+                           snapshot=command.model_dump(mode="json"), received_at=received_at))
+        db.commit()
+        raise PosCashError(409, "reconciliation_required",
+                           "La venta tardía quedó registrada para conciliar en Caja Mostral.")
 
 
 def record_sale(db, principal, command, operation_id, received_at):
-    if "\x00" in command.catalog_revision or any(
-        "\x00" in value for line in command.lines
-        for value in (line.description, line.category if isinstance(line, OpenLine) else line.presentation_id)
-    ):
-        raise PosCashError(422, "invalid_request", "Revisá los textos de la venta.")
-
     shift = lock_active_shift(db, principal, command, received_at)
-    if db.scalar(select(PosSale.id).where(PosSale.shift_id == shift.id, PosSale.station_id == principal.station_id,
+    save_sale(db, shift, principal.station_id, command, operation_id)
+    invalidate_checkpoint(db, shift.id, principal.station_id)
+
+
+def save_sale(db, shift, station_id, command, operation_id):
+    if db.scalar(select(PosSale.id).where(PosSale.shift_id == shift.id, PosSale.station_id == station_id,
                                           PosSale.station_sale_seq == command.station_sale_seq)) is not None:
         raise PosCashError(409, "reconciliation_required", "Ese número de venta del puesto ya está confirmado.")
 
     require_verified_electronic(db, command.payments)
-    db.add(PosSale(id=operation_id, shift_id=shift.id, station_id=principal.station_id,
+    db.add(PosSale(id=operation_id, shift_id=shift.id, station_id=station_id,
                    station_sale_seq=command.station_sale_seq, total=Decimal(command.total),
                    cash_amount=net_cash(command.payments), snapshot=command.model_dump(mode="json")))
     on_account = next((payment for payment in command.payments if isinstance(payment, OnAccount)), None)
     if on_account is not None:
         record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="purchase",
                                delta=Decimal(on_account.amount), business_date=shift.business_date)
+
+
+def reconcile_late_sale(db, shift_id, sale_id, admin_id, note):
+    note = note.strip()
+    if not 1 <= len(note) <= 200 or "\x00" in note:
+        raise PosCashError(422, "invalid_request", "Ingresá el motivo de conciliación (1 a 200 caracteres).")
+    lock_operation(db, sale_id)
+    shift = db.get(PosCashShift, shift_id, with_for_update={"key_share": True})
+    late = db.get(PosLateSale, sale_id)
+    if shift is None or late is None or late.shift_id != shift.id or shift.closed_at is None:
+        raise PosCashError(404, "not_found", "No encontramos esa venta tardía en el turno.")
+    if late.resolved_at is not None:
+        return
+    command = SaleCommand.model_validate(late.snapshot, strict=False)
+    if not shift.opened_at <= command.occurred_at <= shift.closed_at or command.occurred_at > late.received_at:
+        raise PosCashError(409, "reconciliation_required",
+                           "La hora original queda fuera del turno. Revisá el registro del puesto.")
+    now = utcnow()
+    insert_operation(db, command, "sale", late.command_hash, now)
+    save_sale(db, shift, late.station_id, command, sale_id)
+    late.resolved_at = now
+    late.resolved_by = admin_id
+    late.resolution_note = note
+    db.commit()
 
 
 def read_sale(db, principal, sale_id):

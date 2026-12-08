@@ -14,13 +14,16 @@ from app.services.mostral_pos_access import (
     AccessDenied, Permission, Principal, authenticate_session, authenticate_station, end_session, start_session,
 )
 from app.services.mostral_pos_cash import (
-    PosCashError, confirm_operation, open_shift, read_receipt, read_shift, record_movement, session_drawer,
+    PosCashError, close_shift, confirm_operation, open_shift, read_receipt, read_shift, record_checkpoint,
+    record_movement, require_cash_read, session_drawer,
 )
 from app.services.mostral_pos_credits import collect_credit, read_account, read_movements, register_customer, search_accounts
-from app.services.mostral_pos_sales import read_sale, record_sale
+from app.services.mostral_pos_report import read_report
+from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
-    AccountId, CashMovementCommand, CashShift, CreateCustomerCommand, CreditAccount, CreditAccounts, CreditMovements,
-    CreditPaymentCommand, Id, OnAccount, OpenShiftCommand, Receipt, SaleCommand, SaleRecord,
+    AccountId, CashMovementCommand, CashShift, CashShiftReport, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
+    CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, OnAccount, OpenShiftCommand,
+    Receipt, SaleCommand, SaleRecord,
 )
 
 router = APIRouter(prefix=PREFIX)
@@ -33,6 +36,7 @@ COMMAND_ERRORS = {
     "cash_change_mismatch": "El efectivo entregado menos el vuelto debe coincidir con el importe en efectivo.",
     "duplicate_payment": "Hay un componente de cobro repetido.",
     "customer_required": "La parte fiada requiere una cuenta.",
+    "duplicate_station": "Cada puesto debe aparecer una sola vez en el cierre.",
 }
 
 
@@ -183,6 +187,12 @@ def get_cash_shift(shift_id: Id, principal: Principal = Depends(authenticated_po
     return read_shift(db, principal, shift_id)
 
 
+@router.get("/cash-shifts/{shift_id}/report")
+def get_cash_shift_report(shift_id: Id, principal: Principal = Depends(require_permission(Permission.CLOSE_CASH)),
+                          db: Session = Depends(get_db)) -> CashShiftReport:
+    return read_report(db, shift_id, station_id=principal.station_id)
+
+
 @router.post("/cash-shifts/{shift_id}/movements", status_code=201)
 def add_shift_movement(shift_id: Id, response: Response,
                        principal: Principal = Depends(require_permission(Permission.MOVE_CASH)),
@@ -202,12 +212,38 @@ def get_operation_receipt(operation_id: Id, principal: Principal = Depends(authe
     return read_receipt(db, principal, operation_id)
 
 
+@router.post("/cash-shifts/{shift_id}/checkpoints", status_code=201)
+def add_shift_checkpoint(shift_id: Id, response: Response, principal: Principal = Depends(authenticated_pos),
+                         command: CheckpointCommand = Depends(json_command(CheckpointCommand)),
+                         db: Session = Depends(get_db)) -> Receipt:
+    require_cash_read(principal)
+    if shift_id != command.shift_id:
+        raise PosCashError(422, "invalid_request", "El turno del cuerpo debe coincidir con el de la ruta.")
+    result, replay = confirm_operation(db, principal, command, "cash_checkpoint", record_checkpoint)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.post("/cash-shifts/{shift_id}/close", status_code=201)
+def finish_cash_shift(shift_id: Id, response: Response,
+                      principal: Principal = Depends(require_permission(Permission.CLOSE_CASH)),
+                      command: CloseShiftCommand = Depends(json_command(CloseShiftCommand)),
+                      db: Session = Depends(get_db)) -> Receipt:
+    if shift_id != command.shift_id:
+        raise PosCashError(422, "invalid_request", "El turno del cuerpo debe coincidir con el de la ruta.")
+    result, replay = confirm_operation(db, principal, command, "close_shift", close_shift)
+    if replay:
+        response.status_code = 200
+    return result
+
+
 @router.post("/sales", status_code=201)
 def create_sale(response: Response, principal: Principal = Depends(require_permission(Permission.SELL)),
                 command: SaleCommand = Depends(json_command(SaleCommand)), db: Session = Depends(get_db)) -> Receipt:
     if any(isinstance(payment, OnAccount) for payment in command.payments):
         principal.require(Permission.SELL_ON_ACCOUNT)
-    result, replay = confirm_operation(db, principal, command, "sale", record_sale)
+    result, replay = confirm_operation(db, principal, command, "sale", record_sale, prepare=prepare_sale)
     if replay:
         response.status_code = 200
     return result

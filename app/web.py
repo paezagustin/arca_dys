@@ -26,6 +26,14 @@ def money_input(value):
         return ""
 
 
+def exact_money(value):
+    if value is None:
+        return "—"
+    number = Decimal(value)
+    localized = format(abs(number), ",.2f").replace(",", "_").replace(".", ",").replace("_", ".")
+    return f"{'−' if number < 0 else ''}$ {localized}"
+
+
 def local_date(value, include_time=True):
     if value is None:
         return "Sin fecha"
@@ -43,7 +51,7 @@ def page_url(request, key, value):
     return request.url.path + "?" + urlencode(items)
 
 
-templates.env.filters.update(money=money, money_input=money_input, local_date=local_date)
+templates.env.filters.update(money=money, money_input=money_input, local_date=local_date, exact_money=exact_money)
 
 
 def credit_input(value):

@@ -109,6 +109,30 @@
       "title": "CashMovementCommand",
       "type": "object"
     },
+    "CashOperatorReport": {
+      "additionalProperties": false,
+      "properties": {
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "username": {
+          "title": "Username",
+          "type": "string"
+        },
+        "totals": {
+          "$ref": "#/$defs/CashTotals"
+        }
+      },
+      "required": [
+        "operator_id",
+        "username",
+        "totals"
+      ],
+      "title": "CashOperatorReport",
+      "type": "object"
+    },
     "CashShift": {
       "additionalProperties": false,
       "properties": {
@@ -187,6 +211,273 @@
         "difference"
       ],
       "title": "CashShift",
+      "type": "object"
+    },
+    "CashShiftReport": {
+      "additionalProperties": false,
+      "properties": {
+        "shift": {
+          "$ref": "#/$defs/CashShift"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closed At"
+        },
+        "closed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closed By"
+        },
+        "totals": {
+          "$ref": "#/$defs/CashTotals"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/CashStationReport"
+          },
+          "title": "Stations",
+          "type": "array"
+        },
+        "operators": {
+          "items": {
+            "$ref": "#/$defs/CashOperatorReport"
+          },
+          "title": "Operators",
+          "type": "array"
+        },
+        "pending_late_sales": {
+          "title": "Pending Late Sales",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "shift",
+        "closed_at",
+        "closed_by",
+        "totals",
+        "stations",
+        "operators",
+        "pending_late_sales"
+      ],
+      "title": "CashShiftReport",
+      "type": "object"
+    },
+    "CashStationReport": {
+      "additionalProperties": false,
+      "properties": {
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "last_sale_seq": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Last Sale Seq",
+          "type": "integer"
+        },
+        "sequence_has_gaps": {
+          "title": "Sequence Has Gaps",
+          "type": "boolean"
+        },
+        "confirmed_sale_seq": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmed Sale Seq"
+        },
+        "pending_operations": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pending Operations"
+        },
+        "totals": {
+          "$ref": "#/$defs/CashTotals"
+        }
+      },
+      "required": [
+        "station_id",
+        "name",
+        "last_sale_seq",
+        "sequence_has_gaps",
+        "confirmed_sale_seq",
+        "pending_operations",
+        "totals"
+      ],
+      "title": "CashStationReport",
+      "type": "object"
+    },
+    "CashTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "sales_net": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Sales Net",
+          "type": "string"
+        },
+        "voids": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Voids",
+          "type": "string"
+        },
+        "cash_sales": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Cash Sales",
+          "type": "string"
+        },
+        "electronic_sales": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Electronic Sales",
+          "type": "string"
+        },
+        "new_debt": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "New Debt",
+          "type": "string"
+        },
+        "debt_collections": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Debt Collections",
+          "type": "string"
+        },
+        "cash_collections": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Cash Collections",
+          "type": "string"
+        },
+        "electronic_collections": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Electronic Collections",
+          "type": "string"
+        },
+        "deposits": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Deposits",
+          "type": "string"
+        },
+        "withdrawals": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Withdrawals",
+          "type": "string"
+        },
+        "supplier_withdrawals": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Supplier Withdrawals",
+          "type": "string"
+        },
+        "late_sales": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Late Sales",
+          "type": "string"
+        },
+        "late_cash": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Late Cash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sales_net",
+        "voids",
+        "cash_sales",
+        "electronic_sales",
+        "new_debt",
+        "debt_collections",
+        "cash_collections",
+        "electronic_collections",
+        "deposits",
+        "withdrawals",
+        "supplier_withdrawals",
+        "late_sales",
+        "late_cash"
+      ],
+      "title": "CashTotals",
+      "type": "object"
+    },
+    "CheckpointCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "shift_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Shift Id",
+          "type": "string"
+        },
+        "last_sale_seq": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Last Sale Seq",
+          "type": "integer"
+        },
+        "pending_operations": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Pending Operations",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "shift_id",
+        "last_sale_seq",
+        "pending_operations"
+      ],
+      "title": "CheckpointCommand",
       "type": "object"
     },
     "CloseShiftCommand": {
@@ -767,7 +1058,8 @@
             "cash_movement",
             "close_shift",
             "create_customer",
-            "credit_payment"
+            "credit_payment",
+            "cash_checkpoint"
           ],
           "title": "Operation Type",
           "type": "string"

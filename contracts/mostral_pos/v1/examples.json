@@ -96,6 +96,15 @@
       "reason": "Pago a proveedor ya registrado en Gestión",
       "expense_id": 37
     },
+    "cash_checkpoint": {
+      "operation_id": "10000000-0000-4000-8000-000000000009",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:29:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "last_sale_seq": 2,
+      "pending_operations": 0
+    },
     "close_shift": {
       "operation_id": "10000000-0000-4000-8000-000000000008",
       "station_id": "20000000-0000-4000-8000-000000000001",

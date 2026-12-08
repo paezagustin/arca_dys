@@ -4,7 +4,8 @@ ARCA DyS será el registro central de ventas, turnos de caja y Fiados. Mostral
 generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
 POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas,
 POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
-POS 10 la consulta y el alta de personas en Fiados, y POS 11 las ventas fiadas y los abonos.
+POS 10 la consulta y el alta de personas en Fiados, POS 11 las ventas fiadas y los abonos, y
+POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -34,7 +35,9 @@ POS 10 la consulta y el alta de personas en Fiados, y POS 11 las ventas fiadas y
 | `GET /sales/{sale_id}` | UUID de venta | `SaleRecord` con el snapshot confirmado y, si corresponde, el ID de movimiento de Fiados |
 | `POST /cash-shifts` | `OpenShiftCommand` | `Receipt` con el ID del turno |
 | `GET /cash-shifts/{shift_id}` | UUID de turno | `CashShift` con estado y arqueo |
+| `GET /cash-shifts/{shift_id}/report` | UUID de turno | `CashShiftReport` por turno, puesto y operador |
 | `POST /cash-shifts/{shift_id}/movements` | `CashMovementCommand` | `Receipt` con el ID del ingreso o retiro |
+| `POST /cash-shifts/{shift_id}/checkpoints` | `CheckpointCommand` | `Receipt` con el ID del turno y tipo `cash_checkpoint` |
 | `POST /cash-shifts/{shift_id}/close` | `CloseShiftCommand` | `Receipt` con el ID del turno |
 | `POST /credit-customers` | `CreateCustomerCommand` | `Receipt` con el ID de la persona |
 | `GET /credit-customers?q=…&cursor=…` | Texto de búsqueda y cursor opcional | `CreditAccounts` |
@@ -105,7 +108,7 @@ después de la apertura del turno y del inicio de la sesión autenticada, y hast
 el momento de recepción en ARCA. La fecha comercial sigue siendo la del turno
 aunque pasen las 00:00. La secuencia es única por turno y puesto. Si
 otro UUID intenta ocupar la misma secuencia, ARCA devuelve `reconciliation_required`.
-La comprobación de huecos se hace al cerrar el turno en ARCA-58.
+La comprobación de huecos se hace al cerrar el turno.
 
 Se guarda el reparto original, incluido efectivo entregado y vuelto, con todas
 las líneas y la revisión. `GET /sales/{sale_id}` y `GET /operations/{operation_id}`
@@ -141,13 +144,10 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
 - El esperado suma fondo, ventas en efectivo, cobranzas de deuda en efectivo
   e ingresos. Resta retiros y los reintegros en efectivo cuando se incorporen.
   El arqueo devuelve efectivo contado y `difference = counted_cash - expected_cash`.
-  Mientras el turno esté abierto, contado y diferencia son `null`. El cierre
-  exige el último número de venta confirmado de cada puesto y una cola sin
-  pendientes. Un puesto sin ventas informa 0. Los huecos, estaciones ausentes
-  o ventas tardías requieren conciliación.
+  Mientras el turno esté abierto, contado y diferencia son `null`.
 - `expected_cash` incluye fondo, ingresos, retiros manuales y efectivo neto
   de ventas y abonos confirmados. Si el retiro deja un esperado
-  negativo, el signo queda visible para conciliar. El cierre se incorpora en ARCA-58.
+  negativo, el signo queda visible para conciliar.
 - Una venta fiada confirma juntos el snapshot, el reparto, su efectivo neto
   y el movimiento de Fiados que corresponda. ARCA serializa el cambio de
   saldo por cuenta y conserva el vínculo con la venta. Un abono posterior
@@ -159,6 +159,50 @@ ventas tomadas sin conexión se incorpora con su autorización de origen en POS 
   revisión válida y su secuencia local. Se verifica la autorización al
   sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
   conexión y se validan antes de operar.
+
+### Confirmación por puesto y arqueo
+
+1. Cada puesto pausa la operación del turno para el cierre y reporta su estado
+   con `POST /cash-shifts/{shift_id}/checkpoints` desde su propia sesión de caja.
+   `last_sale_seq` es la última secuencia asignada localmente, o 0 si no vendió.
+   `pending_operations` cuenta toda operación del turno todavía sin recibo, incluso
+   resultados inciertos. El recibo confirma el registro del estado. Cuando cambie
+   ese estado, se envía otro comando con UUID nuevo. Una venta, abono o movimiento
+   posterior confirmado por ARCA invalida el reporte vigente de ese puesto.
+2. El operador con `close_cash` consulta `/report` desde un puesto del turno. Cada
+   puesto informa `confirmed_sale_seq` cuando declaró cero pendientes y coincide
+   con la secuencia central, que debe ser consecutiva desde 1. El valor `null`
+   requiere revisar pendientes, huecos o falta de confirmación, incluso si ese
+   puesto nunca vendió. El cliente mantiene pausada la caja local durante el arqueo.
+3. Con todos confirmados, el operador envía `CloseShiftCommand` con el efectivo
+   contado y el conjunto exacto de puestos y secuencias. El servidor verifica
+   de nuevo bajo el bloqueo del turno. Ante `409 reconciliation_required`, consultar
+   el reporte, resolver el pendiente y confirmar nuevamente. Un arqueo previo
+   devuelve `409 shift_conflict` para un ID distinto. Para pérdida de respuesta,
+   recuperar el recibo original como en las demás operaciones.
+
+El reporte detalla ventas, efectivo, electrónicos, deuda nueva, abonos, ingresos y
+retiros. `supplier_withdrawals` es la porción de retiros que ya está vinculada a
+un egreso de Gestión. Los electrónicos aparecen por separado en ventas y en
+cobros de deuda. `voids` queda en cero hasta que se incorporen las anulaciones
+trazables de ARCA-60. La web administradora muestra **Caja Mostral** con el
+listado de turnos y su detalle adaptable a móvil.
+
+### Venta recibida después del cierre
+
+Un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
+y guarda el comando completo como caso pendiente, con el mismo UUID. Mostral
+conserva su mensaje original. Aún no existe un recibo de venta. En **Caja Mostral**,
+una cuenta administradora revisa hora, puesto, operador, secuencia, líneas y cobro.
+Confirmar con un motivo incorpora la venta al turno original si su hora corresponde
+al turno, la secuencia está libre y su reparto sigue siendo válido. Un conflicto
+de hora, secuencia o cobro conserva el caso para revisión. La aprobación guarda
+la resolución y emite el recibo comercial con el UUID original. Mostral puede
+recuperarlo por `GET /operations/{operation_id}` o reenviar el comando original.
+
+`late_sales` y `late_cash` identifican la parte conciliada que ya integra las ventas
+del turno. El efectivo esperado, contado y diferencia del arqueo quedan congelados
+al cerrar. Las secuencias de `/report` muestran las verificadas en ese arqueo.
 
 ### Cuentas y movimientos de Fiados
 
@@ -238,7 +282,8 @@ El reenvío de un registro nunca vuelve a cobrar ni vuelve a emitir una factura.
 
 `message` es informativo. El cliente decide por HTTP y `code`, y también
 trata timeout o corte de conexión como resultado incierto. Las operaciones
-rechazadas carecen de efectos comprometidos. La búsqueda por ID sólo expone
+rechazadas carecen de efectos monetarios. La venta tardía conserva un caso
+pendiente de conciliación. La búsqueda por ID sólo expone
 recibos accesibles al solicitante.
 
 ## Límites con las funciones actuales
@@ -275,6 +320,9 @@ recepción simultánea, reversión de fallos y conservación de vínculos histó
 `tests/test_mostral_pos_credit_payments.py` prueba compras y abonos concurrentes,
 recuperación de recibos, reparto mixto con evidencia simulada, efectivo esperado,
 reversión de fallos y protección de los movimientos vinculados al POS.
+`tests/test_mostral_pos_close.py` verifica arqueo por cajón, puestos sin conexión,
+secuencias incompletas, colas pendientes, dos cierres concurrentes, reporte por
+operador, acceso administrativo, CSRF y conciliación explícita de una venta tardía.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego

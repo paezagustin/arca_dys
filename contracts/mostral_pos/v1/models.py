@@ -14,6 +14,7 @@ Id = Annotated[str, StringConstraints(
 )]
 AccountId = Annotated[int, Field(gt=0, le=2_147_483_647)]
 Sequence = Annotated[int, Field(ge=1, le=2_147_483_647)]
+Counter = Annotated[int, Field(ge=0, le=2_147_483_647)]
 Quantity = Annotated[int, Field(ge=1, le=999_999_999)]
 Money = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,15})\.[0-9]{2}$")]
 SignedMoney = Annotated[str, StringConstraints(
@@ -163,7 +164,12 @@ class CashMovementCommand(WithShift):
 
 class StationCheckpoint(ContractModel):
     station_id: Id
-    last_sale_seq: Annotated[int, Field(ge=0, le=2_147_483_647)]
+    last_sale_seq: Counter
+
+
+class CheckpointCommand(WithShift):
+    last_sale_seq: Counter
+    pending_operations: Counter
 
 
 class CloseShiftCommand(WithShift):
@@ -194,7 +200,8 @@ class CreditPaymentCommand(WithShift):
         return self
 
 
-OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment"]
+OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment",
+                        "cash_checkpoint"]
 
 
 class Receipt(ContractModel):
@@ -221,6 +228,48 @@ class CashShift(ContractModel):
     expected_cash: SignedMoney
     counted_cash: Money | None
     difference: SignedMoney | None
+
+
+class CashTotals(ContractModel):
+    sales_net: SignedMoney
+    voids: SignedMoney
+    cash_sales: SignedMoney
+    electronic_sales: SignedMoney
+    new_debt: SignedMoney
+    debt_collections: SignedMoney
+    cash_collections: SignedMoney
+    electronic_collections: SignedMoney
+    deposits: SignedMoney
+    withdrawals: SignedMoney
+    supplier_withdrawals: SignedMoney
+    late_sales: SignedMoney
+    late_cash: SignedMoney
+
+
+class CashStationReport(ContractModel):
+    station_id: Id
+    name: str
+    last_sale_seq: Counter
+    sequence_has_gaps: bool
+    confirmed_sale_seq: Counter | None
+    pending_operations: Counter | None
+    totals: CashTotals
+
+
+class CashOperatorReport(ContractModel):
+    operator_id: Id
+    username: str
+    totals: CashTotals
+
+
+class CashShiftReport(ContractModel):
+    shift: CashShift
+    closed_at: AwareDatetime | None
+    closed_by: str | None
+    totals: CashTotals
+    stations: list[CashStationReport]
+    operators: list[CashOperatorReport]
+    pending_late_sales: int
 
 
 class CreditAccount(ContractModel):
@@ -268,13 +317,14 @@ REQUESTS = {
     "open_shift": OpenShiftCommand,
     "cash_movement": CashMovementCommand,
     "close_shift": CloseShiftCommand,
+    "cash_checkpoint": CheckpointCommand,
     "create_customer": CreateCustomerCommand,
     "credit_payment": CreditPaymentCommand,
 }
 
 
 def contract_schema():
-    public_models = (*REQUESTS.values(), Receipt, SaleRecord, CashShift, CreditAccount,
+    public_models = (*REQUESTS.values(), Receipt, SaleRecord, CashShift, CashShiftReport, CreditAccount,
                      CreditAccounts, CreditMovements, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],

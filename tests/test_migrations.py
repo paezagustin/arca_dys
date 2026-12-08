@@ -233,6 +233,44 @@ def test_pos_credit_migration_preserves_prior_movements_and_guards_rollback(scra
         assert connection.scalar(text("SELECT pos_operation_id FROM credit_movements WHERE id=2")) == operation_id
 
 
+def test_pos_close_migration_preserves_existing_shift_and_guards_rollback(scratch_database):
+    migrate(scratch_database, "0027_mostral_pos_credits")
+    with scratch_database.begin() as connection:
+        before = connection.execute(text("""
+            WITH station AS (
+                INSERT INTO pos_stations (id, name, token_hash, expires_at, login_failures)
+                VALUES (gen_random_uuid(), 'Puesto ficticio', 'puesto', now(), 0) RETURNING id
+            ), operator AS (
+                INSERT INTO pos_operators (id, username, password_hash, permissions)
+                VALUES (gen_random_uuid(), 'operador-ficticio', 'operador', '{}') RETURNING id
+            ), operation AS (
+                INSERT INTO pos_operations (id, station_id, operator_id, occurred_at, command_hash, receipt)
+                SELECT gen_random_uuid(), station.id, operator.id, now(), 'apertura', '{}' FROM station, operator
+                RETURNING id
+            ), drawer AS (
+                INSERT INTO pos_cash_registers (id, name) VALUES (gen_random_uuid(), 'Cajón ficticio') RETURNING id
+            )
+            INSERT INTO pos_cash_shifts (id, cash_register_id, opened_at, business_date, opening_cash)
+            SELECT operation.id, drawer.id, now(), CURRENT_DATE, 50000 FROM operation, drawer RETURNING *
+        """)).one()
+    migrate(scratch_database)
+    with scratch_database.connect() as connection:
+        assert connection.execute(text("SELECT * FROM pos_cash_shifts")).one() == before
+    migrate(scratch_database, "0027_mostral_pos_credits", downgrade=True)
+    migrate(scratch_database)
+    with scratch_database.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO pos_cash_shift_stations (shift_id, station_id)
+            SELECT id, station_id FROM pos_operations;
+            INSERT INTO pos_cash_checkpoints (id, shift_id, station_id, last_sale_seq, pending_operations)
+            SELECT id, id, station_id, 0, 0 FROM pos_operations
+        """))
+    with pytest.raises(RuntimeError, match="descartaría confirmaciones"):
+        migrate(scratch_database, "0027_mostral_pos_credits", downgrade=True)
+    with scratch_database.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM pos_cash_checkpoints")) == 1
+
+
 def test_existing_export_adopts_without_losing_rows(scratch_database):
     load_export(scratch_database)
     with scratch_database.begin() as connection:

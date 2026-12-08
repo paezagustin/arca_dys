@@ -9,7 +9,9 @@ from sqlalchemy import select
 from app.models.credits import CreditCustomer, CreditMovement
 from app.models.mostral_pos import PosCreditPayment, PosOperation
 from app.services import credits
-from app.services.mostral_pos_cash import PosCashError, lock_active_shift, net_cash, require_verified_electronic
+from app.services.mostral_pos_cash import (
+    PosCashError, invalidate_checkpoint, lock_active_shift, net_cash, require_verified_electronic,
+)
 from app.utils.text import normalized
 from contracts.mostral_pos.v1.models import CreditAccount, CreditAccounts, CreditMovement as Movement, CreditMovements
 
@@ -121,4 +123,5 @@ def collect_credit(db, principal, command, operation_id, received_at):
                            snapshot=command.model_dump(mode="json")))
     movement = record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="payment",
                                       delta=-amount, business_date=shift.business_date)
+    invalidate_checkpoint(db, shift.id, principal.station_id)
     return movement.id

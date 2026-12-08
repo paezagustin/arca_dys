@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, metric_card, pager with context %}
+{% set shift = report.shift %}
+{% set fields = [
+  ('sales_net', 'Ventas netas'), ('voids', 'Anulaciones'), ('cash_sales', 'Ventas en efectivo'),
+  ('electronic_sales', 'Ventas electrónicas'), ('new_debt', 'Fiado nuevo'), ('debt_collections', 'Cobros de deuda'),
+  ('cash_collections', 'Abonos en efectivo'), ('electronic_collections', 'Abonos electrónicos'),
+  ('deposits', 'Ingresos'), ('withdrawals', 'Retiros'), ('supplier_withdrawals', 'De retiros, a proveedores'),
+  ('late_sales', 'Ventas conciliadas'),
+  ('late_cash', 'Efectivo conciliado')
+] %}
+{% macro totals_cells(totals) %}
+  {% for key, label in fields %}<td class="money">{{ totals[key]|exact_money }}</td>{% endfor %}
+{% endmacro %}
+{% block title %}Turno · {{ register.name }}{% endblock %}
+{% block content %}
+{{ breadcrumb([('Caja Mostral', '/caja-mostral'), (register.name, none)]) }}
+<div class="page-head"><h1>{{ register.name }} · {{ shift.business_date|local_date }}</h1></div>
+<p>Abierto {{ shift.opened_at|local_date }}{% if report.closed_at %} · Cerrado {{ report.closed_at|local_date }}{% if report.closed_by %} por {{ report.closed_by }}{% endif %}{% endif %}</p>
+<div class="grid">
+  {{ metric_card('Fondo inicial', shift.opening_cash|exact_money) }}
+  {{ metric_card('Efectivo esperado', shift.expected_cash|exact_money) }}
+  {{ metric_card('Efectivo contado', shift.counted_cash|exact_money) }}
+  {{ metric_card('Diferencia', shift.difference|exact_money) }}
+</div>
+<section class="card">
+  <h2>Totales del turno</h2>
+  <div class="table-wrap"><table><thead><tr><th>Concepto</th><th>Importe</th></tr></thead>
+    <tbody>{% for key, label in fields %}
+      <tr><th scope="row" class="wrap">{{ label }}</th><td class="money">{{ report.totals[key]|exact_money }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>Por puesto</h2>
+  <div class="table-wrap" role="region" aria-label="Totales por puesto" tabindex="0"><table>
+    <thead><tr><th>Puesto</th><th>Última secuencia</th><th>Confirmación</th>
+      {% for key, label in fields %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for station in report.stations %}
+      <tr><th scope="row">{{ station.name }}</th><td>{{ station.last_sale_seq }}</td>
+        <td>{% if station.sequence_has_gaps %}Secuencia incompleta
+          {% elif station.confirmed_sale_seq is not none %}Sin pendientes
+          {% elif station.pending_operations %}{{ station.pending_operations }} pendientes
+          {% else %}Por confirmar{% endif %}</td>
+        {{ totals_cells(station.totals) }}</tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>Por operador</h2>
+  <div class="table-wrap" role="region" aria-label="Totales por operador" tabindex="0"><table>
+    <thead><tr><th>Operador</th>{% for key, label in fields %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for operator in report.operators %}
+      <tr><th scope="row">{{ operator.username }}</th>{{ totals_cells(operator.totals) }}</tr>
+    {% else %}<tr><td colspan="{{ fields|length + 1 }}" class="empty">Sin operaciones monetarias.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% if report.closed_at or late.total %}
+<section class="card" id="ventas-tardias">
+  <h2>Ventas tardías</h2>
+  {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+  {% if late.total %}
+    <p>{{ report.pending_late_sales }} {{ 'venta pendiente' if report.pending_late_sales == 1 else 'ventas pendientes' }} de conciliación.
+      El arqueo conserva el efectivo esperado y contado del cierre.</p>
+  {% endif %}
+  {% for row, station, operator in late.items %}
+    {% set sale = sales[row.id] %}
+    <details{% if row.id == failed_sale %} open{% endif %}>
+      <summary>{{ sale.total|exact_money }} · {{ station }} · Venta {{ sale.station_sale_seq }} · {{ 'Conciliada' if row.resolved_at else 'Por conciliar' }}</summary>
+      <p>{{ operator }} · Operada {{ sale.occurred_at|local_date }} · Recibida {{ row.received_at|local_date }}</p>
+      <p>Operación {{ row.id }}</p>
+      {% if sale.customer_id %}<p>Cuenta de Fiados {{ sale.customer_id }}</p>{% endif %}
+      <ul>{% for line in sale.lines %}<li>{{ line.description }} · {{ line.amount|exact_money }}</li>{% endfor %}</ul>
+      <ul>{% for payment in sale.payments %}
+        <li>{{ {'cash':'Efectivo', 'transfer':'Transferencia', 'debit':'Débito', 'credit_card':'Crédito', 'mercado_pago':'Mercado Pago', 'on_account':'Fiado'}[payment.method] }} · {{ payment.amount|exact_money }}{% if payment.confirmation_reference is defined %} · {{ payment.confirmation_reference }}{% endif %}</li>
+      {% endfor %}</ul>
+      {% if row.resolved_at %}
+        <p>Conciliada {{ row.resolved_at|local_date }} · {{ row.resolution_note }}</p>
+      {% else %}
+        <form method="post" action="/caja-mostral/{{ shift.shift_id }}/ventas-tardias/{{ row.id }}?page={{ late.number }}">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+          <label>Motivo de conciliación <input name="note" required maxlength="200" value="{{ note if row.id == failed_sale else '' }}"></label>
+          <div class="actions"><button type="submit">Confirmar venta tardía</button></div>
+        </form>
+      {% endif %}
+    </details>
+  {% else %}<p>El turno no tiene ventas tardías.</p>{% endfor %}
+  {% if late.pages > 1 %}{{ pager(late) }}{% endif %}
+</section>
+{% endif %}
+{% endblock %}

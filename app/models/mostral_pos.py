@@ -141,3 +141,48 @@ class PosCreditPayment(Base):
     amount = Column(Numeric(18, 2), nullable=False)
     cash_amount = Column(Numeric(18, 2), nullable=False)
     snapshot = Column(JSONB, nullable=False)
+
+
+class PosCashCheckpoint(Base):
+    __tablename__ = "pos_cash_checkpoints"
+    __table_args__ = (
+        ForeignKeyConstraint(("shift_id", "station_id"), ("pos_cash_shift_stations.shift_id",
+                             "pos_cash_shift_stations.station_id"), name="fk_pos_cash_checkpoint_station"),
+        CheckConstraint("last_sale_seq >= 0 AND pending_operations >= 0", name="ck_pos_cash_checkpoint_sequence"),
+        Index("uq_pos_cash_checkpoint_current", "shift_id", "station_id", unique=True,
+              postgresql_where=text("invalidated_at IS NULL")),
+    )
+    id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    shift_id = Column(Uuid, nullable=False, index=True)
+    station_id = Column(Uuid, nullable=False)
+    last_sale_seq = Column(Integer, nullable=False)
+    pending_operations = Column(Integer, nullable=False)
+    invalidated_at = Column(DateTime(timezone=True))
+
+
+class PosCashClosure(Base):
+    __tablename__ = "pos_cash_closures"
+    shift_id = Column(Uuid, ForeignKey("pos_cash_shifts.id"), primary_key=True)
+    operation_id = Column(Uuid, ForeignKey("pos_operations.id"), nullable=False, unique=True)
+    expected_cash = Column(Numeric, nullable=False)
+
+
+class PosLateSale(Base):
+    __tablename__ = "pos_late_sales"
+    __table_args__ = (
+        ForeignKeyConstraint(("shift_id", "station_id"), ("pos_cash_shift_stations.shift_id",
+                             "pos_cash_shift_stations.station_id"), name="fk_pos_late_sale_station"),
+        CheckConstraint("(resolved_at IS NULL AND resolved_by IS NULL AND resolution_note IS NULL) OR "
+                        "(resolved_at IS NOT NULL AND resolved_by IS NOT NULL AND resolution_note IS NOT NULL)",
+                        name="ck_pos_late_sale_resolution"),
+    )
+    id = Column(Uuid, primary_key=True)
+    shift_id = Column(Uuid, nullable=False, index=True)
+    station_id = Column(Uuid, nullable=False)
+    operator_id = Column(Uuid, ForeignKey("pos_operators.id"), nullable=False)
+    command_hash = Column(String(64), nullable=False)
+    snapshot = Column(JSONB, nullable=False)
+    received_at = Column(DateTime(timezone=True), nullable=False)
+    resolved_at = Column(DateTime(timezone=True))
+    resolved_by = Column(Integer, ForeignKey("users.id"))
+    resolution_note = Column(String(200))

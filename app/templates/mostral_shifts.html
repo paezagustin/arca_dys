@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "components.html" import pager with context %}
+{% block title %}Caja Mostral{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Caja Mostral</h1></div>
+<section class="card" aria-label="Turnos">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha comercial</th><th>Cajón</th><th>Apertura</th><th>Estado</th><th>Detalle</th></tr></thead>
+    <tbody>
+    {% for shift, register in shifts.items %}
+      <tr><td>{{ shift.business_date|local_date }}</td><td>{{ register }}</td>
+        <td>{{ shift.opened_at|local_date }}</td><td>{{ 'Cerrado' if shift.closed_at else 'Abierto' }}</td>
+        <td><a href="/caja-mostral/{{ shift.id }}">Ver turno</a></td></tr>
+    {% else %}
+      <tr><td colspan="5" class="empty">Todavía no hay turnos de Mostral.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {{ pager(shifts) }}
+</section>
+{% endblock %}
