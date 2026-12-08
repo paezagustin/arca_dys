@@ -1,0 +1,7 @@
+{% macro batch_status(state) -%}
+{{ {'validated':'Validada', 'with_issues':'Con observaciones', 'rejected':'Rechazada'}[state] }}
+{%- endmacro %}
+
+{% macro row_status(state) -%}
+{{ {'candidate':'Candidata', 'invalid':'Inválida', 'duplicate':'Repetida', 'conflict':'En conflicto'}[state] }}
+{%- endmacro %}

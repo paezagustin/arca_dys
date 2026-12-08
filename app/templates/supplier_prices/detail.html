@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% from "supplier_prices/components.html" import batch_status, row_status %}
+{% block title %}Lote de {{ supplier }}{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Lote',none)]) }}
+<div class="page-head business-heading">
+  <h1 class="wrap">{{ supplier }}</h1>
+  <a class="button quiet" href="/listas-de-proveedores/{{ batch.id }}/original">Descargar original</a>
+</div>
+{% if duplicate %}<p class="notice" role="status">Este archivo ya estaba guardado para el proveedor. Se abrió el lote original.</p>{% endif %}
+{% if batch.error %}<p class="notice error" role="alert">{{ batch.error }}</p>{% endif %}
+<section class="card" aria-label="Datos del lote">
+  <dl class="details">
+    <dt>Estado</dt><dd>{{ batch_status(batch.state) }}</dd>
+    <dt>Fecha de lista</dt><dd>{{ batch.list_date|local_date }}</dd>
+    <dt>Carga</dt><dd>{{ batch.uploaded_at|local_date }} · {{ username }}</dd>
+    <dt>Origen</dt><dd class="wrap">{{ batch.origin }}</dd>
+    <dt>Archivo</dt><dd class="wrap">{{ batch.filename }}</dd>
+    <dt>Codificación</dt><dd>{{ {'utf-8':'UTF-8', 'cp1252':'Windows-1252'}.get(batch.encoding, 'No reconocida') }}</dd>
+    <dt>SHA-256</dt><dd class="wrap"><code>{{ batch.sha256 }}</code></dd>
+  </dl>
+</section>
+{% if batch.row_count %}
+<section class="card" aria-labelledby="supplier-price-rows">
+  <div class="page-head business-heading">
+    <div><h2 id="supplier-price-rows">Filas de la lista</h2>
+      <p>{{ batch.row_count }} filas · {{ batch.candidate_count }} candidatas · {{ batch.row_count - batch.candidate_count }} con observaciones</p></div>
+    {% if only_issues %}<a class="button quiet" href="/listas-de-proveedores/{{ batch.id }}">Mostrar todas</a>
+    {% elif batch.row_count > batch.candidate_count %}<a class="button quiet" href="?observaciones=1">Solo observaciones</a>{% endif %}
+  </div>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Resultado por fila">
+    <table>
+      <thead><tr><th>Línea</th><th>Código</th><th>Descripción</th><th>Costo de lista (ARS)</th><th>Estado</th><th>Observación</th></tr></thead>
+      <tbody>
+      {% for row in rows.items %}
+        <tr>
+          <th scope="row">{{ row.line_number }}</th><td><code>{{ row.code or '—' }}</code></td>
+          <td class="report-note">{{ row.description or '—' }}</td>
+          <td class="wrap">{{ row.list_cost|exact_money if row.list_cost is not none else row.raw_price or '—' }}</td>
+          <td>{{ row_status(row.state) }}</td><td class="report-note">{{ row.error or '—' }}</td>
+        </tr>
+      {% else %}<tr><td colspan="6" class="empty">No hay filas con observaciones.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(rows) }}
+</section>
+{% endif %}
+{% endblock %}

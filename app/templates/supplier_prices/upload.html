@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb with context %}
+{% block title %}Importar CSV{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Importar CSV',none)]) }}
+<h1>Importar CSV</h1>
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+<form class="card entry-form" method="post" enctype="multipart/form-data" data-busy-label="Validando…">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <div class="fields">
+    <div class="field supplier-picker" data-supplier-picker>
+      <label for="price-supplier">Proveedor</label>
+      <input type="hidden" name="supplier_id" value="{{ supplier.id if supplier else '' }}">
+      <input type="search" id="price-supplier" role="combobox" aria-autocomplete="list" aria-expanded="false"
+             aria-controls="price-supplier-options" autocomplete="off" maxlength="150" placeholder="Buscar proveedor…"
+             value="{{ supplier.name if supplier else '' }}" required>
+      <ul id="price-supplier-options" role="listbox" hidden></ul>
+      <span class="sr-only" data-supplier-status role="status"></span>
+    </div>
+    <div class="field">
+      <label for="price-list-date">Fecha de la lista</label>
+      <input id="price-list-date" type="date" name="list_date" value="{{ list_date.isoformat() }}" required>
+    </div>
+    <div class="field">
+      <label for="price-origin">Origen (opcional)</label>
+      <input id="price-origin" name="origin" value="{{ origin }}" maxlength="150" placeholder="Ej. correo del proveedor">
+    </div>
+    <div class="field">
+      <label for="price-csv">Archivo CSV</label>
+      <input id="price-csv" type="file" name="csv_file" accept=".csv,text/csv" aria-describedby="price-csv-format" required>
+    </div>
+    <p class="muted full-width" id="price-csv-format">Hasta 2 MiB y 10.000 filas. Usá UTF-8 o Windows-1252, punto y coma entre campos y coma decimal. La primera fila debe ser <code>Codigo Barra;Descripcion;Precio</code>.</p>
+  </div>
+  <div class="actions crud-actions">
+    <a class="button quiet crud-cancel" href="/listas-de-proveedores">Cancelar</a>
+    <button type="submit">Guardar</button>
+  </div>
+</form>
+{% endblock %}

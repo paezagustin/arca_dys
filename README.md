@@ -31,7 +31,7 @@ La opción A está desplegada desde el 21/11/2026 y tiene desarrollo separado; v
 sin usar el volumen de desarrollo anterior. En **Resumen** consultar por
 día/período/mes/año, ventas por medio, sueldos por empleado y Ganancia después de
 egresos y sueldos. Exportar Excel conserva las seis columnas originales y añade
-hojas Ventas y Sueldos. No hay módulo web de importación.
+hojas Ventas y Sueldos. La carga inicial de Gestión se hace por consola.
 
 La carga inicial de los tres JSON corregidos se ejecuta una sola vez por base:
 
@@ -83,6 +83,7 @@ La segunda prueba verifica backup custom, checksum y restauración de datos fict
 - [Fiados por persona](docs/FIADOS.md): opción A, búsqueda sin tildes,
   importes enteros, edición/baja trazables, celular/WhatsApp y revisión humana de los registros anteriores.
 - [Faltantes y pedidos a proveedores](docs/FALTANTES.md): alta rápida, asociaciones, recepción, historial y copia local del catálogo.
+- [Listas CSV de proveedores](docs/LISTAS_PROVEEDORES.md): carga privada, validación, historial y conservación del original.
 - [Validación ARM y operación](docs/OPERACION_RASPBERRY.md).
 - [PWA y HTTPS en la LAN](docs/PWA_LAN.md).
 - [Tecnologías y configuración](docs/TECNOLOGIAS_Y_CONFIGURACION.md): función,

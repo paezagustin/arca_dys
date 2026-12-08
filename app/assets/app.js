@@ -221,18 +221,28 @@ document.querySelectorAll('[data-supplier-picker]').forEach(picker => {
       const rows = await response.json();
       if (current !== version) return;
       options.replaceChildren(); active = -1;
-      const empty = document.createElement('li'); empty.textContent = 'Sin proveedor'; empty.role = 'option'; empty.id = 'supplier-empty';
-      empty.addEventListener('mousedown', event => event.preventDefault());
-      empty.addEventListener('click', () => choose({id: '', name: ''})); options.append(empty);
+      if (!input.required) {
+        const empty = document.createElement('li'); empty.textContent = 'Sin proveedor'; empty.role = 'option'; empty.id = 'supplier-empty';
+        empty.addEventListener('mousedown', event => event.preventDefault());
+        empty.addEventListener('click', () => choose({id: '', name: ''})); options.append(empty);
+      }
       rows.forEach(row => {
         const item = document.createElement('li'); item.textContent = row.name; item.role = 'option'; item.id = 'supplier-' + row.id;
         item.addEventListener('mousedown', event => event.preventDefault()); item.addEventListener('click', () => choose(row)); options.append(item);
       });
+      if (input.required && !rows.length) {
+        const message = document.createElement('li'); message.textContent = 'No se encontraron proveedores'; options.append(message);
+      }
       status.textContent = rows.length === 1 ? '1 proveedor encontrado' : rows.length ? `${rows.length} proveedores encontrados` : 'No se encontraron proveedores';
       options.hidden = false; input.setAttribute('aria-expanded', 'true');
     } catch (error) { if (error.name !== 'AbortError') { status.textContent = 'No se pudo buscar. Intentá otra vez.'; close(); } }
   }
-  input.addEventListener('input', () => { close(); id.value = ''; input.setCustomValidity(input.value.trim() ? 'Elegí un proveedor de la lista o dejá el campo vacío.' : ''); timer = setTimeout(search, 180); });
+  input.addEventListener('input', () => {
+    close(); id.value = '';
+    const message = input.required ? 'Elegí un proveedor de la lista.' : 'Elegí un proveedor de la lista o dejá el campo vacío.';
+    input.setCustomValidity(input.value.trim() ? message : '');
+    timer = setTimeout(search, 180);
+  });
   input.addEventListener('focus', search);
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape') close();
