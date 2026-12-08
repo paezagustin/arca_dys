@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from html import unescape
 import json
@@ -16,12 +16,32 @@ from app.core.database import SessionLocal
 from app.main import app
 from app.models.business import Supplier
 from app.models.settings import User
-from app.models.supplier_prices import SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceOriginal
+from app.models.billing import utcnow
+from app.models.supplier_prices import (
+    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceOperation,
+    SupplierPriceOriginal, SupplierPricePublication,
+)
+from app.services import dys_prices, supplier_price_publication as publication
 from app.services.access import COOKIE, start_session
 from app.services.restock_catalog import CatalogProduct
 from app.services.supplier_prices import record_price_list
 from tests.test_migrations import migrate, scratch_database
 from tests.test_supplier_prices import add_supplier, approve, price_row, seed_presentations
+
+
+class PriceCatalog:
+    def __init__(self):
+        self.edits = {}
+
+    def product(self, product_id):
+        return self.edits.get(product_id, dys_prices.PriceState(product_id, 0 if product_id == 7 else 1400, "a" * 64, True))
+
+
+@pytest.fixture(autouse=True)
+def price_catalog(monkeypatch):
+    catalog = PriceCatalog()
+    monkeypatch.setattr(dys_prices, "configured_client", lambda: catalog)
+    return catalog
 
 
 def batches(client):
@@ -169,6 +189,104 @@ def test_preview_checks_fractional_prices_and_revalidates_problematic_rows_befor
     assert denied.status_code == 422 and "Pendiente de vincular" in denied.text
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(SupplierPriceDecision)) == 0
+
+
+def test_approval_requires_the_same_dys_revision_and_queues_only_approved_rows(client, price_catalog):
+    _, path = batches(client)
+    tokens = selection(client.get(path))
+    approved = {"action-2": "approved", "markup-2": "40", "price-2": "3700"}
+    data = payload(preview(client, path, [tokens[2]], **approved))
+    assert json.loads(data)[0]["revision"] == "a" * 64
+    price_catalog.edits[1] = dys_prices.PriceState(1, 1400, "b" * 64, True)
+    reply = client.post(path + "/confirmar", data={"payload": data})
+    assert reply.status_code == 409 and "cambió el precio o la revisión" in reply.text
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(SupplierPriceDecision)) == 0
+        assert db.scalar(select(func.count()).select_from(SupplierPricePublication)) == 0
+
+    data = payload(preview(client, path, [tokens[2]], **approved))
+    assert client.post(path + "/confirmar", data={"payload": data}, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        job = db.scalars(select(SupplierPricePublication)).one()
+        operation = db.scalars(select(SupplierPriceOperation)).one()
+        decision = db.get(SupplierPriceDecision, operation.decision_id)
+        assert operation.operation_id == decision.id and operation.publication_id == job.id
+        assert (operation.expected_price, operation.expected_revision, operation.new_price) == (1400, "b" * 64, 3700)
+        assert job.sent_at is None and decision.snapshot["expected_revision"] == "b" * 64
+
+
+def test_unconfirmed_legacy_price_and_conflict_need_a_fresh_approval(client, price_catalog, monkeypatch):
+    _, path = batches(client)
+    token = selection(client.get(path))[2]
+    data = payload(preview(client, path, [token], **{"action-2": "approved", "markup-2": "40"}))
+    assert client.post(path + "/confirmar", data={"payload": data}, follow_redirects=False).status_code == 303
+    with SessionLocal.begin() as db:
+        # Recrear una aprobación anterior a 0035, que sólo conocía el precio manual.
+        operation = db.scalars(select(SupplierPriceOperation)).one()
+        decision = db.get(SupplierPriceDecision, operation.decision_id)
+        decision.snapshot = {key: value for key, value in decision.snapshot.items() if key != "expected_revision"}
+        db.delete(operation)
+        db.flush()
+        db.delete(db.get(SupplierPricePublication, operation.publication_id))
+        decision_id = decision.id
+    history_url, edit_url = path + "/2/publicaciones", path + "/2/reaprobar"
+    assert not publication.process_one()
+    assert "Requiere nueva aprobación" in client.get(history_url).text
+
+    price_catalog.edits[1] = dys_prices.PriceState(1, 1700, "b" * 64, True)
+    assert "$ 1.700,00" in client.get(edit_url).text
+    form = {"expected": "1700", "revision": "b" * 64, "price": "3600"}
+    assert client.post(edit_url, data=form, follow_redirects=False).status_code == 303
+    assert client.post(edit_url, data=form).status_code == 409
+
+    exchanges = []
+
+    def reconcile(batch_id, rows):
+        exchanges.append((batch_id, rows))
+        if len(exchanges) == 1:
+            raise dys_prices.DysPriceError("Respuesta perdida.")
+        return {
+            "batch_id": batch_id, "recorded_at": utcnow().isoformat(), "catalog_revision": None,
+            "results": [{"status": "conflict", "operation_id": rows[0]["operation_id"]}],
+        }
+
+    monkeypatch.setattr(price_catalog, "reconcile", reconcile, raising=False)
+    assert publication.process_one() and not exchanges
+    assert publication.process_one()
+    assert "Respuesta perdida" in client.get(history_url).text
+    assert not publication.process_one()
+    with SessionLocal.begin() as db:
+        db.scalars(select(SupplierPricePublication)).one().retry_at = utcnow() - timedelta(seconds=1)
+    assert publication.process_one() and not publication.process_one()
+    assert exchanges[0] == exchanges[1]
+    failed_id = exchanges[0][1][0]["operation_id"]
+    assert "Conflicto" in client.get(history_url).text
+    price_catalog.edits[1] = dys_prices.PriceState(1, 1800, "c" * 64, True)
+    assert "1.800,00" in client.get(edit_url, params={"hasta": failed_id}).text
+    form.update(expected="1800", revision="c" * 64, after=failed_id)
+    assert client.post(edit_url, data=form, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        attempts = publication.attempts(db, [decision_id])
+        assert [item.operation.expected_price for item in attempts] == [1800, 1700]
+        assert attempts[0].operation.operation_id != attempts[1].operation.operation_id
+        assert attempts[0].publication.id != attempts[1].publication.id
+        assert db.get(SupplierPriceDecision, decision_id).expected_price == 1400
+
+
+def test_dys_receipt_must_match_every_operation_and_the_confirmed_price():
+    operation_id, batch_id = str(uuid4()), str(uuid4())
+    operation = {"operation_id": operation_id, "product_id": 1, "expected_price_ars": 1000,
+                 "expected_revision": "a" * 64, "new_price_ars": 1200}
+    result = {**operation, "status": "applied",
+              "current": {"product_id": 1, "price_ars": 1200, "revision": "b" * 64, "active": True}}
+    receipt = {"batch_id": batch_id, "recorded_at": utcnow().isoformat(), "catalog_revision": "c" * 64,
+               "results": [result]}
+    assert dys_prices._receipt(receipt, batch_id, [operation]) == receipt
+    for bad in (dict(receipt, catalog_revision=None), dict(receipt, results=[]),
+                dict(receipt, results=[result, result]),
+                dict(receipt, results=[dict(result, current=dict(result["current"], price_ars=1100))])):
+        with pytest.raises(dys_prices.DysPriceError):
+            dys_prices._receipt(bad, batch_id, [operation])
 
 
 def test_review_migration_keeps_originals_and_guards_confirmed_history(scratch_database):

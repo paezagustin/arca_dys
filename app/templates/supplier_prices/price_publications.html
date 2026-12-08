@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb %}
+{% block title %}Publicaciones de precio{% endblock %}
+{% block content %}
+{% set row_url = review_url ~ '/' ~ row.line_number %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Precios',review_url),('Publicaciones',none)]) }}
+<div class="page-head business-heading">
+  <div><h1>Publicaciones de precio</h1><p>{{ row.description }} · Línea {{ row.line_number }}</p></div>
+</div>
+{% if attempts %}
+  {% if attempts[0].can_correct %}
+    <div class="actions"><a class="button" href="{{ row_url }}/reaprobar?hasta={{ attempts[0].operation.operation_id }}">Revisar y volver a aprobar</a></div>
+  {% endif %}
+  {% for attempt in attempts %}
+    {% set job = attempt.publication %}
+    {% set row_result = attempt.result %}
+    <section class="card">
+      <h2>{{ attempt.label }}</h2>
+      <dl class="details">
+        <dt>Lote DYS</dt><dd class="wrap">{{ job.id }}</dd>
+        <dt>Operación</dt><dd class="wrap">{{ attempt.operation.operation_id }}</dd>
+        <dt>Aprobación</dt><dd>{{ users[job.approved_by] }} · {{ job.approved_at|local_date }}</dd>
+        <dt>Primer intento</dt><dd>{{ job.sent_at|local_date }}</dd>
+        <dt>Precio al aprobar</dt><dd>{{ attempt.operation.expected_price|exact_money }}</dd>
+        <dt>Precio propuesto</dt><dd>{{ attempt.operation.new_price|exact_money }}</dd>
+        {% if row_result and row_result.current %}
+          <dt>Precio en el comprobante</dt><dd>{{ row_result.current.price_ars|exact_money }}</dd>
+        {% endif %}
+        {% if job.receipt and job.receipt.catalog_revision %}
+          <dt>Revisión de catálogo confirmada</dt><dd class="wrap">{{ job.receipt.catalog_revision }}</dd>
+        {% endif %}
+        {% if job.last_error %}
+          <dt>Error de envío</dt><dd>{{ job.last_error }}</dd>
+          {% if not job.finished_at %}<dt>Próximo intento</dt><dd>{{ job.retry_at|local_date }}</dd>{% endif %}
+        {% endif %}
+      </dl>
+    </section>
+  {% endfor %}
+{% else %}
+  <section class="card">
+    <h2>Requiere nueva aprobación</h2>
+    <p>Consultá el precio y la revisión vigentes en DYS antes de enviar esta propuesta de {{ decision.approved_price|exact_money }}.</p>
+    <a class="button" href="{{ row_url }}/reaprobar">Revisar y volver a aprobar</a>
+  </section>
+{% endif %}
+{% endblock %}

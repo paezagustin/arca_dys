@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb %}
+{% block title %}Volver a aprobar precio{% endblock %}
+{% block content %}
+{% set row_url = review_url ~ '/' ~ row.line_number %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Precios',review_url),('Publicaciones',row_url ~ '/publicaciones'),('Volver a aprobar',none)]) }}
+<div class="page-head business-heading">
+  <div><h1>Volver a aprobar precio</h1><p>{{ row.description }} · Línea {{ row.line_number }}</p></div>
+</div>
+<form class="card" method="post" action="{{ row_url }}/reaprobar">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="expected" value="{{ current.price }}">
+  <input type="hidden" name="revision" value="{{ current.revision }}">
+  <input type="hidden" name="after" value="{{ after }}">
+  <p>Precio vigente en DYS <strong>{{ current.price|exact_money }}</strong></p>
+  <label>Precio final (pesos enteros)
+    <input name="price" inputmode="numeric" maxlength="12" value="{{ price }}" required>
+  </label>
+  <div class="actions crud-actions">
+    <a class="button quiet crud-cancel" href="{{ row_url }}/publicaciones">Cancelar</a>
+    <button>Guardar</button>
+  </div>
+</form>
+{% endblock %}

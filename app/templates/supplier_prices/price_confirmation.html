@@ -17,7 +17,7 @@
         <dt>Costo anterior</dt><dd>{{ cost_cents(preview.item.previous)|exact_money }}</dd>
         <dt>Costo nuevo</dt><dd>{{ cost_cents(preview.item.amount)|exact_money }}</dd>
         <dt>Variación de costo</dt><dd>{{ signed_change(preview.item.variation, display_change) }}</dd>
-        <dt>Precio vigente informado</dt><dd>{{ preview.expected|exact_money }}</dd>
+        <dt>Precio vigente en DYS</dt><dd>{{ preview.expected|exact_money }}</dd>
         <dt>Recargo</dt><dd>{{ display_percent(preview.suggestion.markup_pct) }} %{{ ' · Recordar' if preview.remember else ' · Solo esta vez' }}</dd>
         <dt>Margen bruto antes del redondeo</dt><dd>{{ display_percent(preview.suggestion.gross_margin_pct) }} %</dd>
         <dt>Precio sugerido antes del redondeo</dt><dd>{{ preview.suggestion.price|exact_money }}</dd>

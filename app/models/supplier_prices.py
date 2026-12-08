@@ -1,7 +1,7 @@
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint,
     Index, Integer, JSON, LargeBinary,
-    Numeric, String, UniqueConstraint, Uuid,
+    Numeric, String, UniqueConstraint, Uuid, text,
 )
 
 from app.core.database import Base
@@ -149,3 +149,39 @@ class SupplierPriceDecision(Base):
     snapshot = Column(JSON, nullable=False)
     decided_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     decided_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SupplierPricePublication(Base):
+    __tablename__ = "supplier_price_publications"
+    __table_args__ = (
+        Index("ix_supplier_price_publication_queue", "retry_at", "id", postgresql_where=text("finished_at IS NULL")),
+    )
+
+    id = Column(Uuid, primary_key=True)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    sent_at = Column(DateTime(timezone=True))
+    attempts = Column(Integer, nullable=False, default=0)
+    retry_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at = Column(DateTime(timezone=True))
+    last_error = Column(String(200))
+    receipt = Column(JSON(none_as_null=True))
+
+
+class SupplierPriceOperation(Base):
+    __tablename__ = "supplier_price_operations"
+    __table_args__ = (
+        Index("ix_supplier_price_operation_decision", "decision_id", "id"),
+        UniqueConstraint("publication_id", "product_external_id", name="uq_supplier_price_operation_product"),
+        CheckConstraint("product_external_id > 0 AND expected_price BETWEEN 0 AND 999999999999 "
+                        "AND new_price BETWEEN 1 AND 999999999999", name="ck_supplier_price_operation_values"),
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    operation_id = Column(Uuid, nullable=False, unique=True)
+    decision_id = Column(Uuid, ForeignKey("supplier_price_decisions.id"), nullable=False)
+    publication_id = Column(Uuid, ForeignKey("supplier_price_publications.id"), nullable=False)
+    product_external_id = Column(BigInteger, nullable=False)
+    expected_price = Column(BigInteger, nullable=False)
+    expected_revision = Column(String(64), nullable=False)
+    new_price = Column(BigInteger, nullable=False)

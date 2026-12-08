@@ -134,17 +134,43 @@ el umbral de revisión y la habilitación de personas se definen en
 
 Las filas con problemas pueden descartarse con motivo. Para aprobar una
 candidata sin vínculo, primero revisá la equivalencia. Al previsualizar se
-pueden cotejar el precio vigente informado, el sugerido antes del redondeo,
-el final y las variaciones. **Confirmar decisiones** guarda sólo la selección.
-Si otra cuenta cambió una de sus filas, equivalencias o recargos, volvé a
-revisar la lista. Se rechaza la selección completa en ese caso.
+pueden cotejar el precio vigente consultado en DYS, el sugerido antes del
+redondeo, el final y las variaciones. **Confirmar decisiones** vuelve a
+consultar el precio y la revisión de cada ficha aprobada. Si cambió una ficha,
+equivalencia o recargo desde la revisión, volvé a previsualizar la selección.
 
 Las decisiones quedan en el historial del lote con cuenta, fecha, equivalencia
 y origen. Una aprobación conserva el costo efectivo, el precio esperado en DYS
 y el nuevo precio. **Recordar recargo al aprobar** aplica sólo a la presentación
-que se confirma con esa opción. El envío y la conciliación con DYS corresponden
-a [ARCA-66](https://lific.dulceysalado.ar/ARCA/issues/ARCA-66). La previsualización
-y la confirmación sólo usan la base local de ARCA.
+que se confirma con esa opción. Guardar la selección y encolar el envío de las
+filas aprobadas ocurre en una misma transacción.
+
+## Envío a DYS
+
+Cada fila muestra si está aprobada, pendiente de conciliación, aplicada, en
+conflicto o con error. **Ver publicaciones** muestra los UUID de lote y
+operación, la cuenta que aprobó, precios y la revisión de catálogo confirmada.
+El precio del comprobante corresponde a ese momento. DYS sigue siendo la fuente
+del precio vigente.
+
+Si la respuesta se pierde o falla, al reintentar se consulta primero el
+comprobante por UUID. Cuando DYS no encuentra el comprobante, el worker puede
+enviar el mismo lote con idénticos valores e identificadores. La espera de
+reintento crece de 30 segundos a 15 minutos. Los resultados de un comprobante
+conciliado se conservan y el lote sale de la cola.
+
+Para una aprobación anterior sin revisión, o una fila que DYS devolvió con
+conflicto o error, abrí **Ver publicaciones** y elegí **Revisar y volver a
+aprobar**. Verificá el precio vigente y confirmá el nuevo valor. El historial
+conserva la decisión original y el nuevo lote lleva UUID nuevos. Si ya se
+aprobó un costo posterior para la misma ficha, revisá esa lista.
+
+El backend usa `DYS_ARCA_CATALOG_URL` en la red privada del catálogo y
+`DYS_ARCA_PRICE_TOKEN` con alcance exclusivo `prices`. Configurá la credencial
+mediante el mecanismo de secretos del backend. La lectura del catálogo
+continúa usando `DYS_ARCA_CATALOG_TOKEN`. El canal de precios requiere DYS-36
+con su migración y proxy privado. Conservar el identificador de emisor en DYS
+al rotar la credencial para poder consultar los comprobantes anteriores.
 
 ## Datos y operación
 
@@ -170,6 +196,11 @@ La revisión `0034_supplier_price_review` agrega las decisiones por fila con un
 UUID por decisión. Su reversión requiere que la tabla nueva esté vacía. La
 revisión y la aprobación requieren la sesión administradora existente y los
 formularios de decisión usan su token CSRF.
+
+La revisión `0035_supplier_price_publish` agrega el historial de lotes y
+operaciones de publicación. La migración conserva todas las decisiones
+anteriores y espera una nueva aprobación para encolar sus precios. Revertir
+esta revisión exige que el historial de publicaciones esté vacío.
 
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8

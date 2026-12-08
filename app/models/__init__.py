@@ -9,7 +9,7 @@ from app.models.settings import User, WebSession, LoginThrottle, BusinessSetting
 from app.models.business import Supplier, BusinessEntry, MoneyMigrationAudit
 from app.models.supplier_prices import (
     SupplierCostRevision, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceOriginal,
-    SupplierPriceRow,
+    SupplierPriceOperation, SupplierPricePublication, SupplierPriceRow,
 )
 from app.models.data_import import DataImport, LegacyImportRow, LegacyImportSupplierMap
 from app.models.registers import SalaryPayment, CustomerCredit

@@ -13,7 +13,7 @@ from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
     SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceRow,
 )
-from app.services import supplier_costs, supplier_markups
+from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
 from app.services.listings import paginate
 from app.services.restock import Conflict
 
@@ -228,7 +228,6 @@ def _prepare_row(item, edit):
         raise ValueError(item.blocker)
     markup_pct = supplier_markups.parse_markup(edit.markup)
     suggestion = supplier_markups.calculate(item.amount, markup_pct)
-    expected = _whole(edit.expected, "el precio vigente en pesos enteros")
     step = None
     if edit.direction:
         step = _whole(edit.step, "el múltiplo de redondeo en pesos enteros")
@@ -245,7 +244,7 @@ def _prepare_row(item, edit):
         final = suggestion.unrounded_price
     if not 0 < final <= MAX_PRICE or final != final.to_integral_value():
         raise ValueError("Indicá el precio final en pesos enteros o elegí cómo redondear.")
-    return Preview(item, "approved", expected=expected, price=final.to_integral_value(),
+    return Preview(item, "approved", price=final.to_integral_value(),
                    suggestion=suggestion, remember=edit.remember, step=step, direction=edit.direction)
 
 
@@ -267,7 +266,22 @@ def prepare(items, edits):
     return result, errors
 
 
-def decide(db, batch, edits, actor_id):
+def read_prices(previews):
+    approved = [item for item in previews if item.state == "approved"]
+    if not approved:
+        return {}
+    client = dys_prices.require_client()
+    states = {}
+    for item in approved:
+        line = item.item.row.line_number
+        try:
+            states[line] = client.product(publication.external_id(item.item.cost.product.external_id))
+        except ValueError as error:
+            raise ValueError(f"Línea {line}. {error}") from None
+    return states
+
+
+def decide(db, batch, edits, actor_id, states):
     # Serializar decisiones del mismo lote. Los códigos y las fichas se bloquean
     # también para coordinar con equivalencias, catálogo y recargos existentes.
     db.refresh(batch, with_for_update=True)
@@ -287,12 +301,23 @@ def decide(db, batch, edits, actor_id):
     previews, errors = prepare(items, edits)
     if errors:
         return errors
+    operations = []
     for preview in previews:
-        _save(db, batch, preview, actor_id)
+        line = preview.item.row.line_number
+        state = states.get(line)
+        if preview.state == "approved":
+            if state is None or state.product_id != publication.external_id(preview.item.cost.product.external_id):
+                raise Conflict(f"Línea {line}. La ficha cambió. Volvé a revisar la lista.")
+            publication.check_reviewed(state, edits[line].expected, edits[line].revision)
+        decision_id = _save(db, batch, preview, actor_id, state)
+        if state is not None:
+            operations.append((decision_id, decision_id, state, preview.price))
+    if operations:
+        publication.queue(db, operations, actor_id)
     return {}
 
 
-def _save(db, batch, preview, actor_id):
+def _save(db, batch, preview, actor_id, state):
     item, suggestion = preview.item, preview.suggestion
     cost = item.cost
     snapshot = {
@@ -309,16 +334,20 @@ def _save(db, batch, preview, actor_id):
     if suggestion:
         snapshot.update(markup_pct=str(suggestion.markup_pct), suggested_price=str(suggestion.price),
                         remember=preview.remember, rounding_step=str(preview.step) if preview.step else None,
-                        rounding_direction=preview.direction or None, price_source="manual_dys")
+                        rounding_direction=preview.direction or None, price_source="dys",
+                        expected_revision=state.revision)
         if preview.remember:
             supplier_markups.save_markup(
                 db, batch, item.row, actor_id=actor_id, markup_pct=suggestion.markup_pct,
                 revision_id=cost.revision.id, product_version=str(cost.product.version), expected_markup_id=item.markup_id,
             )
+    decision_id = uuid4()
     db.add(SupplierPriceDecision(
-        id=uuid4(), batch_id=batch.id, line_number=item.row.line_number, state=preview.state,
+        id=decision_id, batch_id=batch.id, line_number=item.row.line_number, state=preview.state,
         list_date=batch.list_date, product_id=cost.product.id if cost else None,
         cost_revision_id=cost.revision.id if cost else None,
-        effective_cost=item.amount if suggestion else None, expected_price=preview.expected, approved_price=preview.price,
+        effective_cost=item.amount if suggestion else None, expected_price=state.price if state else None,
+        approved_price=preview.price,
         reason=preview.reason, snapshot=snapshot, decided_by=actor_id,
     ))
+    return decision_id

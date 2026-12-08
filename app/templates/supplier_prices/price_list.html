@@ -38,13 +38,14 @@
     <div class="table-wrap" tabindex="0" role="region" aria-label="Filas de precios">
       <table class="price-review-table">
         <thead><tr>{{ edit_column() }}<th>Elegir</th><th>Referencia</th><th>Costo anterior</th><th>Costo nuevo</th>
-          <th>Variación de costo</th><th>Recargo</th><th>Precio vigente informado</th><th>Precio propuesto</th><th>Revisión</th></tr></thead>
+          <th>Variación de costo</th><th>Recargo</th><th>Precio al aprobar</th><th>Precio propuesto</th><th>Revisión</th></tr></thead>
         <tbody>
         {% for item in items %}
           {% set row = item.row %}
           {% set decision = item.decision %}
           {% set selection = row.line_number ~ ':' ~ item.version %}
           {% set approved = decision and decision.state == 'approved' %}
+          {% set job = jobs.get(decision.id) if approved else none %}
           <tr>
             <td class="edit-column">{% if not decision %}{{ edit_icon(review_url ~ '/editar?fila=' ~ selection, 'Editar línea ' ~ row.line_number) }}{% endif %}</td>
             <td>{% if not decision %}<input type="checkbox" name="filas" value="{{ selection }}" aria-label="Seleccionar línea {{ row.line_number }}">{% endif %}</td>
@@ -65,14 +66,15 @@
             {% else %}—{% endif %}</td>
             <td>{% if approved %}{{ decision.snapshot.markup_pct|replace('.', ',') }} %
               {% elif item.suggestion and not decision %}{{ display_percent(item.markup_pct) }} %{% else %}—{% endif %}</td>
-            <td class="money">{{ (decision.expected_price if approved else none)|exact_money }}</td>
-            <td class="money">{{ (decision.approved_price if approved else item.suggestion.price if item.suggestion and not decision else none)|exact_money }}
+            <td class="money">{{ (job.operation.expected_price if job else decision.expected_price if approved else none)|exact_money }}</td>
+            <td class="money">{{ (job.operation.new_price if job else decision.approved_price if approved else item.suggestion.price if item.suggestion and not decision else none)|exact_money }}
               {% if item.suggestion and not decision %}<small>Antes del redondeo</small>{% endif %}</td>
             <td class="wrap price-review-status">
               {% if decision %}
-                <span class="badge">{{ 'Aprobada · Lista para enviar' if approved else 'Descartada' }}</span>
+                <span class="badge">{{ job.label if job else 'Requiere nueva aprobación' if approved else 'Descartada' }}</span>
                 <small>{{ users[decision.decided_by] }} · {{ decision.decided_at|local_date }}</small>
                 {% if decision.reason %}<small>{{ decision.reason }}</small>{% endif %}
+                {% if approved %}<a href="{{ review_url }}/{{ row.line_number }}/publicaciones">Ver publicaciones</a>{% endif %}
               {% else %}
                 <span class="badge">{{ 'Pendiente' if not item.blocker else 'Requiere revisión' }}</span>
                 {% if item.blocker %}<small>{{ item.blocker }}</small>{% endif %}

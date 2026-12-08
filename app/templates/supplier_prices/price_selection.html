@@ -30,8 +30,6 @@
             <option value="approved"{% if edit.action == 'approved' %} selected{% endif %}>Aprobar</option>
             <option value="discarded"{% if edit.action == 'discarded' %} selected{% endif %}>Descartar</option>
           </select></label>
-          <label>Precio vigente consultado en DYS <input name="expected-{{ line }}" inputmode="numeric" maxlength="12"
-            value="{{ edit.expected }}" placeholder="Pesos enteros"></label>
           <label>Recargo (%) <input name="markup-{{ line }}" inputmode="decimal" maxlength="12" value="{{ edit.markup }}"></label>
           <label>Cómo redondear <select name="direction-{{ line }}">
             <option value="">Sin redondeo aplicado</option>
