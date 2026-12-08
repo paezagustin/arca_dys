@@ -108,6 +108,11 @@ def descargar_pdf_factura(invoice_id: int, db: Session = Depends(get_db)):
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise HTTPException(404, "Factura no encontrada")
+    return invoice_pdf_response(db, invoice)
+
+
+def invoice_pdf_response(db, invoice):
+    invoice_id = invoice.id
     try:
         content = generar_pdf_factura(invoice)
     except Exception:

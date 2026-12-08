@@ -282,7 +282,7 @@ def net_cash(payments):
 
 
 def verified_electronic_amount(_db, _method, _reference):
-    # ARCA-59 supplies provider evidence. Tests inject independently confirmed amounts.
+    # Non-MP sale methods and electronic collections still have no evidence adapter.
     return None
 
 

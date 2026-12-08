@@ -5,6 +5,7 @@ from app.core.database import get_db
 from app.models.payment import Payment
 from app.models.invoice import Invoice
 from app.models.billing import BillingRequest
+from app.models.mostral_pos import PosSaleMPPayment
 from app.services.billing import UNCERTAIN_STATES
 from app.services.settings import read_settings, manual_invoice_limits
 from app.services.listings import parse_filters, payment_statement, paginate, payment_totals
@@ -51,9 +52,12 @@ def invoice_page(request: Request, facturado: str = "no", fecha_desde: str | Non
     attempts = date_range(select(BillingRequest), BillingRequest.invoice_date, filters).order_by(BillingRequest.created_at.desc(), BillingRequest.id.desc())
     review = db.scalar(select(func.count()).select_from(BillingRequest).where(BillingRequest.state.in_(UNCERTAIN_STATES + ["prepared", "rejected"])))
     payments_result = paginate(db, payments, payments_page, page_size)
-    eligible_page_ids = set(db.scalars(eligible.with_only_columns(Payment.id).where(Payment.id.in_([p.id for p in payments_result.items]))))
+    page_ids = [payment.id for payment in payments_result.items]
+    eligible_page_ids = set(db.scalars(eligible.with_only_columns(Payment.id).where(Payment.id.in_(page_ids))))
+    pos_payment_ids = set(db.scalars(select(PosSaleMPPayment.payment_id).where(PosSaleMPPayment.payment_id.in_(page_ids))))
     return templates.TemplateResponse(request=request, name="pagina_facturacion.html", context={"filters": filters,
-        "payments": payments_result, "eligible_page_ids": eligible_page_ids, "invoices": paginate(db, invoices, invoices_page, page_size),
+        "payments": payments_result, "eligible_page_ids": eligible_page_ids, "pos_payment_ids": pos_payment_ids,
+        "invoices": paginate(db, invoices, invoices_page, page_size),
         "attempts": paginate(db, attempts, requests_page, page_size), "count": count, "total": total,
         "eligible_count": eligible_count, "eligible_total": eligible_total, "page_size": page_size, "review": review})
 

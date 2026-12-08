@@ -923,7 +923,9 @@
             "customer_conflict",
             "insufficient_balance",
             "electronic_unverified",
-            "temporarily_unavailable"
+            "temporarily_unavailable",
+            "billing_conflict",
+            "billing_amount_invalid"
           ],
           "title": "Code",
           "type": "string"
@@ -940,6 +942,48 @@
         "message"
       ],
       "title": "Error",
+      "type": "object"
+    },
+    "MPPaymentStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Reference",
+          "type": "string"
+        },
+        "amount": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "unknown",
+            "mismatch",
+            "linked",
+            "approved",
+            "pending",
+            "authorized",
+            "in_process",
+            "in_mediation",
+            "rejected",
+            "cancelled",
+            "refunded",
+            "charged_back",
+            "partially_refunded"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "amount",
+        "state"
+      ],
+      "title": "MPPaymentStatus",
       "type": "object"
     },
     "OnAccount": {
@@ -1229,6 +1273,97 @@
         "payments"
       ],
       "title": "SaleCommand",
+      "type": "object"
+    },
+    "SaleInvoice": {
+      "additionalProperties": false,
+      "properties": {
+        "sale_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Sale Id",
+          "type": "string"
+        },
+        "total": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Total",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "not_requested",
+            "queued",
+            "sending",
+            "uncertain",
+            "check_queued",
+            "retry_queued",
+            "prepared",
+            "rejected",
+            "authorized"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Id"
+        },
+        "pdf_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pdf Path"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Message"
+        }
+      },
+      "required": [
+        "sale_id",
+        "total",
+        "state",
+        "request_id",
+        "pdf_path",
+        "message"
+      ],
+      "title": "SaleInvoice",
+      "type": "object"
+    },
+    "SalePayments": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MPPaymentStatus"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "SalePayments",
       "type": "object"
     },
     "SaleRecord": {

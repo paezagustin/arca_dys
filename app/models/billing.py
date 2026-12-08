@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, Date, DateTime, Numeric, JSON, Text, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import Column, String, Integer, Date, DateTime, Numeric, JSON, Text, ForeignKey, UniqueConstraint, Index, Uuid
 from app.core.database import Base
 
 
@@ -9,7 +9,8 @@ def utcnow():
 
 class BillingRequest(Base):
     __tablename__ = "billing_requests"
-    __table_args__ = (Index("ix_billing_state", "state", "created_at"), Index("ix_billing_date", "invoice_date", "created_at", "id"))
+    __table_args__ = (Index("ix_billing_state", "state", "created_at"), Index("ix_billing_date", "invoice_date", "created_at", "id"),
+                      UniqueConstraint("pos_sale_id", name="uq_billing_requests_pos_sale"))
     id = Column(String(36), primary_key=True)
     idempotency_key = Column(String(100), unique=True, nullable=False)
     state = Column(String(20), nullable=False)
@@ -25,6 +26,7 @@ class BillingRequest(Base):
     response = Column(JSON)
     error = Column(Text)
     invoice_id = Column(Integer, ForeignKey("invoices.id"), unique=True)
+    pos_sale_id = Column(Uuid, ForeignKey("pos_sales.id", name="fk_billing_requests_pos_sale"))
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 

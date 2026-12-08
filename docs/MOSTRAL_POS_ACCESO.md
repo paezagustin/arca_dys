@@ -69,6 +69,7 @@ distintas. Una cuenta web administradora se autentica por su propio flujo.
 | `read_credit` | Consultar cuentas y movimientos de Fiados |
 | `create_credit_customer` | Dar de alta personas en Fiados y recuperar los recibos de alta propios |
 | `collect_credit` | Cobrar saldos existentes |
+| `bill_sale` | Solicitar, consultar al proveedor y reintentar la misma solicitud fiscal en ventas propias. Requiere también `sell`. |
 | `void_sale` | Anular una venta |
 | `open_cash` | Abrir turno de caja |
 | `move_cash` | Registrar ingresos y retiros manuales |

@@ -143,6 +143,12 @@ class PosCreditPayment(Base):
     snapshot = Column(JSONB, nullable=False)
 
 
+class PosSaleMPPayment(Base):
+    __tablename__ = "pos_sale_mp_payments"
+    payment_id = Column(Integer, ForeignKey("payments.id"), primary_key=True)
+    sale_id = Column(Uuid, ForeignKey("pos_sales.id"), nullable=False, index=True)
+
+
 class PosCashCheckpoint(Base):
     __tablename__ = "pos_cash_checkpoints"
     __table_args__ = (

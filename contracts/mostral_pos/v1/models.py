@@ -218,6 +218,27 @@ class SaleRecord(ContractModel):
     credit_movement_id: AccountId | None
 
 
+class MPPaymentStatus(ContractModel):
+    reference: Reference
+    amount: Money
+    state: Literal["unknown", "mismatch", "linked", "approved", "pending", "authorized", "in_process",
+                   "in_mediation", "rejected", "cancelled", "refunded", "charged_back", "partially_refunded"]
+
+
+class SalePayments(ContractModel):
+    items: list[MPPaymentStatus]
+
+
+class SaleInvoice(ContractModel):
+    sale_id: Id
+    total: Money
+    state: Literal["not_requested", "queued", "sending", "uncertain", "check_queued", "retry_queued",
+                   "prepared", "rejected", "authorized"]
+    request_id: Id | None
+    pdf_path: str | None
+    message: str | None
+
+
 class CashShift(ContractModel):
     shift_id: Id
     cash_register_id: Id
@@ -308,6 +329,7 @@ class Error(ContractModel):
         "duplicate_station", "authentication_required", "forbidden", "not_found",
         "operation_id_conflict", "operation_in_progress", "shift_conflict", "reconciliation_required",
         "customer_conflict", "insufficient_balance", "electronic_unverified", "temporarily_unavailable",
+        "billing_conflict", "billing_amount_invalid",
     ]
     message: Description
 
@@ -324,7 +346,8 @@ REQUESTS = {
 
 
 def contract_schema():
-    public_models = (*REQUESTS.values(), Receipt, SaleRecord, CashShift, CashShiftReport, CreditAccount,
+    public_models = (*REQUESTS.values(), Receipt, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
+                     CashShift, CashShiftReport, CreditAccount,
                      CreditAccounts, CreditMovements, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],

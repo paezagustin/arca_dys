@@ -5,7 +5,8 @@ generará las operaciones de mostrador y conservará sus IDs hasta confirmarlas.
 POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privadas,
 POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
 POS 10 la consulta y el alta de personas en Fiados, POS 11 las ventas fiadas y los abonos, y
-POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías.
+POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías, y
+POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -33,6 +34,12 @@ POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías.
 | --- | --- | --- |
 | `POST /sales` | `SaleCommand` | `Receipt` con el ID de venta |
 | `GET /sales/{sale_id}` | UUID de venta | `SaleRecord` con el snapshot confirmado y, si corresponde, el ID de movimiento de Fiados |
+| `GET /payments/mercado-pago?reference=…&amount=…` | ID canónico de pago e importe ARS de dos decimales | `MPPaymentStatus` con evidencia local |
+| `GET /sales/{sale_id}/payments` | UUID de venta | `SalePayments` con estado actual de sus pagos MP |
+| `GET /sales/{sale_id}/invoice` | UUID de venta | `SaleInvoice` con el estado fiscal durable |
+| `POST /sales/{sale_id}/invoice` | UUID de venta, sin cuerpo | `SaleInvoice` con la solicitud única de la venta |
+| `POST /sales/{sale_id}/invoice/recover` y `/retry` | UUID de venta, sin cuerpo | `SaleInvoice` con el estado de esa misma solicitud |
+| `GET /sales/{sale_id}/invoice/pdf` | UUID de venta | PDF fiscal guardado, si ya está disponible |
 | `POST /cash-shifts` | `OpenShiftCommand` | `Receipt` con el ID del turno |
 | `GET /cash-shifts/{shift_id}` | UUID de turno | `CashShift` con estado y arqueo |
 | `GET /cash-shifts/{shift_id}/report` | UUID de turno | `CashShiftReport` por turno, puesto y operador |
@@ -94,7 +101,7 @@ El servidor conserva la secuencia y la procedencia de cada operación.
   verificación. ARCA valida la evidencia disponible antes de confirmar, y la
   palabra `confirmed` del puesto por sí sola no acredita un pago. Un intento
   pendiente o incierto queda separado de la venta confirmada. Las
-  adquisiciones y verificaciones externas se definen en sus tareas específicas.
+  consultas electrónicas del POS se limitan al cobro Mercado Pago de una venta.
 - El componente `on_account` requiere un `customer_id` existente y un importe
   en pesos enteros expresado con `.00`, como la cuenta vigente. La venta mixta
   de `"30000.00"` suma `"10000.00"` de efectivo, `"15000.00"` electrónicos
@@ -120,10 +127,47 @@ al vender. Una revisión posterior se usa sólo en las ventas que la declaran.
 Los pagos electrónicos pendientes, inciertos o sin evidencia verificable reciben
 `422 electronic_unverified`. La referencia y el estado `confirmed` que declara
 el puesto se conservan en su comando local para conciliación. El servidor sólo
-devuelve recibo cuando confirma el reparto completo. La verificación electrónica
-queda a cargo de ARCA-59. En POS 11 se prueba el flujo mixto con evidencia
-simulada por el servidor de pruebas. El envío de
-ventas tomadas sin conexión se incorpora con su autorización de origen en POS 18.
+devuelve recibo cuando confirma el reparto completo. Los demás métodos
+electrónicos y los abonos de Fiados con componente electrónico requieren que
+se incorpore su verificador. El envío de ventas tomadas sin conexión usa la
+autorización de origen de POS 18.
+
+### Mercado Pago y facturación
+
+1. Con `sell`, consultar el pago por su ID canónico de MP (el ID del pago
+   acreditado) y el importe de su componente. ARCA lee el resultado del inbox.
+   `unknown` indica evidencia ausente o ambigua, `mismatch` un importe o moneda
+   distintos, y `linked` un pago ya asociado a una venta. Para los demás casos
+   se devuelve el estado canónico, incluidos `pending`, `rejected` y `approved`.
+   Los IDs `SIM-…` corresponden al simulador local.
+2. Enviar el ID como `confirmation_reference` con método `mercado_pago`.
+   ARCA confirma sólo cobros aprobados en ARS por el importe completo de cada
+   componente. Otro UUID de venta que use un pago ya vinculado recibe
+   `409 reconciliation_required`. El mismo UUID recupera su recibo. Para una
+   venta ya confirmada, consultar `/payments` para leer el estado posterior
+   de sus cobros MP. El snapshot comercial conserva lo aceptado al vender.
+3. Una venta confirmada parte de `not_requested`. Con `sell` y `bill_sale`,
+   el puesto que la registró y su operador pueden pedir una Factura C por el
+   total de la venta con `POST /invoice` bajo su ruta de venta. Se conserva el
+   detalle comercial en la venta. El comprobante usa la configuración fiscal
+   vigente de ARCA. Los pagos MP vinculados a ventas quedan fuera de la
+   selección general de pagos para facturar. Un cobro que ya tenía una
+   reserva o factura anterior requiere revisión y devuelve `409 billing_conflict`.
+4. Ante desconexión o respuesta perdida, volver a consultar `GET /invoice` bajo
+   la ruta de la venta. `queued` y `sending` indican trabajo pendiente o en
+   curso. `uncertain` requiere `POST /invoice/recover` sobre la misma venta para
+   consultar a ARCA (`check_queued`). `prepared` y `rejected` requieren revisar
+   el mensaje. Un reintento explícito usa `POST /invoice/retry` (`retry_queued`)
+   con la misma solicitud. Si hubo un posible envío, el worker consulta antes
+   de reenviar el número y payload ya guardados.
+5. Con `authorized`, descargar `pdf_path` con las credenciales del puesto y
+   operador de la venta. La descarga se puede repetir si falla. El PDF se
+   genera a partir del comprobante y snapshot fiscal guardados. Una sesión
+   nueva del mismo operador en el puesto conserva acceso. Las ventas con
+   componente fiado requieren además `sell_on_account` en estas rutas.
+
+Las devoluciones de MP actualizan su estado sin alterar la venta. El pago, la
+venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
 
 ## Caja y Fiados
 
@@ -292,7 +336,7 @@ recibos accesibles al solicitante.
 | --- | --- |
 | Fiados | Reutiliza `credit_customers`, `credit_movements` y el cálculo central. El alta comparte la validación de personas y la transacción del recibo POS. Conserva vínculos y fuentes heredadas. [Fiados](FIADOS.md) |
 | Gestión | El cierre manual diario conserva totales y procedencia. Un turno POS registra operaciones propias. Los egresos relacionados usan referencias para facilitar la conciliación. [Gestión](GESTION.md) |
-| Mercado Pago | El recibo comercial conserva la referencia informada. El vínculo posterior usa la identidad operativa de MP y su estado canónico, excluyendo ambigüedades históricas. [Mercado Pago](MERCADO_PAGO.md) |
+| Mercado Pago | El recibo comercial conserva la referencia informada. El vínculo se guarda con la venta y usa la identidad operativa de MP y su estado canónico, excluyendo ambigüedades históricas. [Mercado Pago](MERCADO_PAGO.md) |
 | Facturación | La operación fiscal se solicita por separado y usa la recuperación existente de solicitudes, reservas y resultados inciertos. Confirmar indicador electrónico o venta no dispara emisión. [Arquitectura](ARQUITECTURA.md#flujos-fiscales) |
 | Faltantes | La reposición, las asociaciones de proveedores y los pedidos conservan su flujo. Avisar de un faltante desde el POS tiene su propia tarea. [Faltantes](FALTANTES.md) |
 | Pedido web | La solicitud del catálogo público tiene su propia identidad y finalidad. Su creación, pausa o cancelación carece de efectos de venta, caja, Fiados y facturación. |
@@ -323,6 +367,9 @@ reversión de fallos y protección de los movimientos vinculados al POS.
 `tests/test_mostral_pos_close.py` verifica arqueo por cajón, puestos sin conexión,
 secuencias incompletas, colas pendientes, dos cierres concurrentes, reporte por
 operador, acceso administrativo, CSRF y conciliación explícita de una venta tardía.
+`tests/test_mostral_pos_billing.py` reproduce evidencia MP pendiente, rechazada y
+repetida, vínculo único, emisión fiscal concurrente, respuesta perdida después
+del CAE simulado, reconexión, recuperación del PDF y devolución tardía.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego

@@ -1,15 +1,19 @@
 import logging
 from datetime import date, datetime
-from typing import Annotated
+from decimal import Decimal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy.orm import Session
 
+from app.api.invoice import invoice_pdf_response
 from app.core.database import get_db
 from app.core.mostral_pos import PREFIX
+from app.models.invoice import Invoice
+from app.services.billing import BillingConflict, BillingService, get_billing_service
 from app.services.mostral_pos_access import (
     AccessDenied, Permission, Principal, authenticate_session, authenticate_station, end_session, start_session,
 )
@@ -18,12 +22,14 @@ from app.services.mostral_pos_cash import (
     record_movement, require_cash_read, session_drawer,
 )
 from app.services.mostral_pos_credits import collect_credit, read_account, read_movements, register_customer, search_accounts
+from app.services.mostral_pos_billing import invoice_request, invoice_status
+from app.services.mostral_pos_payments import lookup_mp_payment, sale_mp_payments
 from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
-    CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, OnAccount, OpenShiftCommand,
-    Receipt, SaleCommand, SaleRecord,
+    CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money, MPPaymentStatus, OnAccount,
+    OpenShiftCommand, Receipt, Reference, SaleCommand, SaleInvoice, SalePayments, SaleRecord,
 )
 
 router = APIRouter(prefix=PREFIX)
@@ -253,6 +259,68 @@ def create_sale(response: Response, principal: Principal = Depends(require_permi
 def get_sale(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
              db: Session = Depends(get_db)) -> SaleRecord:
     return read_sale(db, principal, sale_id)
+
+
+@router.get("/payments/mercado-pago", dependencies=[Depends(require_permission(Permission.SELL))])
+def get_mp_payment(reference: Reference, amount: Money, db: Session = Depends(get_db)) -> MPPaymentStatus:
+    return lookup_mp_payment(db, reference, Decimal(amount))
+
+
+@router.get("/sales/{sale_id}/payments")
+def get_sale_payments(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+                      db: Session = Depends(get_db)) -> SalePayments:
+    record = read_sale(db, principal, sale_id)
+    return SalePayments(items=sale_mp_payments(db, sale_id, record.sale.payments))
+
+
+@router.get("/sales/{sale_id}/invoice")
+def get_sale_invoice(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+                     db: Session = Depends(get_db)) -> SaleInvoice:
+    record = read_sale(db, principal, sale_id)
+    return invoice_status(sale_id, record.sale.total, invoice_request(db, sale_id))
+
+
+@router.post("/sales/{sale_id}/invoice")
+def request_sale_invoice(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+                         db: Session = Depends(get_db), service: BillingService = Depends(get_billing_service)) -> SaleInvoice:
+    principal.require(Permission.BILL_SALE)
+    record = read_sale(db, principal, sale_id)
+    previous = invoice_request(db, sale_id)
+    if previous is not None:
+        return invoice_status(sale_id, record.sale.total, previous)
+    db.commit()
+    try:
+        service.issue(pos_sale_id=UUID(sale_id), enqueue=True)
+    except BillingConflict as error:
+        raise PosCashError(409, "billing_conflict", str(error)) from None
+    except ValueError as error:
+        raise PosCashError(422, "billing_amount_invalid", str(error)) from None
+    return invoice_status(sale_id, record.sale.total, invoice_request(db, sale_id))
+
+
+@router.post("/sales/{sale_id}/invoice/{action}")
+def recover_sale_invoice(sale_id: Id, action: Literal["recover", "retry"],
+                         principal: Principal = Depends(require_permission(Permission.SELL)),
+                         db: Session = Depends(get_db), service: BillingService = Depends(get_billing_service)) -> SaleInvoice:
+    principal.require(Permission.BILL_SALE)
+    record = read_sale(db, principal, sale_id)
+    request_id = invoice_request(db, sale_id, required=True).id
+    db.commit()
+    service.schedule(request_id, retry=action == "retry")
+    return invoice_status(sale_id, record.sale.total, invoice_request(db, sale_id))
+
+
+@router.get("/sales/{sale_id}/invoice/pdf")
+def get_sale_invoice_pdf(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+                         db: Session = Depends(get_db)) -> Response:
+    read_sale(db, principal, sale_id)
+    request = invoice_request(db, sale_id, required=True)
+    if request.invoice_id is None or request.state != "authorized":
+        raise PosCashError(409, "billing_conflict", "El comprobante todavía no está disponible.")
+    try:
+        return invoice_pdf_response(db, db.get(Invoice, request.invoice_id))
+    except HTTPException as error:
+        raise PosCashError(error.status_code, "temporarily_unavailable", error.detail) from None
 
 
 @router.get("/credit-customers", dependencies=[Depends(require_permission(Permission.READ_CREDIT))])

@@ -13,6 +13,7 @@ from app.services.mostral_pos_cash import (
     net_cash, require_verified_electronic,
 )
 from app.services.mostral_pos_credits import record_credit_movement
+from app.services.mostral_pos_payments import confirm_mp_payments
 from contracts.mostral_pos.v1.models import Electronic, OnAccount, OpenLine, SaleCommand, SaleRecord
 
 
@@ -44,10 +45,12 @@ def save_sale(db, shift, station_id, command, operation_id):
                                           PosSale.station_sale_seq == command.station_sale_seq)) is not None:
         raise PosCashError(409, "reconciliation_required", "Ese número de venta del puesto ya está confirmado.")
 
-    require_verified_electronic(db, command.payments)
+    require_verified_electronic(db, [p for p in command.payments if p.method != "mercado_pago"])
     db.add(PosSale(id=operation_id, shift_id=shift.id, station_id=station_id,
                    station_sale_seq=command.station_sale_seq, total=Decimal(command.total),
                    cash_amount=net_cash(command.payments), snapshot=command.model_dump(mode="json")))
+    db.flush()
+    confirm_mp_payments(db, operation_id, command.payments)
     on_account = next((payment for payment in command.payments if isinstance(payment, OnAccount)), None)
     if on_account is not None:
         record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="purchase",

@@ -7,7 +7,7 @@ from sqlalchemy import select, func
 from app.models.payment import Payment
 from app.models.billing import BillingReservation
 from app.models.payment_invoice import PaymentInvoice
-from app.services.mp_identity import operational_payment
+from app.services.mp_identity import linked_to_pos_sale, operational_payment
 
 
 def business_today():
@@ -51,7 +51,8 @@ def payment_statement(filters, *, eligible=False):
         query = query.where(False)
     if eligible:
         query = query.where(~select(BillingReservation.payment_id).where(BillingReservation.payment_id == Payment.id).exists(),
-                            ~select(PaymentInvoice.id).where(PaymentInvoice.payment_id == Payment.id).exists())
+                            ~select(PaymentInvoice.id).where(PaymentInvoice.payment_id == Payment.id).exists(),
+                            ~linked_to_pos_sale())
     return query.order_by(Payment.date_approved.desc(), Payment.id.desc())
 
 

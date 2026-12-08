@@ -4,7 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, text, func, inspect
+from sqlalchemy import MetaData, Table, select, text, func, inspect
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -44,15 +44,17 @@ def seed(target):
             BusinessSettings(id=1, values={"name": "Emisor ficticio", "point": 10}, version=2),
             User(username="administracion", password_hash="SIM-HASH", role="admin")])
         db.flush()
-        request = BillingRequest(id="request-test", idempotency_key="SIM-REQUEST", state="uncertain", total=Decimal("2000"),
+        request_id = "request-test"
+        db.execute(BillingRequest.__table__.insert().values(
+            id=request_id, idempotency_key="SIM-REQUEST", state="uncertain", total=Decimal("2000"),
             invoice_date=date(2026, 1, 1), point=10, voucher_type=11, voucher_number=124, payment_ids=[pending.id],
-            payment_snapshot=[{"id": pending.id}], fiscal_snapshot={"simulation": True}, payload={"CbteDesde": 124})
+            payment_snapshot=[{"id": pending.id}], fiscal_snapshot={"simulation": True}, payload={"CbteDesde": 124}))
         entry = BusinessEntry(entry_key="entry-test", kind="expense", entry_date=date(2026, 1, 1), amount=Decimal("12.34"),
             expense_type="white", supplier_id=supplier_id)
-        db.add_all([request, entry])
+        db.add(entry)
         db.flush()
         db.add_all([PaymentInvoice(payment_id=payment.id, invoice_id=invoice.id),
-            BillingReservation(payment_id=pending.id, request_id=request.id),
+            BillingReservation(payment_id=pending.id, request_id=request_id),
             PaymentChange(payment_id=payment.id, event_id=event.id, previous_status="pending", new_status="approved", provider_updated_at=datetime(2026,1,1,tzinfo=timezone.utc)),
             LegacyImportRow(batch_id=receipt.id, sheet="Test", row_number=1, slot="D", source_key="c"*64, fingerprint="d"*64,
                 kind="expense", raw={}, proposed={}, state="imported", entry_id=entry.id),
@@ -69,8 +71,11 @@ def seed(target):
 def protected_snapshot(target):
     available = set(inspect(target).get_table_names())
     with target.connect() as db:
-        rows = {name: list(db.execute(select(table).order_by(*table.primary_key.columns)).mappings())
-            for name, table in Base.metadata.tables.items() if name not in CLEANED and name in available}
+        metadata = MetaData()
+        tables = [Table(name, metadata, autoload_with=db) for name in Base.metadata.tables
+                  if name not in CLEANED and name in available]
+        rows = {table.name: list(db.execute(select(table).order_by(*table.primary_key.columns)).mappings())
+                for table in tables}
         rows["alembic_version"] = db.execute(text("SELECT version_num FROM alembic_version")).all()
         rows["fiscal_sequences"] = [db.scalar(text(f"SELECT last_value FROM {name}_id_seq")) for name in ("payments", "invoices", "payment_invoice")]
         return rows

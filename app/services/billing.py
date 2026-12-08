@@ -13,12 +13,13 @@ from app.core import config
 from app.core.database import engine as default_engine
 from app.models.billing import BillingRequest, BillingReservation
 from app.models.invoice import Invoice
+from app.models.mostral_pos import PosSale, PosSaleMPPayment
 from app.models.payment import Payment
 from app.models.payment_invoice import PaymentInvoice
 from app.services.arca.billing import validate_amount
 from app.services.fiscal_gateway import gateway_for, voucher_payload, authorization, FiscalRejected
 from app.services.settings import fiscal_configuration
-from app.services.mp_identity import operational_payment
+from app.services.mp_identity import linked_to_pos_sale, operational_payment
 
 logger = logging.getLogger(__name__)
 UNCERTAIN_STATES = ["sending", "uncertain", "check_queued", "retry_queued"]
@@ -66,21 +67,34 @@ class BillingService:
                 connection.execute(text("SELECT pg_advisory_unlock(72421, :key)"), {"key": point * 100 + 11})
                 connection.commit()
 
-    def issue(self, payment_ids=(), *, manual_amount=None, idempotency_key=None, expected_total=None, settings_version=None, enqueue=False):
+    def issue(self, payment_ids=(), *, manual_amount=None, idempotency_key=None, expected_total=None, settings_version=None,
+              enqueue=False, pos_sale_id=None):
         ids = sorted(set(payment_ids))
-        if manual_amount is None and not ids:
+        if pos_sale_id is not None and (ids or manual_amount is not None):
+            raise ValueError("La factura de Mostral toma los importes de la venta registrada")
+        if pos_sale_id is None and manual_amount is None and not ids:
             raise ValueError("Seleccioná al menos un pago")
         if manual_amount is not None and ids:
             raise ValueError("Una factura independiente no puede incluir pagos MP")
         if manual_amount is not None and not idempotency_key:
             raise ValueError("La factura independiente requiere un identificador de operación")
-        key = ("payments:" + sha256(",".join(map(str, ids)).encode()).hexdigest()) if ids else ("manual:" + str(idempotency_key or uuid4()))
+        if pos_sale_id is not None:
+            key = f"pos:sale:{pos_sale_id}"
+        elif ids:
+            key = "payments:" + sha256(",".join(map(str, ids)).encode()).hexdigest()
+        else:
+            key = "manual:" + str(idempotency_key or uuid4())
         if len(key) > 100:
             raise ValueError("Identificador de operación inválido")
         with Session(self.engine) as read:
             snapshot, version = fiscal_configuration(read)
         point = snapshot["point"]
         with self._locked(point) as db:
+            sale = None
+            if pos_sale_id is not None:
+                sale = db.get(PosSale, pos_sale_id, with_for_update={"key_share": True})
+                if sale is None:
+                    raise ValueError("Venta no encontrada")
             prior = db.scalar(select(BillingRequest).where(BillingRequest.idempotency_key == key))
             if prior:
                 if manual_amount is not None and prior.total != Decimal(str(manual_amount)):
@@ -95,22 +109,39 @@ class BillingService:
             unresolved = db.scalar(select(BillingRequest.id).where(BillingRequest.point == point,
                 BillingRequest.voucher_type == 11, BillingRequest.state.in_(UNCERTAIN_STATES)))
             if unresolved:
+                if sale is not None:
+                    raise BillingConflict("Hay una emisión por verificar en ese punto de venta. Consultá Facturación.")
                 raise BillingConflict("Hay una emisión por verificar. Resolvela antes de emitir otra: " + unresolved)
-            payments = list(db.scalars(select(Payment).where(Payment.id.in_(ids), operational_payment()).order_by(Payment.id).with_for_update())) if ids else []
+            if sale is not None:
+                ids = sorted(db.scalars(select(PosSaleMPPayment.payment_id).where(PosSaleMPPayment.sale_id == sale.id)))
+                expected_mp = {p["confirmation_reference"]: Decimal(p["amount"]) for p in sale.snapshot["payments"]
+                               if p["method"] == "mercado_pago"}
+            payments = self._lock_payments(db, ids)
             if len(payments) != len(ids) or any(p.status != "approved" or p.registered_arca is not False or p.date_approved is None or p.mont is None or p.mont <= 0 for p in payments):
                 raise BillingConflict("Algún pago ya fue facturado o dejó de estar disponible. Actualizá el listado.")
             if ids and (db.scalar(select(BillingReservation.payment_id).where(BillingReservation.payment_id.in_(ids))) is not None
                         or db.scalar(select(PaymentInvoice.id).where(PaymentInvoice.payment_id.in_(ids))) is not None):
                 raise BillingConflict("Algún pago ya está vinculado a una factura o a un intento previo")
-            total = sum((Decimal(str(p.mont)) for p in payments), Decimal("0")) if ids else Decimal(str(manual_amount))
+            if sale is not None:
+                if {p.id_payment_mp: p.mont for p in payments} != expected_mp:
+                    raise BillingConflict("Hay cobros de Mercado Pago de la venta que requieren conciliación.")
+                total = sale.total
+            elif ids:
+                # Releer el vínculo tras adquirir los bloqueos, por si se confirmó una venta en paralelo.
+                if db.scalar(select(Payment.id).where(Payment.id.in_(ids), linked_to_pos_sale()).limit(1)) is not None:
+                    raise BillingConflict("Algún cobro está vinculado a una venta de Mostral. Facturá desde la venta.")
+                total = sum((p.mont for p in payments), Decimal("0"))
+            else:
+                total = Decimal(str(manual_amount))
             validate_amount(total, Decimal(snapshot["minimum"]), Decimal(snapshot["maximum"]))
             if expected_total is not None and total != expected_total:
                 raise BillingConflict("Los importes cambiaron. Volvé a revisar la selección.")
             today = datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date()
             row = BillingRequest(id=str(uuid4()), idempotency_key=key, state="queued" if enqueue else "prepared", total=total,
                 invoice_date=today, point=point, voucher_type=11, payment_ids=ids,
-                payment_snapshot=[{"id": p.id, "external_id": p.id_payment_mp, "amount": str(p.mont)} for p in payments],
-                fiscal_snapshot=snapshot)
+                payment_snapshot=[{"id": p.id, "external_id": p.id_payment_mp, "amount": str(p.mont)}
+                                  for p in sorted(payments, key=lambda p: p.id)],
+                fiscal_snapshot=snapshot, pos_sale_id=pos_sale_id)
             db.add(row)
             db.flush()
             for payment in payments:
@@ -118,10 +149,19 @@ class BillingService:
             db.commit()  # La identidad, el importe y las reservas existen ANTES del proveedor.
             return result(row) if enqueue else self._send(db, row)
 
+    def _lock_payments(self, db, ids):
+        if not ids:
+            return []
+        return list(db.scalars(select(Payment).where(Payment.id.in_(ids), operational_payment())
+                               .order_by(Payment.id_payment_mp.collate("C")).with_for_update()))
+
     def _send(self, db, row, gateway=None):
-        payments = list(db.scalars(select(Payment).where(Payment.id.in_(row.payment_ids), operational_payment()).with_for_update())) if row.payment_ids else []
-        if (len(payments) != len(row.payment_ids) or any(p.status != "approved" or p.registered_arca is not False for p in payments)
-                or (row.payment_ids and sum((Decimal(str(p.mont)) for p in payments), Decimal(0)) != row.total)):
+        payments = self._lock_payments(db, row.payment_ids)
+        amounts = {item["id"]: Decimal(item["amount"]) for item in row.payment_snapshot} if row.pos_sale_id else None
+        if (len(payments) != len(row.payment_ids)
+                or any(p.status != "approved" or p.registered_arca is not False or p.mont is None for p in payments)
+                or (amounts is not None and {p.id: p.mont for p in payments} != amounts)
+                or (amounts is None and row.payment_ids and sum((p.mont for p in payments), Decimal(0)) != row.total)):
             row.state = "uncertain" if row.payload is not None else "rejected"
             row.error = "Algún pago cambió o ya fue facturado. La solicitud se conserva para revisar; no se envió otro comprobante."
             db.commit()
@@ -189,7 +229,7 @@ class BillingService:
         db.commit()  # Factura + todos los vínculos + todas las marcas + resultado, juntos.
         return result(row)
 
-    def recover(self, request_id, *, retry=False):
+    def recover(self, request_id, *, retry=False, queued_state=None):
         with Session(self.engine) as read:
             found = read.get(BillingRequest, request_id)
             if found is None:
@@ -197,6 +237,8 @@ class BillingService:
             point = found.point
         with self._locked(point) as db:
             row = db.get(BillingRequest, request_id)
+            if queued_state is not None and row.state != queued_state:
+                return result(row)
             if row.invoice_id is not None:
                 if row.state != "authorized":
                     row.state, row.error = "authorized", None
@@ -264,7 +306,7 @@ class BillingService:
                 .order_by(case((BillingRequest.state == "queued", 1), else_=0), BillingRequest.created_at, BillingRequest.id).limit(10)))
         for request_id, point, state in candidates:
             if state != "queued":
-                self.recover(request_id, retry=state == "retry_queued")
+                self.recover(request_id, retry=state == "retry_queued", queued_state=state)
                 return True
             with self._locked(point, wait=False) as db:
                 if db is None:

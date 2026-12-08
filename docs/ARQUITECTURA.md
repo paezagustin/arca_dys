@@ -69,7 +69,7 @@ venta. El abono guarda el reparto de una cobranza en `pos_credit_payments` y
 debita la cuenta en la transacción de su recibo. Ambas escrituras bloquean el
 turno y luego la cuenta. El diario enlaza el movimiento a `pos_operations`
 y protege sus filas POS de correcciones manuales. La web y los puestos leen
-el mismo saldo. La verificación electrónica real corresponde a ARCA-59.
+el mismo saldo.
 
 El cierre comparte el bloqueo del turno con ventas, abonos y movimientos.
 `pos_cash_checkpoints` conserva los reportes de cada puesto y sus invalidaciones.
@@ -79,6 +79,17 @@ hasta que una cuenta administradora las concilia desde **Caja Mostral**. La
 incorporación registra el operador original y la resolución administrativa,
 y conserva el arqueo. El reporte SQL consolida importes por turno, puesto y
 operador, con identificación de ventas conciliadas.
+
+Las ventas Mostral verifican Mercado Pago contra la evidencia canónica del
+inbox. `pos_sale_mp_payments` enlaza cada pago a una venta como máximo, en la
+transacción de la venta. El vínculo conserva el historial comercial aunque
+después cambie el estado del pago. Las consultas del puesto leen la base local.
+
+Facturar una venta exige una acción explícita y el permiso `bill_sale`. La
+solicitud única por venta usa el total comercial exacto y reserva todos sus
+pagos MP completos en el circuito fiscal existente. La confirmación fiscal
+persiste el comprobante, los vínculos y las marcas MP juntos. El PDF del POS usa
+el comprobante fiscal guardado y puede descargarse después de renovar la sesión.
 
 ## Flujos fiscales
 La web prepara una confirmación con sesión de navegador, IDs estables, cantidad, importe,
@@ -165,6 +176,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0026_mostral_pos_sales | Ventas confirmadas con snapshot de líneas y cobros, secuencia única por turno y puesto y efectivo neto. Reversión limitada a una tabla de ventas vacía. |
 | 0027_mostral_pos_credits | Origen POS nullable en el diario de Fiados y cobranzas por turno con desglose. Conserva los movimientos y las ventas anteriores. La reversión exige que no existan movimientos vinculados ni cobranzas POS. |
 | 0028_mostral_pos_close | Confirmaciones por puesto, arqueos y ventas tardías. La reversión exige que las tres tablas nuevas estén vacías. |
+| 0029_mostral_pos_billing | Vínculos únicos de venta a cobros MP y solicitudes fiscales. Conserva las ventas, pagos y solicitudes anteriores. La reversión exige ausencia de vínculos. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

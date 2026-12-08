@@ -15,7 +15,7 @@
 
 {% macro attempt_table(attempts, key='page') -%}
 <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Origen</th><th>Importe</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>
-{% for row in attempts.items %}<tr data-request-id="{{ row.id }}"><td>{{ row.created_at|local_date }}</td><td>{{ 'Mercado Pago' if row.payment_ids else 'Independiente' }}</td><td class="money">{{ row.total|money }}</td>
+{% for row in attempts.items %}<tr data-request-id="{{ row.id }}"><td>{{ row.created_at|local_date }}</td><td>{% if row.pos_sale_id %}Venta Mostral{% elif row.payment_ids %}Mercado Pago{% else %}Independiente{% endif %}</td><td class="money">{{ row.total|money }}</td>
 <td><span class="badge">{{ {'queued':'En proceso','sending':'En proceso','check_queued':'Consultando','retry_queued':'Reintentando','authorized':'Facturada','prepared':'Sin enviar','uncertain':'Por verificar','rejected':'Revisar rechazo'}.get(row.state,row.state) }}</span></td>
 <td><a href="/ARCA/requests/{{ row.id }}">Ver resultado</a></td></tr>{% else %}<tr><td colspan="5" class="empty">No hay solicitudes en este período.</td></tr>{% endfor %}</tbody></table></div>{{ pager(attempts,key) }}
 {%- endmacro %}
