@@ -19,6 +19,7 @@ class PriceSuggestion:
     markup_pct: Decimal
     price: Decimal
     gross_margin_pct: Decimal
+    unrounded_price: Decimal
 
 
 def calculate(effective_cost, markup_pct):
@@ -26,7 +27,7 @@ def calculate(effective_cost, markup_pct):
         context.prec = 42
         price = effective_cost * (1 + markup_pct / 100)
         margin = 100 * (price - effective_cost) / price
-        return PriceSuggestion(markup_pct, supplier_costs.cost_cents(price), supplier_costs.cost_cents(margin))
+        return PriceSuggestion(markup_pct, supplier_costs.cost_cents(price), supplier_costs.cost_cents(margin), price)
 
 
 def parse_markup(value):

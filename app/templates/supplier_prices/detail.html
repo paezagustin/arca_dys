@@ -6,7 +6,10 @@
 {{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Lote',none)]) }}
 <div class="page-head business-heading">
   <h1 class="wrap">{{ supplier }}</h1>
-  <a class="button quiet" href="/listas-de-proveedores/{{ batch.id }}/original">Descargar original</a>
+  <div class="actions">
+    <a class="button quiet" href="/listas-de-proveedores/{{ batch.id }}/original">Descargar original</a>
+    {% if batch.row_count %}<a class="button" href="/listas-de-proveedores/{{ batch.id }}/precios">Revisar precios</a>{% endif %}
+  </div>
 </div>
 {% if duplicate %}<p class="notice" role="status">Este archivo ya estaba guardado para el proveedor. Se abrió el lote original.</p>{% endif %}
 {% if batch.error %}<p class="notice error" role="alert">{{ batch.error }}</p>{% endif %}

@@ -121,7 +121,8 @@ def decimal_field(value, label, integers, places, *, default=None):
     raw = str(value).strip().replace(",", ".")
     if not raw and default is not None:
         return default
-    if not re.fullmatch(rf"[0-9]{{1,{integers}}}(?:\.[0-9]{{1,{places}}})?", raw):
+    fraction = rf"(?:\.[0-9]{{1,{places}}})?" if places else ""
+    if not re.fullmatch(rf"[0-9]{{1,{integers}}}{fraction}", raw):
         raise ValueError(f"Revisá {label}. Usá hasta {integers} enteros y {places} decimales.")
     return Decimal(raw)
 
@@ -146,11 +147,15 @@ def _terms(values, product):
                 freight=freight)
 
 
+def lock_code(db, supplier_id, code):
+    key = f"supplier-cost:{supplier_id}:{code}"
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
 def lock_candidate_code(db, batch, row):
     if row.state != "candidate":
         raise ValueError("Solo podés vincular filas candidatas.")
-    key = f"supplier-cost:{batch.supplier_id}:{row.code}"
-    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    lock_code(db, batch.supplier_id, row.code)
     supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
     if supplier is None or not supplier.active:
         raise Conflict("El proveedor está archivado.")

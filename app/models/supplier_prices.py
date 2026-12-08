@@ -1,6 +1,6 @@
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint,
-    Index, Integer, LargeBinary,
+    Index, Integer, JSON, LargeBinary,
     Numeric, String, UniqueConstraint, Uuid,
 )
 
@@ -114,3 +114,38 @@ class SupplierMarkupRevision(Base):
     valid_from = Column(Date, nullable=False)
     approved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     approved_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SupplierPriceDecision(Base):
+    __tablename__ = "supplier_price_decisions"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "line_number", name="uq_supplier_price_decision_row"),
+        ForeignKeyConstraint(
+            ("batch_id", "line_number"), ("supplier_price_rows.batch_id", "supplier_price_rows.line_number"),
+            name="fk_supplier_price_decision_row",
+        ),
+        CheckConstraint(
+            "(state = 'approved' AND product_id IS NOT NULL AND cost_revision_id IS NOT NULL "
+            "AND effective_cost > 0 AND effective_cost IS NOT NULL AND expected_price IS NOT NULL "
+            "AND expected_price >= 0 AND approved_price > 0 AND approved_price IS NOT NULL AND reason IS NULL) "
+            "OR (state = 'discarded' AND effective_cost IS NULL AND expected_price IS NULL "
+            "AND approved_price IS NULL AND reason IS NOT NULL AND length(trim(reason)) > 0)",
+            name="ck_supplier_price_decision_state",
+        ),
+        Index("ix_supplier_price_decision_product_date", "product_id", "list_date"),
+    )
+
+    id = Column(Uuid, primary_key=True)
+    batch_id = Column(Uuid, nullable=False)
+    line_number = Column(Integer, nullable=False)
+    state = Column(String(10), nullable=False)
+    list_date = Column(Date, nullable=False)
+    product_id = Column(Integer, ForeignKey("restock_products.id"))
+    cost_revision_id = Column(Integer, ForeignKey("supplier_cost_revisions.id"))
+    effective_cost = Column(Numeric)
+    expected_price = Column(Numeric(12, 0))
+    approved_price = Column(Numeric(12, 0))
+    reason = Column(String(300))
+    snapshot = Column(JSON, nullable=False)
+    decided_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    decided_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

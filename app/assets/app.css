@@ -1091,3 +1091,15 @@ form[data-report-filter] > .actions { margin:0; flex-wrap:nowrap; }
   .crud-actions:has(>:nth-child(3)):has(.danger){grid-template-columns:minmax(0,1fr) auto}
   .crud-actions:has(>:nth-child(3)):has(.danger)>.crud-cancel{grid-column:1/-1;justify-self:start;width:auto}
 }
+
+.price-review-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px;align-items:end}
+.price-review-fields>label:not(.price-checkbox){display:grid;gap:5px}
+.price-review-fields .price-reason{grid-column:1/-1}
+.price-checkbox{display:inline-flex;align-items:center;gap:8px;min-height:42px}
+.price-checkbox[hidden]{display:none}
+:is(.price-checkbox,.price-review-table) input[type=checkbox]{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--brand)}
+.price-review-table :is(th,td) small{display:block;line-height:1.35}
+.price-reference,.price-review-status{min-width:11rem}
+.price-review-actions{margin:0 0 12px}
+.price-extraordinary{background:#fff1cf;color:#69450b}
+.price-review-error{color:var(--bad);font-weight:600}

@@ -19,7 +19,7 @@ from app.manage import _adoption_metadata
 from migrations.baseline import legacy_metadata
 
 TARGET = "0013_mp_identity"
-SUPPORTED_HEAD = "0033_supplier_markup"
+SUPPORTED_HEAD = "0034_supplier_price_review"
 RECEIPT = "legacy-mp-bridge-v1"
 REMOVED = {"payments": {"id_arca"}, "error_logs": {
     "resolved", "resolved_at", "resolved_by", "resolution_notes"}}
@@ -209,7 +209,7 @@ def migrate_legacy_mp(target_engine=engine):
                              "0024_mostral_pos_access", "0025_mostral_pos_cash", "0026_mostral_pos_sales",
                              "0027_mostral_pos_credits", "0028_mostral_pos_close", "0029_mostral_pos_billing",
                              "0030_mostral_pos_corrections", "0031_supplier_price_csv", "0032_supplier_cost_revisions",
-                             SUPPORTED_HEAD}
+                             "0033_supplier_markup", SUPPORTED_HEAD}
         if len(versions) == 1 and versions[0] in checked_revisions:
             from app.models.mp_identity import MPLegacyTransition
             receipt = connection.scalar(sa.select(MPLegacyTransition.report).where(MPLegacyTransition.id == RECEIPT))

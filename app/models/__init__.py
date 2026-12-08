@@ -8,7 +8,8 @@ from app.models.mp_identity import MPPaymentIdentity, MPLegacyPaymentSnapshot, M
 from app.models.settings import User, WebSession, LoginThrottle, BusinessSettings, BillingPreview
 from app.models.business import Supplier, BusinessEntry, MoneyMigrationAudit
 from app.models.supplier_prices import (
-    SupplierCostRevision, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow,
+    SupplierCostRevision, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceOriginal,
+    SupplierPriceRow,
 )
 from app.models.data_import import DataImport, LegacyImportRow, LegacyImportSupplierMap
 from app.models.registers import SalaryPayment, CustomerCredit

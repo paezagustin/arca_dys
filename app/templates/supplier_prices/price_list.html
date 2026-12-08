@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, edit_column, edit_icon, pager with context %}
+{% from "supplier_prices/components.html" import signed_change %}
+{% block title %}Revisar precios de {{ supplier.name }}{% endblock %}
+{% block head_extra %}<script src="{{ asset_url('supplier-price-review.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Lote','/listas-de-proveedores/' ~ batch.id),('Precios',none)]) }}
+<div class="page-head business-heading">
+  <div><h1>Revisar precios</h1><p>{{ supplier.name }} · {{ batch.list_date|local_date }}</p></div>
+</div>
+{% if saved %}<p class="notice" role="status">Se guardaron las decisiones de las filas confirmadas.</p>{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+<form class="card filters" action="{{ review_url }}" method="get" data-report-filter>
+  <label>Estado <select name="estado">{% for key, label in states.items() %}
+    <option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label>Código o descripción <input name="q" type="search" maxlength="120" value="{{ query }}"></label>
+  <label>Umbral extraordinario (%) <input name="umbral" inputmode="decimal" maxlength="12" value="{{ raw_threshold }}"></label>
+  <div class="actions"><button>Buscar</button><a class="button quiet" href="{{ review_url }}">Limpiar</a></div>
+</form>
+<section class="card" data-report-results="page" aria-label="Revisión del lote">
+{% if state == 'ausentes' %}
+  <p>Referencias de la lista anterior que no aparecen en este CSV. Se conserva su costo aprobado.</p>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Referencias ausentes">
+    <table><thead><tr><th>Código</th><th>Descripción</th><th>Lista de origen</th></tr></thead><tbody>
+      {% for row in rows.items %}
+        <tr><th scope="row">{{ row.code }}</th><td class="wrap">{{ row.description }}</td>
+          <td><a href="/listas-de-proveedores/{{ row.batch_id }}">Abrir lote</a></td></tr>
+      {% else %}<tr><td colspan="3" class="empty">No hay referencias ausentes para este filtro.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+{% else %}
+  <form method="post" action="{{ review_url }}/seleccionar" data-price-selection>
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <div class="actions price-review-actions">
+      <label class="price-checkbox" data-price-select-all hidden><input type="checkbox"> Seleccionar página</label>
+      <button{% if not items|rejectattr('decision')|list %} disabled{% endif %}>Revisar selección</button>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Filas de precios">
+      <table class="price-review-table">
+        <thead><tr>{{ edit_column() }}<th>Elegir</th><th>Referencia</th><th>Costo anterior</th><th>Costo nuevo</th>
+          <th>Variación de costo</th><th>Recargo</th><th>Precio vigente informado</th><th>Precio propuesto</th><th>Revisión</th></tr></thead>
+        <tbody>
+        {% for item in items %}
+          {% set row = item.row %}
+          {% set decision = item.decision %}
+          {% set selection = row.line_number ~ ':' ~ item.version %}
+          {% set approved = decision and decision.state == 'approved' %}
+          <tr>
+            <td class="edit-column">{% if not decision %}{{ edit_icon(review_url ~ '/editar?fila=' ~ selection, 'Editar línea ' ~ row.line_number) }}{% endif %}</td>
+            <td>{% if not decision %}<input type="checkbox" name="filas" value="{{ selection }}" aria-label="Seleccionar línea {{ row.line_number }}">{% endif %}</td>
+            <th scope="row" class="wrap price-reference">{{ row.description or 'Sin descripción' }}
+              <small>{{ row.code or 'Sin código' }} · Línea {{ row.line_number }}{% if item.cost %} · {{ item.cost.revision.sale_unit }}{% endif %}</small>
+            </th>
+            {% set previous = item.previous if not decision else (decimal(decision.snapshot.previous_cost) if decision.snapshot.previous_cost is not none else none) %}
+            {% set reviewed = item.amount if not decision else (decimal(decision.snapshot.reviewed_cost) if decision.snapshot.reviewed_cost is not none else none) %}
+            {% set variation = item.variation if not decision else (decimal(decision.snapshot.cost_variation_pct) if decision.snapshot.cost_variation_pct is not none else none) %}
+            <td class="money">{{ cost_cents(previous)|exact_money }}
+              {% if previous is not none %}<small>{{ 'Decisión anterior' if (decision.snapshot.previous_source if decision else item.previous_source)[0] == 'aprobación' else 'Lista anterior' }}</small>{% endif %}</td>
+            <td class="money">{{ cost_cents(reviewed)|exact_money }}</td>
+            <td>{% if variation is not none %}
+              {{ signed_change(variation, display_change) }}
+              <small>{{ 'Aumento' if variation > 0 else 'Baja' if variation < 0 else 'Sin cambios' }}</small>
+              {% if threshold is not none and variation|abs > threshold %}<span class="badge price-extraordinary">Extraordinaria</span>{% endif %}
+            {% elif reviewed is not none and previous is none %}<span class="badge">Alta en lista</span>
+            {% else %}—{% endif %}</td>
+            <td>{% if approved %}{{ decision.snapshot.markup_pct|replace('.', ',') }} %
+              {% elif item.suggestion and not decision %}{{ display_percent(item.markup_pct) }} %{% else %}—{% endif %}</td>
+            <td class="money">{{ (decision.expected_price if approved else none)|exact_money }}</td>
+            <td class="money">{{ (decision.approved_price if approved else item.suggestion.price if item.suggestion and not decision else none)|exact_money }}
+              {% if item.suggestion and not decision %}<small>Antes del redondeo</small>{% endif %}</td>
+            <td class="wrap price-review-status">
+              {% if decision %}
+                <span class="badge">{{ 'Aprobada · Lista para enviar' if approved else 'Descartada' }}</span>
+                <small>{{ users[decision.decided_by] }} · {{ decision.decided_at|local_date }}</small>
+                {% if decision.reason %}<small>{{ decision.reason }}</small>{% endif %}
+              {% else %}
+                <span class="badge">{{ 'Pendiente' if not item.blocker else 'Requiere revisión' }}</span>
+                {% if item.blocker %}<small>{{ item.blocker }}</small>{% endif %}
+                {% if row.state == 'candidate' and item.blocker %}
+                  <a href="/listas-de-proveedores/{{ batch.id }}/filas/{{ row.line_number }}">Revisar equivalencia</a>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="10" class="empty">No hay filas para este filtro.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+{% endif %}
+{{ pager(rows) }}
+</section>
+{% endblock %}

@@ -1,0 +1,324 @@
+"""Vista previa y confirmación local de propuestas de precios."""
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
+from hashlib import sha256
+import json
+from uuid import uuid4
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import aliased
+
+from app.models.business import Supplier
+from app.models.restock import RestockProduct
+from app.models.supplier_prices import (
+    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceRow,
+)
+from app.services import supplier_costs, supplier_markups
+from app.services.listings import paginate
+from app.services.restock import Conflict
+
+STATES = {
+    "todas": "Todas", "pendientes": "Candidatas pendientes", "aprobadas": "Aprobadas",
+    "descartadas": "Descartadas", "observaciones": "Observaciones del CSV", "ausentes": "Ausentes de la lista",
+}
+ROUNDING = {"arriba": ROUND_CEILING, "abajo": ROUND_FLOOR, "cercano": ROUND_HALF_UP}
+ROUNDING_LABELS = {"arriba": "Hacia arriba", "abajo": "Hacia abajo", "cercano": "Al más cercano, mitad hacia arriba"}
+MAX_PRICE = Decimal("999999999999")
+PAGE_SIZE = 25
+
+
+@dataclass(frozen=True)
+class ReviewRow:
+    row: SupplierPriceRow
+    decision: SupplierPriceDecision | None
+    cost: supplier_costs.ListCost | None
+    amount: Decimal | None
+    previous: Decimal | None
+    previous_source: tuple | None
+    variation: Decimal | None
+    markup_pct: Decimal
+    markup_id: int | None
+    blocker: str | None
+    suggestion: supplier_markups.PriceSuggestion | None
+    version: str
+
+
+@dataclass(frozen=True)
+class Preview:
+    item: ReviewRow
+    state: str
+    reason: str | None = None
+    expected: Decimal | None = None
+    price: Decimal | None = None
+    suggestion: supplier_markups.PriceSuggestion | None = None
+    remember: bool = False
+    step: Decimal | None = None
+    direction: str = ""
+
+
+def undecided_candidate():
+    return (
+        (SupplierPriceRow.state == "candidate")
+        & ~select(SupplierPriceDecision.id).where(
+            SupplierPriceDecision.batch_id == SupplierPriceRow.batch_id,
+            SupplierPriceDecision.line_number == SupplierPriceRow.line_number,
+        ).exists()
+    )
+
+
+def last_list(db, batch):
+    return db.scalar(select(SupplierPriceBatch).where(
+        SupplierPriceBatch.supplier_id == batch.supplier_id,
+        SupplierPriceBatch.list_date < batch.list_date,
+        SupplierPriceBatch.state != "rejected",
+    ).order_by(SupplierPriceBatch.list_date.desc(), SupplierPriceBatch.uploaded_at.desc(),
+               SupplierPriceBatch.id.desc()).limit(1))
+
+
+def review_page(db, batch, state, query, page):
+    row, decision = SupplierPriceRow, SupplierPriceDecision
+    statement = select(row).where(row.batch_id == batch.id)
+    if state == "pendientes":
+        statement = statement.where(undecided_candidate())
+    elif state in {"aprobadas", "descartadas"}:
+        statement = statement.join(decision, (decision.batch_id == row.batch_id)
+                                   & (decision.line_number == row.line_number))
+        statement = statement.where(decision.state == ("approved" if state == "aprobadas" else "discarded"))
+    elif state == "observaciones":
+        statement = statement.where(row.state != "candidate")
+    elif state == "ausentes":
+        previous = last_list(db, batch)
+        current = aliased(row)
+        statement = select(row).where(
+            row.batch_id == (previous.id if previous else None), row.state == "candidate",
+            ~select(current.line_number).where(current.batch_id == batch.id, current.code == row.code).exists(),
+        )
+    if query:
+        statement = statement.where(or_(row.code.icontains(query, autoescape=True),
+                                        row.description.icontains(query, autoescape=True)))
+    return paginate(db, statement.order_by(row.line_number), page, size=PAGE_SIZE)
+
+
+def _prior_rows(db, batch, costs):
+    if not costs:
+        return {}
+    row, source = SupplierPriceRow, SupplierPriceBatch
+    pairs = db.execute(
+        select(source, row).join(row, row.batch_id == source.id).where(
+            source.supplier_id == batch.supplier_id, source.list_date < batch.list_date,
+            row.state == "candidate", row.code.in_(costs),
+        ).distinct(row.code).order_by(
+            row.code, source.list_date.desc(), source.uploaded_at.desc(), source.id.desc(),
+        )
+    ).all()
+    # Usar las condiciones históricas de cada lista y comparar sólo la misma base vendible.
+    rows_by_batch = {}
+    for earlier_batch, row in pairs:
+        rows_by_batch.setdefault(earlier_batch, []).append(row)
+    previous = {}
+    for earlier_batch, rows in rows_by_batch.items():
+        earlier = supplier_costs.costs_for_rows(db, earlier_batch, rows)
+        for row in rows:
+            old, current = earlier.get(row.code), costs[row.code]
+            if old and (old.revision.product_id, old.revision.sale_unit) == (
+                current.revision.product_id, current.revision.sale_unit,
+            ):
+                amount = old.effective_cost(row)
+                if amount is not None:
+                    previous[row.code] = (amount, ("lista", str(earlier_batch.id), row.line_number, old.revision.id))
+    return previous
+
+
+def percent_change(previous, current):
+    if not previous or current is None:
+        return None
+    with localcontext() as context:
+        context.prec = 64
+        return (current - previous) * 100 / previous
+
+
+def display_change(value):
+    with localcontext() as context:
+        context.prec = 64
+        return supplier_markups.display_percent(supplier_costs.cost_cents(value))
+
+
+def _digest(values):
+    return sha256(json.dumps(values, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def review_rows(db, batch, supplier, rows):
+    costs = supplier_costs.costs_for_rows(db, batch, rows)
+    product_ids = {cost.product.id for cost in costs.values()}
+    decision, markup = SupplierPriceDecision, SupplierMarkupRevision
+    decisions = {item.line_number: item for item in db.scalars(select(decision).where(
+        decision.batch_id == batch.id, decision.line_number.in_([row.line_number for row in rows]),
+    ))}
+    latest = {item.product_id: item for item in db.scalars(select(decision).where(
+        decision.product_id.in_(product_ids), decision.state == "approved",
+    ).distinct(decision.product_id).order_by(decision.product_id, decision.list_date.desc(), decision.id))}
+    markups = {item.product_id: item for item in db.scalars(select(markup).where(
+        markup.product_id.in_(product_ids),
+    ).distinct(markup.product_id).order_by(markup.product_id, markup.valid_from.desc(), markup.id.desc()))}
+    prior = _prior_rows(db, batch, costs)
+    return [_review_row(db, batch, supplier, row, decisions.get(row.line_number),
+                        costs.get(row.code) if row.state == "candidate" else None, latest, markups, prior)
+            for row in rows]
+
+
+def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior):
+    previous, previous_source = prior.get(row.code, (None, None))
+    approved = latest.get(cost.product.id) if cost else None
+    markup = markups.get(cost.product.id) if cost else None
+    amount = cost.effective_cost(row) if cost else None
+    if approved and approved.list_date < batch.list_date and approved.snapshot["sale_unit"] == cost.revision.sale_unit:
+        previous, previous_source = approved.effective_cost, ("aprobación", str(approved.id))
+    blocker = None
+    if row.state != "candidate":
+        blocker = row.error or "Revisá la observación del CSV."
+    elif cost is None:
+        blocker = "Pendiente de vincular"
+    elif not cost.usable(row, supplier_active=supplier.active):
+        blocker = "Revisá la equivalencia, la ficha y el proveedor."
+    elif not supplier_markups.supplier_matches(db, cost, supplier.id):
+        blocker = "Elegí este proveedor en la equivalencia para usar su costo."
+    elif approved and approved.list_date >= batch.list_date:
+        blocker = "La presentación ya tiene un costo aprobado de esta fecha o posterior."
+    elif markup and markup.valid_from > batch.list_date:
+        blocker = "La presentación ya tiene un recargo de fecha posterior."
+    markup_pct = markup.markup_pct if markup and markup.valid_from <= batch.list_date else supplier_markups.DEFAULT_MARKUP
+    markup_id = markup.id if markup else None
+    version = _digest([
+        batch.id, row.line_number, supplier.active, decision.id if decision else None,
+        cost.revision.id if cost else None, cost.product.version if cost else None,
+        cost.chosen_supplier_id if cost else None, approved.id if approved else None,
+        markup_id, previous_source, previous, amount, blocker,
+    ])
+    return ReviewRow(row, decision, cost, amount, previous, previous_source, percent_change(previous, amount),
+                     markup_pct, markup_id, blocker,
+                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version)
+
+
+def selected_rows(db, batch, supplier, selections):
+    if not selections or len(selections) > PAGE_SIZE:
+        raise ValueError("Seleccioná entre 1 y 25 filas de la página.")
+    rows = db.scalars(select(SupplierPriceRow).where(
+        SupplierPriceRow.batch_id == batch.id, SupplierPriceRow.line_number.in_(selections),
+    ).order_by(SupplierPriceRow.line_number)).all()
+    if len(rows) != len(selections):
+        raise ValueError("Hay una línea que no pertenece a esta lista.")
+    items = review_rows(db, batch, supplier, rows)
+    for item in items:
+        if item.decision or item.version != selections[item.row.line_number]:
+            raise Conflict(f"Línea {item.row.line_number}. La fila cambió. Volvé a revisar la lista.")
+    return items
+
+
+def _whole(value, label):
+    return supplier_costs.decimal_field(value, label, 12, 0)
+
+
+def _prepare_row(item, edit):
+    if edit.action == "discarded":
+        reason = edit.reason.strip()
+        if not reason or "\0" in reason:
+            raise ValueError("Ingresá el motivo para descartar la fila.")
+        return Preview(item, "discarded", reason=reason)
+    if item.blocker:
+        raise ValueError(item.blocker)
+    markup_pct = supplier_markups.parse_markup(edit.markup)
+    suggestion = supplier_markups.calculate(item.amount, markup_pct)
+    expected = _whole(edit.expected, "el precio vigente en pesos enteros")
+    step = None
+    if edit.direction:
+        step = _whole(edit.step, "el múltiplo de redondeo en pesos enteros")
+        if not step or edit.price.strip():
+            raise ValueError("Indicá un múltiplo mayor que cero y dejá vacío el precio final manual.")
+        with localcontext() as context:
+            context.prec = 64
+            final = (suggestion.unrounded_price / step).to_integral_value(rounding=ROUNDING[edit.direction]) * step
+    elif edit.step.strip():
+        raise ValueError("Elegí cómo redondear o dejá vacío el múltiplo.")
+    elif edit.price.strip():
+        final = _whole(edit.price, "el precio final en pesos enteros")
+    else:
+        final = suggestion.unrounded_price
+    if not 0 < final <= MAX_PRICE or final != final.to_integral_value():
+        raise ValueError("Indicá el precio final en pesos enteros o elegí cómo redondear.")
+    return Preview(item, "approved", expected=expected, price=final.to_integral_value(),
+                   suggestion=suggestion, remember=edit.remember, step=step, direction=edit.direction)
+
+
+def prepare(items, edits):
+    result, errors = [], {}
+    products = set()
+    for item in items:
+        line = item.row.line_number
+        try:
+            preview = _prepare_row(item, edits[line])
+            if preview.state == "approved":
+                product_id = item.cost.product.id
+                if product_id in products:
+                    raise ValueError("Seleccioná un solo código por presentación para aprobar.")
+                products.add(product_id)
+            result.append(preview)
+        except ValueError as error:
+            errors[line] = str(error)
+    return result, errors
+
+
+def decide(db, batch, edits, actor_id):
+    # Serializar decisiones del mismo lote. Los códigos y las fichas se bloquean
+    # también para coordinar con equivalencias, catálogo y recargos existentes.
+    db.refresh(batch, with_for_update=True)
+    selections = {line: edit.version for line, edit in edits.items()}
+    codes = db.scalars(select(SupplierPriceRow.code).where(
+        SupplierPriceRow.batch_id == batch.id, SupplierPriceRow.line_number.in_(selections),
+        SupplierPriceRow.state == "candidate",
+    ).distinct().order_by(SupplierPriceRow.code))
+    for code in codes:
+        supplier_costs.lock_code(db, batch.supplier_id, code)
+    supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
+    items = selected_rows(db, batch, supplier, selections)
+    product_ids = {item.cost.product.id for item in items if item.cost}
+    db.scalars(select(RestockProduct).where(RestockProduct.id.in_(product_ids)).order_by(RestockProduct.id)
+               .with_for_update().execution_options(populate_existing=True)).all()
+    items = selected_rows(db, batch, supplier, selections)
+    previews, errors = prepare(items, edits)
+    if errors:
+        return errors
+    for preview in previews:
+        _save(db, batch, preview, actor_id)
+    return {}
+
+
+def _save(db, batch, preview, actor_id):
+    item, suggestion = preview.item, preview.suggestion
+    cost = item.cost
+    snapshot = {
+        "external_id": cost.product.external_id if cost else None,
+        "sale_unit": cost.revision.sale_unit if cost else None,
+        "product_version": cost.product.version if cost else None,
+        "previous_cost": str(item.previous) if item.previous is not None else None,
+        "previous_source": item.previous_source,
+        "reviewed_cost": str(item.amount) if item.amount is not None else None,
+        "cost_variation_pct": str(item.variation) if item.variation is not None else None,
+        "previous_markup": str(item.markup_pct),
+        "previous_markup_id": item.markup_id,
+    }
+    if suggestion:
+        snapshot.update(markup_pct=str(suggestion.markup_pct), suggested_price=str(suggestion.price),
+                        remember=preview.remember, rounding_step=str(preview.step) if preview.step else None,
+                        rounding_direction=preview.direction or None, price_source="manual_dys")
+        if preview.remember:
+            supplier_markups.save_markup(
+                db, batch, item.row, actor_id=actor_id, markup_pct=suggestion.markup_pct,
+                revision_id=cost.revision.id, product_version=str(cost.product.version), expected_markup_id=item.markup_id,
+            )
+    db.add(SupplierPriceDecision(
+        id=uuid4(), batch_id=batch.id, line_number=item.row.line_number, state=preview.state,
+        list_date=batch.list_date, product_id=cost.product.id if cost else None,
+        cost_revision_id=cost.revision.id if cost else None,
+        effective_cost=item.amount if suggestion else None, expected_price=preview.expected, approved_price=preview.price,
+        reason=preview.reason, snapshot=snapshot, decided_by=actor_id,
+    ))

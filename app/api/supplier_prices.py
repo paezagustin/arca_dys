@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.access import require_admin
@@ -17,7 +17,7 @@ from app.models.supplier_prices import SupplierMarkupRevision, SupplierPriceBatc
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import supplier_costs, supplier_markups
+from app.services import supplier_costs, supplier_markups, supplier_price_review
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
 
@@ -46,7 +46,10 @@ class MarkupForm(BaseModel):
 
 @router.get("")
 def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
-    statement = (select(SupplierPriceBatch, Supplier.name)
+    pending = select(func.count()).select_from(SupplierPriceRow).where(
+        SupplierPriceRow.batch_id == SupplierPriceBatch.id, supplier_price_review.undecided_candidate(),
+    ).correlate(SupplierPriceBatch).scalar_subquery()
+    statement = (select(SupplierPriceBatch, Supplier.name, Supplier.active, pending)
                  .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
                  .order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()))
     return templates.TemplateResponse(request=request, name="supplier_prices/history.html",

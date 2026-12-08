@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb %}
+{% block title %}Editar propuestas de precios{% endblock %}
+{% block content %}
+{% set title = 'Revisá la selección' if error else 'Editar selección' %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Precios',review_url),(title,none)]) }}
+<div class="page-head business-heading">
+  <div><h1>{{ title }}</h1><p>{{ supplier.name }} · {{ batch.list_date|local_date }}</p></div>
+</div>
+{% if error %}<section class="card">
+  <p class="price-review-error" role="alert">{{ error }}</p>
+  <a class="button quiet" href="{{ review_url }}">Volver a la lista</a>
+</section>{% endif %}
+{% if items %}
+<form action="{{ review_url }}/previsualizar" method="post">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  {% for item in items %}
+    {% set row = item.row %}
+    {% set line = row.line_number %}
+    {% set edit = edits[line] %}
+    <section class="card" aria-labelledby="price-row-{{ line }}">
+      <input type="hidden" name="filas" value="{{ line }}:{{ item.version }}">
+      <h2 id="price-row-{{ line }}" class="wrap">{{ row.description or 'Sin descripción' }}</h2>
+      <p>{{ row.code or 'Sin código' }} · Línea {{ line }}{% if item.cost %} · DYS {{ item.cost.product.external_id }} · {{ item.cost.revision.sale_unit }}{% endif %}</p>
+      {% if item.blocker %}<p class="notice">{{ item.blocker }}</p>{% endif %}
+      {% if errors.get(line) %}<p class="price-review-error" role="alert">{{ errors[line] }}</p>{% endif %}
+      <div class="price-review-fields">
+        {% if not item.blocker %}
+          <label>Decisión <select name="action-{{ line }}">
+            <option value="approved"{% if edit.action == 'approved' %} selected{% endif %}>Aprobar</option>
+            <option value="discarded"{% if edit.action == 'discarded' %} selected{% endif %}>Descartar</option>
+          </select></label>
+          <label>Precio vigente consultado en DYS <input name="expected-{{ line }}" inputmode="numeric" maxlength="12"
+            value="{{ edit.expected }}" placeholder="Pesos enteros"></label>
+          <label>Recargo (%) <input name="markup-{{ line }}" inputmode="decimal" maxlength="12" value="{{ edit.markup }}"></label>
+          <label>Cómo redondear <select name="direction-{{ line }}">
+            <option value="">Sin redondeo aplicado</option>
+            {% for key, label in directions.items() %}<option value="{{ key }}"{% if edit.direction == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></label>
+          <label>Múltiplo para redondear (pesos) <input name="step-{{ line }}" inputmode="numeric" maxlength="12" value="{{ edit.step }}"></label>
+          <label>Precio final manual (opcional) <input name="price-{{ line }}" inputmode="numeric" maxlength="12" value="{{ edit.price }}"></label>
+          <label class="price-checkbox"><input type="checkbox" name="remember-{{ line }}" value="1"{% if edit.remember %} checked{% endif %}> Recordar recargo al aprobar</label>
+        {% else %}
+          <input type="hidden" name="action-{{ line }}" value="discarded">
+        {% endif %}
+        <label class="price-reason">Motivo si descartás <input name="reason-{{ line }}" maxlength="300" value="{{ edit.reason }}"></label>
+      </div>
+      {% if item.suggestion %}
+        <p>Costo efectivo {{ cost_cents(item.amount)|exact_money }} · Sugerido antes de editar {{ item.suggestion.price|exact_money }}</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+  <div class="actions crud-actions"><a class="button quiet crud-cancel" href="{{ review_url }}">Cancelar</a>
+    <button>Previsualizar</button></div>
+</form>
+{% endif %}
+{% endblock %}

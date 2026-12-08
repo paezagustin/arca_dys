@@ -12,11 +12,15 @@
     <table>
       <thead><tr><th>Proveedor</th><th>Fecha de lista</th><th>Carga</th><th>Archivo</th><th>Estado</th><th>Filas</th><th>Detalle</th></tr></thead>
       <tbody>
-      {% for batch, supplier in batches.items %}
+      {% for batch, supplier, supplier_active, pending in batches.items %}
         <tr>
           <th scope="row" class="wrap">{{ supplier }}</th><td>{{ batch.list_date|local_date }}</td>
           <td>{{ batch.uploaded_at|local_date }}</td><td class="wrap">{{ batch.filename }}</td>
-          <td>{{ batch_status(batch.state) }}</td><td>{{ batch.row_count }}</td>
+          <td>{{ batch_status(batch.state) }}
+            {% if supplier_active and pending %}<br>
+              <a href="/listas-de-proveedores/{{ batch.id }}/precios?estado=pendientes">{{ pending }} {{ 'fila para revisar' if pending == 1 else 'filas para revisar' }}</a>
+            {% endif %}
+          </td><td>{{ batch.row_count }}</td>
           <td><a href="/listas-de-proveedores/{{ batch.id }}" aria-label="Ver lote {{ batch.filename }} de {{ supplier }}">Ver lote</a></td>
         </tr>
       {% else %}<tr><td colspan="7" class="empty">Todavía no hay listas importadas.</td></tr>{% endfor %}

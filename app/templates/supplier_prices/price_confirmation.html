@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb %}
+{% from "supplier_prices/components.html" import signed_change %}
+{% block title %}Confirmar revisión de precios{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Precios',review_url),('Confirmar selección',none)]) }}
+<div class="page-head business-heading">
+  <div><h1>Confirmar selección</h1><p>{{ supplier.name }} · {{ batch.list_date|local_date }} · {{ previews|length }} filas</p></div>
+</div>
+{% for preview in previews %}
+  {% set row = preview.item.row %}
+  <section class="card" aria-labelledby="confirm-price-{{ row.line_number }}">
+    <h2 id="confirm-price-{{ row.line_number }}" class="wrap">{{ row.description or 'Sin descripción' }}</h2>
+    <p>{{ row.code or 'Sin código' }} · Línea {{ row.line_number }}</p>
+    {% if preview.state == 'approved' %}
+      <dl class="details">
+        <dt>Costo anterior</dt><dd>{{ cost_cents(preview.item.previous)|exact_money }}</dd>
+        <dt>Costo nuevo</dt><dd>{{ cost_cents(preview.item.amount)|exact_money }}</dd>
+        <dt>Variación de costo</dt><dd>{{ signed_change(preview.item.variation, display_change) }}</dd>
+        <dt>Precio vigente informado</dt><dd>{{ preview.expected|exact_money }}</dd>
+        <dt>Recargo</dt><dd>{{ display_percent(preview.suggestion.markup_pct) }} %{{ ' · Recordar' if preview.remember else ' · Solo esta vez' }}</dd>
+        <dt>Margen bruto antes del redondeo</dt><dd>{{ display_percent(preview.suggestion.gross_margin_pct) }} %</dd>
+        <dt>Precio sugerido antes del redondeo</dt><dd>{{ preview.suggestion.price|exact_money }}</dd>
+        {% if preview.step %}<dt>Redondeo</dt><dd>{{ directions[preview.direction] }} · Múltiplo de {{ preview.step|exact_money }}</dd>
+        {% elif edits[row.line_number].price %}<dt>Ajuste</dt><dd>Precio final manual</dd>{% endif %}
+        <dt>Precio final a aprobar</dt><dd><strong>{{ preview.price|exact_money }}</strong></dd>
+        <dt>Variación de precio</dt><dd>{{ signed_change(percent_change(preview.expected, preview.price), display_change) }}</dd>
+      </dl>
+    {% else %}
+      <p class="wrap"><strong>Descartar</strong> · {{ preview.reason }}</p>
+    {% endif %}
+  </section>
+{% endfor %}
+<form class="actions crud-actions" method="post" action="{{ review_url }}/confirmar">
+  <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <a class="button quiet crud-cancel" href="{{ review_url }}">Cancelar</a>
+  <button class="quiet" name="volver" value="1">Volver a editar</button>
+  <button>Confirmar decisiones</button>
+</form>
+{% endblock %}

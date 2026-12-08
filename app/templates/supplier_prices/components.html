@@ -5,3 +5,9 @@
 {% macro row_status(state) -%}
 {{ {'candidate':'Candidata', 'invalid':'Inválida', 'duplicate':'Repetida', 'conflict':'En conflicto'}[state] }}
 {%- endmacro %}
+
+{% macro signed_change(value, display_change) -%}
+  {%- if value is not none -%}
+    <span class="money">{{ '+' if value > 0 else '' }}{{ display_change(value)|replace('-', '−') }} %</span>
+  {%- else -%}—{%- endif -%}
+{%- endmacro %}

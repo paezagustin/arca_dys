@@ -110,8 +110,41 @@ registra la vuelta al predeterminado. Cada cambio rige desde la fecha de la
 lista usada, conserva el valor anterior, la cuenta administradora, la hora de
 aprobación y un enlace a la fila de origen. Una lista anterior a la última
 vigencia conserva su recargo histórico y no puede reemplazar la decisión
-posterior. Estos controles calculan precios sugeridos. La aprobación de filas de
-precios y su publicación se realizan en pasos posteriores.
+posterior. Estos controles calculan precios sugeridos.
+
+## Revisar y confirmar precios
+
+El historial muestra cuántas candidatas quedan para revisar. Entrá al lote y
+abrí **Revisar precios**. Podés filtrar por código, descripción y estado. En
+**Ausentes de la lista** se ven los códigos de la lista anterior que faltan en
+ésta. La variación se calcula sobre el costo efectivo, comparando con el último
+costo aprobado o, cuando todavía no hay uno, con una referencia comparable de
+una lista anterior. Si indicás un umbral de revisión, la pantalla marca las
+variaciones absolutas que lo superan.
+
+Abrí una fila con el lápiz o marcá varias y pulsá **Revisar selección**.
+**Seleccionar página** abarca sólo las filas visibles por el filtro y la
+paginación. Para aprobar una fila, informá el precio minorista vigente que
+consultaste en DYS en pesos enteros. La copia de catálogo de ARCA no incluye
+ese precio. Podés editar el recargo, indicar un precio final manual o elegir
+un múltiplo y una dirección de redondeo. Si la sugerencia exacta ya queda en
+pesos enteros, se puede confirmar sin ajuste. La regla de redondeo comercial,
+el umbral de revisión y la habilitación de personas se definen en
+[PREC-8][cotejo].
+
+Las filas con problemas pueden descartarse con motivo. Para aprobar una
+candidata sin vínculo, primero revisá la equivalencia. Al previsualizar se
+pueden cotejar el precio vigente informado, el sugerido antes del redondeo,
+el final y las variaciones. **Confirmar decisiones** guarda sólo la selección.
+Si otra cuenta cambió una de sus filas, equivalencias o recargos, volvé a
+revisar la lista. Se rechaza la selección completa en ese caso.
+
+Las decisiones quedan en el historial del lote con cuenta, fecha, equivalencia
+y origen. Una aprobación conserva el costo efectivo, el precio esperado en DYS
+y el nuevo precio. **Recordar recargo al aprobar** aplica sólo a la presentación
+que se confirma con esa opción. El envío y la conciliación con DYS corresponden
+a [ARCA-66](https://lific.dulceysalado.ar/ARCA/issues/ARCA-66). La previsualización
+y la confirmación sólo usan la base local de ARCA.
 
 ## Datos y operación
 
@@ -132,6 +165,11 @@ historial de equivalencias esté vacío.
 La revisión `0033_supplier_markup` agrega el historial de recargos sin
 reescribir equivalencias, fichas, lotes ni originales. Su reversión exige
 que el historial nuevo esté vacío.
+
+La revisión `0034_supplier_price_review` agrega las decisiones por fila con un
+UUID por decisión. Su reversión requiere que la tabla nueva esté vacía. La
+revisión y la aprobación requieren la sesión administradora existente y los
+formularios de decisión usan su token CSRF.
 
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8
