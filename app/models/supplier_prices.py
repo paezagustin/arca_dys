@@ -1,5 +1,6 @@
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary,
+    BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint,
+    Index, Integer, LargeBinary,
     Numeric, String, UniqueConstraint, Uuid,
 )
 
@@ -87,5 +88,29 @@ class SupplierCostRevision(Base):
     freight = Column(Numeric(18, 2), nullable=False)
     batch_id = Column(Uuid, nullable=False)
     line_number = Column(Integer, nullable=False)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SupplierMarkupRevision(Base):
+    __tablename__ = "supplier_markup_revisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("batch_id", "line_number"), ("supplier_price_rows.batch_id", "supplier_price_rows.line_number"),
+            name="fk_supplier_markup_revision_row",
+        ),
+        CheckConstraint("markup_pct >= 0 AND previous_pct >= 0 AND markup_pct <> previous_pct",
+                        name="ck_supplier_markup_change"),
+        Index("ix_supplier_markup_product_date", "product_id", "valid_from", "id"),
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    product_id = Column(Integer, ForeignKey("restock_products.id"), nullable=False)
+    cost_revision_id = Column(Integer, ForeignKey("supplier_cost_revisions.id"), nullable=False)
+    batch_id = Column(Uuid, nullable=False)
+    line_number = Column(Integer, nullable=False)
+    markup_pct = Column(Numeric(7, 4), nullable=False)
+    previous_pct = Column(Numeric(7, 4), nullable=False)
+    valid_from = Column(Date, nullable=False)
     approved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     approved_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

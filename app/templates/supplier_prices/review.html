@@ -15,6 +15,7 @@
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 {% if request.query_params.get('aviso') == 'vinculado' %}<p class="notice success" role="status">Equivalencia guardada.</p>{% endif %}
 {% if request.query_params.get('aviso') == 'proveedor' %}<p class="notice success" role="status">Proveedor elegido.</p>{% endif %}
+{% if request.query_params.get('aviso') == 'recargo' %}<p class="notice success" role="status">Recargo guardado.</p>{% endif %}
 <section class="card" aria-label="Costo de la lista">
   <dl class="details">
     <dt>Proveedor de la lista</dt><dd>{{ supplier.name }}{% if not supplier.active %} (archivado){% endif %}</dd>
@@ -40,6 +41,56 @@
     </form>
   {% endif %}
 </section>
+{% if markup_error or (cost and cost.usable(row, supplier_active=supplier.active)) %}
+<section class="card" id="recargo" aria-labelledby="markup-heading">
+  <h2 id="markup-heading">Precio sugerido</h2>
+  {% if markup_error %}<p class="notice error" role="alert">{{ markup_error }}</p>{% endif %}
+  {% if suggestion %}
+    {% set saved = remembered[0] if remembered else none %}
+    {% set active_markup = saved.markup_pct if saved else default_markup %}
+    <dl class="details">
+      <dt>Proveedor para el cálculo</dt><dd>{{ supplier.name }}</dd>
+      <dt>Recargo sobre costo</dt><dd>{{ display_percent(suggestion.markup_pct) }} %{% if temporary_markup %} (solo esta vez){% endif %}</dd>
+      <dt>Margen bruto sobre venta</dt><dd>{{ '%.2f'|format(suggestion.gross_margin_pct)|replace('.', ',') }} %</dd>
+      <dt>Redondeo comercial</dt><dd>Sin aplicar</dd>
+      <dt>Precio antes del redondeo comercial</dt><dd><strong>{{ suggestion.price|exact_money }}</strong> / {{ cost.revision.sale_unit }}</dd>
+      <dt>Recargo guardado</dt>
+      <dd>
+        {{ display_percent(active_markup) }} %{% if active_markup == default_markup %} (predeterminado){% endif %}
+        {% if saved %}
+          <br><small>Anterior {{ display_percent(saved.previous_pct) }} % · Vigente desde {{ saved.valid_from|local_date }}
+            · Aprobado por {{ remembered[1] }} el {{ saved.approved_at|local_date }}
+            · <a href="/listas-de-proveedores/{{ saved.batch_id }}/filas/{{ saved.line_number }}">{{ remembered[3] }} · {{ remembered[2] }}</a></small>
+        {% endif %}
+      </dd>
+    </dl>
+    <form method="post" action="{{ row_url }}/recargo#recargo">
+      {{ csrf() }}
+      <input type="hidden" name="revision_id" value="{{ cost.revision.id }}">
+      <input type="hidden" name="product_version" value="{{ cost.product.version }}">
+      <input type="hidden" name="markup_id" value="{{ saved.id if saved else 0 }}">
+      <div class="fields">
+        <div class="field">
+          <label for="markup-pct">Recargo (%)</label>
+          <input id="markup-pct" name="markup_pct" inputmode="decimal" maxlength="8" required
+                 value="{{ display_percent(suggestion.markup_pct) }}" aria-describedby="markup-help">
+          <small id="markup-help">Guardar recuerda el recargo para esta presentación.</small>
+        </div>
+      </div>
+      <div class="actions crud-actions">
+        <a class="button quiet crud-cancel" href="{{ row_url }}#recargo">Cancelar</a>
+        <button class="quiet" type="submit" name="decision" value="preview">Usar solo esta vez</button>
+        {% if active_markup != default_markup %}
+          <button class="quiet" type="submit" name="decision" value="reset" formnovalidate>Volver al {{ display_percent(default_markup) }} %</button>
+        {% endif %}
+        <button type="submit" name="decision" value="remember">Guardar</button>
+      </div>
+    </form>
+  {% elif not supplier_matches and cost and cost.usable(row, supplier_active=supplier.active) %}
+    <p>Elegí el proveedor de esta presentación para calcular el precio con su costo.</p>
+  {% endif %}
+</section>
+{% endif %}
 {% if supplier.active and (not cost or not cost.superseded) %}
 <section class="card" aria-labelledby="price-equivalence-heading">
   <h2 id="price-equivalence-heading">Equivalencia y condiciones de compra</h2>

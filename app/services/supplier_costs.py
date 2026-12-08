@@ -146,7 +146,7 @@ def _terms(values, product):
                 freight=freight)
 
 
-def _lock_code(db, batch, row):
+def lock_candidate_code(db, batch, row):
     if row.state != "candidate":
         raise ValueError("Solo podés vincular filas candidatas.")
     key = f"supplier-cost:{batch.supplier_id}:{row.code}"
@@ -157,7 +157,7 @@ def _lock_code(db, batch, row):
 
 
 def approve_cost(db, batch, row, actor_id, values):
-    _lock_code(db, batch, row)
+    lock_candidate_code(db, batch, row)
     selection = values.get("presentation", "").split(":")
     if len(selection) != 2:
         raise ValueError("Elegí una presentación de Dulce y Salado.")
@@ -194,7 +194,7 @@ def approve_cost(db, batch, row, actor_id, values):
 
 
 def choose_cost_supplier(db, batch, row, revision_id, version):
-    _lock_code(db, batch, row)
+    lock_candidate_code(db, batch, row)
     cost = costs_for_rows(db, batch, [row]).get(row.code)
     if cost is None or cost.revision.id != revision_id:
         raise Conflict("Volvé a abrir una lista vigente con una equivalencia utilizable.")

@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, Request, UploadFile
@@ -13,11 +13,11 @@ from app.core.database import get_db
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.settings import User
-from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
+from app.models.supplier_prices import SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import supplier_costs
+from app.services import supplier_costs, supplier_markups
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
 
@@ -34,6 +34,14 @@ class CostForm(BaseModel):
     vat_pct: str = Field(default="", max_length=8)
     vat_recoverable: str = Field(default="", max_length=1)
     freight: str = Field(default="", max_length=19)
+
+
+class MarkupForm(BaseModel):
+    decision: Literal["preview", "remember", "reset"]
+    markup_pct: str = Field(default="", max_length=8)
+    revision_id: int = Field(ge=1, le=2147483647)
+    product_version: str = Field(max_length=10)
+    markup_id: int = Field(default=0, ge=0, le=9223372036854775807)
 
 
 @router.get("")
@@ -126,7 +134,8 @@ def row_context(db, batch_id, line):
 
 
 def presentation_label(product):
-    return f"{product.name} · {product.presentation or 'Sin unidad sincronizada'} · DYS {product.external_id}"
+    unit = product.presentation or product.catalog_sale_unit or "Sin unidad sincronizada"
+    return f"{product.name} · {unit} · DYS {product.external_id}"
 
 
 @router.get("/{batch_id}/filas/{line}/presentaciones")
@@ -144,7 +153,10 @@ def search_presentations(
         raise HTTPException(422, str(error)) from None
 
 
-def review_form(request, db, batch, row, supplier, *, candidate_id=None, values=None, error=None, status=200):
+def review_form(
+    request, db, batch, row, supplier, *, candidate_id=None, values=None, error=None, status=200,
+    preview_markup=None, markup_error=None,
+):
     cost = supplier_costs.costs_for_rows(db, batch, [row]).get(row.code)
     amount = cost.effective_cost(row) if cost else None
     selected = db.get(RestockProduct, candidate_id) if candidate_id else None
@@ -169,13 +181,25 @@ def review_form(request, db, batch, row, supplier, *, candidate_id=None, values=
         past_cost = supplier_costs.costs_for_rows(db, past_batch, [past_row]).get(row.code)
         past_amount = supplier_costs.cost_cents(past_cost.effective_cost(past_row)) if past_cost else None
         previous.append((past_batch, past_row, past_cost, past_amount))
+    suggestion = remembered = None
+    supplier_matches = False
+    if cost and cost.usable(row, supplier_active=supplier.active):
+        supplier_matches = supplier_markups.supplier_matches(db, cost, supplier.id)
+        if supplier_matches:
+            remembered = db.execute(supplier_markups.markup_history(db, cost.product.id).where(
+                SupplierMarkupRevision.valid_from <= batch.list_date,
+            ).limit(1)).first()
+            markup = remembered[0].markup_pct if remembered else supplier_markups.DEFAULT_MARKUP
+            suggestion = supplier_markups.calculate(amount, preview_markup if preview_markup is not None else markup)
     return templates.TemplateResponse(
         request=request, name="supplier_prices/review.html", status_code=status,
         context={"batch": batch, "row": row, "supplier": supplier, "cost": cost, "previous": previous,
                  "amount": supplier_costs.cost_cents(amount), "suggestions": suggestions[:20],
                  "more_suggestions": len(suggestions) > 20, "selected": selected,
                  "presentation_label": presentation_label, "vat_modes": supplier_costs.VAT_MODES, "values": values,
-                 "error": error},
+                 "error": error, "supplier_matches": supplier_matches, "suggestion": suggestion,
+                 "remembered": remembered, "markup_error": markup_error, "temporary_markup": preview_markup is not None,
+                 "display_percent": supplier_markups.display_percent, "default_markup": supplier_markups.DEFAULT_MARKUP},
     )
 
 
@@ -221,3 +245,26 @@ def choose_supplier(
         return review_form(request, db, batch, row, supplier, error=str(error),
                            status=409 if isinstance(error, Conflict) else 422)
     return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=proveedor", status_code=303)
+
+
+@router.post("/{batch_id}/filas/{line}/recargo")
+def review_markup(
+    request: Request, batch_id: UUID, line: LineNumber, form: Annotated[MarkupForm, Form()],
+    db: Session = Depends(get_db),
+):
+    batch, row, supplier = row_context(db, batch_id, line)
+    try:
+        markup = (supplier_markups.DEFAULT_MARKUP if form.decision == "reset"
+                  else supplier_markups.parse_markup(form.markup_pct))
+        if form.decision == "preview":
+            return review_form(request, db, batch, row, supplier, preview_markup=markup)
+        supplier_markups.save_markup(
+            db, batch, row, actor_id=request.state.user.id, markup_pct=markup, revision_id=form.revision_id,
+            product_version=form.product_version, expected_markup_id=form.markup_id or None,
+        )
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        return review_form(request, db, batch, row, supplier, markup_error=str(error),
+                           status=409 if isinstance(error, Conflict) else 422)
+    return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=recargo#recargo", status_code=303)

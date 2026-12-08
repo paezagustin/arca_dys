@@ -88,8 +88,30 @@ Podés asociar varios proveedores a una misma presentación. **Elegir este
 proveedor en Faltantes** cambia la preferencia de esa ficha de forma explícita.
 Guardar una equivalencia por sí solo conserva la preferencia existente.
 Quitar el vínculo desde Faltantes deja el costo histórico visible y la fila
-pendiente de revisión. Las aprobaciones de precios de venta se harán en una
-etapa posterior.
+pendiente de revisión.
+
+## Recargo y precio sugerido
+
+La misma fila muestra el cálculo con el costo efectivo de la presentación. Si
+hay un único proveedor activo, usa ese costo. Si hay varios, seleccioná
+explícitamente uno en Faltantes. La fila muestra cuál se usa y sólo calcula
+con ese proveedor.
+
+El recargo inicial es 40% sobre el costo efectivo. El precio sugerido resulta de
+multiplicar el costo por 1,40; el margen bruto se calcula sobre ese precio y
+resulta 28,57%. Los centavos se muestran a mitad hacia arriba. El redondeo
+comercial queda sin aplicar hasta definir su regla.
+
+**Usar solo esta vez** recalcula la vista con el porcentaje ingresado.
+**Guardar** confirma un cambio de recargo para esa presentación, incluso si
+después se elige otro proveedor. Con un 60% guardado, $1.000 de costo sugiere
+$1.600 y una lista posterior de $1.100 sugiere $1.760. **Volver al 40 %**
+registra la vuelta al predeterminado. Cada cambio rige desde la fecha de la
+lista usada, conserva el valor anterior, la cuenta administradora, la hora de
+aprobación y un enlace a la fila de origen. Una lista anterior a la última
+vigencia conserva su recargo histórico y no puede reemplazar la decisión
+posterior. Estos controles calculan precios sugeridos. La aprobación de filas de
+precios y su publicación se realizan en pasos posteriores.
 
 ## Datos y operación
 
@@ -106,6 +128,10 @@ fecha de vigencia. Cada revisión conserva la fila fuente, la ficha DYS, su base
 de venta, las condiciones y el usuario que confirmó. La migración conserva las
 listas, originales y asociaciones existentes. Su reversión exige que el
 historial de equivalencias esté vacío.
+
+La revisión `0033_supplier_markup` agrega el historial de recargos sin
+reescribir equivalencias, fichas, lotes ni originales. Su reversión exige
+que el historial nuevo esté vacío.
 
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8

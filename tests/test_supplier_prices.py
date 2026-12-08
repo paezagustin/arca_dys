@@ -14,7 +14,9 @@ from app.main import app
 from app.models.business import Supplier
 from app.models.restock import RestockProduct, RestockProductSupplier
 from app.models.settings import User
-from app.models.supplier_prices import SupplierCostRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
+from app.models.supplier_prices import (
+    SupplierCostRevision, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow,
+)
 from app.services.access import COOKIE, lookup_session, start_session
 from app.services import supplier_costs
 from app.services.restock_catalog import CatalogProduct, CatalogSnapshot, apply_snapshot
@@ -356,3 +358,112 @@ def test_concurrent_supplier_choices_recheck_version_after_waiting_for_product(c
         assert db.scalar(select(func.count()).select_from(RestockProductSupplier)
                          .where(RestockProductSupplier.preferred)) == 1
         assert db.get(RestockProduct, product[0]).version == 4
+
+
+def markup_fields(client, path):
+    page = client.get(path).text
+    return {name: re.search(rf'name="{name}" value="([^"]+)"', page).group(1)
+            for name in ("revision_id", "product_version", "markup_id")}
+
+
+def submit_markup(client, path, fields, decision, percent=""):
+    return client.post(path + "/recargo", data={**fields, "decision": decision, "markup_pct": percent},
+                       follow_redirects=False)
+
+
+def test_remember_markup_by_presentation_across_lists_and_reset(client):
+    supplier = add_supplier()
+    products = seed_presentations(
+        CatalogProduct("60", "Presentación de prueba", barcode="000A60", sale_unit="unidad"),
+        CatalogProduct("61", "Presentación de prueba", barcode="0000123", sale_unit="bolsa"),
+    )
+    original = price_row(client, supplier, b"000A60;Presentacion unidad;1.000,00\n"
+                         b"0000123;Presentacion bolsa;1.000,00\n")
+    other_presentation = original.rsplit("/", 1)[0] + "/3"
+    assert approve(client, original, products["60"]).status_code == 303
+    assert approve(client, other_presentation, products["61"]).status_code == 303
+    default = client.get(original).text
+    assert all(text in default for text in ("$ 1.400,00", "28,57 %", "Sin aplicar"))
+    assert "Presentación de prueba · unidad · DYS 60" in default
+    form = markup_fields(client, original)
+    assert submit_markup(client, original, form, "remember", "60").status_code == 303
+    assert submit_markup(client, original, form, "remember", "60").status_code == 409
+    saved = client.get(original).text
+    assert all(text in saved for text in ("$ 1.600,00", "37,50 %", "Anterior 40 %", "Correo de prueba"))
+    assert "$ 1.400,00" in client.get(other_presentation).text
+
+    next_day = date(2027, 2, 8)
+    next_list = price_row(client, supplier, b"000A60;Presentacion unidad;1.100,00\n", next_day)
+    assert "$ 1.760,00" in client.get(next_list).text
+    form = markup_fields(client, next_list)
+    preview = submit_markup(client, next_list, form, "preview", "15,125")
+    assert preview.status_code == 200
+    assert all(text in preview.text for text in ("$ 1.266,38", "15,125 % (solo esta vez)", "60 %"))
+    assert submit_markup(client, next_list, form, "remember", "x").status_code == 422
+    assert "$ 1.760,00" in client.get(next_list).text
+    assert submit_markup(client, next_list, form, "reset").status_code == 303
+    assert "$ 1.540,00" in client.get(next_list).text
+    assert "$ 1.600,00" in client.get(original).text
+    assert submit_markup(client, original, markup_fields(client, original), "remember", "50").status_code == 409
+
+    decreased = price_row(client, supplier, b"000A60;Presentacion unidad;900,00\n", date(2027, 2, 15))
+    assert "$ 1.260,00" in client.get(decreased).text
+    with SessionLocal() as db:
+        revisions = db.scalars(select(SupplierMarkupRevision).order_by(SupplierMarkupRevision.id)).all()
+        assert [(r.previous_pct, r.markup_pct, r.valid_from) for r in revisions] == [
+            (40, 60, LIST_DATE), (60, 40, next_day),
+        ]
+        assert all(r.product_id == products["60"][0] and r.line_number == 2
+                   and db.get(User, r.approved_by).username == "admin" for r in revisions)
+        assert f"/{revisions[0].batch_id}/" in original
+        assert f"/{revisions[1].batch_id}/" in next_list
+
+
+def test_markup_uses_unrounded_cost_and_explicit_supplier_choice(client):
+    first, other = add_supplier(), add_supplier("Proveedor alternativo")
+    product = seed_presentations(CatalogProduct("12", "Caja de prueba", sale_unit="unidad"))["12"]
+    first_path = price_row(client, first, b"000B12;Caja de prueba;1,00\n")
+    other_path = price_row(client, other, b"000B12;Caja de prueba;2,00\n")
+    assert approve(client, first_path, product, conversion="3").status_code == 303
+    old_form = markup_fields(client, first_path)
+    assert "$ 0,47" in client.get(first_path).text  # 1/3 * 1,4, antes de mostrar centavos.
+    assert approve(client, other_path, (product[0], 2), conversion="3").status_code == 303
+    for path in (first_path, other_path):
+        assert "Elegí el proveedor de esta presentación para calcular" in client.get(path).text
+        assert 'name="markup_pct"' not in client.get(path).text
+    assert submit_markup(client, first_path, old_form, "remember", "60").status_code == 409
+    with SessionLocal() as db:
+        revision_ids = dict(db.execute(select(SupplierCostRevision.supplier_id, SupplierCostRevision.id)).all())
+    assert client.post(first_path + "/preferir", data={"revision": revision_ids[first], "version": 3},
+                       follow_redirects=False).status_code == 303
+    assert submit_markup(client, first_path, markup_fields(client, first_path), "remember", "60").status_code == 303
+    assert client.post(other_path + "/preferir", data={"revision": revision_ids[other], "version": 4},
+                       follow_redirects=False).status_code == 303
+    assert "Proveedor para el cálculo</dt><dd>Proveedor alternativo" in client.get(other_path).text
+    assert "$ 1,07" in client.get(other_path).text  # 2/3 * 1,6 con la excepción de la misma presentación.
+    assert 'name="markup_pct"' not in client.get(first_path).text
+
+
+def test_markup_writes_require_admin_csrf_and_fresh_revision(client):
+    supplier = add_supplier()
+    product = seed_presentations(CatalogProduct("30", "Prueba", sale_unit="unidad"))["30"]
+    path = price_row(client, supplier, b"000TEST;Prueba;750,50\n")
+    assert approve(client, path, product).status_code == 303
+    assert "$ 1.050,70" in client.get(path).text
+    form = markup_fields(client, path)
+    assert submit_markup(TestClient(app), path, form, "remember", "60").status_code == 303
+    token, csrf = client.cookies.get(COOKIE), client.headers["x-csrf-token"]
+    assert submit_markup(TestClient(app, cookies={COOKIE: token}), path, form, "remember", "60").status_code == 403
+
+    gate = Barrier(2)
+
+    def write(percent):
+        local = TestClient(app, cookies={COOKIE: token}, headers={"x-csrf-token": csrf})
+        gate.wait(timeout=5)
+        return submit_markup(local, path, form, "remember", percent).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(write, ("60", "70"))) == [303, 409]
+    with SessionLocal() as db:
+        saved = db.scalars(select(SupplierMarkupRevision)).one()
+        assert saved.previous_pct == 40 and saved.markup_pct in (60, 70)
