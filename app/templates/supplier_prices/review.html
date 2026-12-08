@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb with context %}
+{% from "restock/components.html" import csrf with context %}
+{% set batch_url = '/listas-de-proveedores/' ~ batch.id %}
+{% set row_url = batch_url ~ '/filas/' ~ row.line_number %}
+{% block title %}Equivalencia de {{ row.code }}{% endblock %}
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ asset_url('restock.css') }}">
+  <script src="{{ asset_url('suggestions.js') }}" defer></script>
+  <script src="{{ asset_url('supplier-costs.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),(supplier.name,batch_url),('Equivalencia',none)]) }}
+<h1 class="wrap">{{ row.description }}</h1>
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if request.query_params.get('aviso') == 'vinculado' %}<p class="notice success" role="status">Equivalencia guardada.</p>{% endif %}
+{% if request.query_params.get('aviso') == 'proveedor' %}<p class="notice success" role="status">Proveedor elegido.</p>{% endif %}
+<section class="card" aria-label="Costo de la lista">
+  <dl class="details">
+    <dt>Proveedor de la lista</dt><dd>{{ supplier.name }}{% if not supplier.active %} (archivado){% endif %}</dd>
+    <dt>Código de proveedor</dt><dd><code>{{ row.code }}</code></dd>
+    <dt>Fecha de la lista</dt><dd>{{ batch.list_date|local_date }}</dd>
+    <dt>Costo de lista por empaque</dt><dd>{{ row.list_cost|exact_money }}</dd>
+    {% if cost %}
+      <dt>Presentación vinculada</dt><dd>{{ presentation_label(cost.product) }}</dd>
+      <dt>Vigente desde</dt><dd>{{ cost.revision.valid_from|local_date }}</dd>
+      <dt>{{ 'Costo efectivo histórico' if cost.superseded else 'Costo efectivo' }}</dt><dd>{% if amount is not none %}{{ amount|exact_money }} / {{ cost.revision.sale_unit }}{% else %}Pendiente de revisión{% endif %}</dd>
+      <dt>Proveedor preferido en Faltantes</dt><dd>{{ cost.chosen_supplier or 'Sin elegir' }}</dd>
+    {% endif %}
+  </dl>
+  {% if cost and cost.superseded %}
+    <p>El código tiene una equivalencia más reciente. Abrí esa lista para revisarla.</p>
+  {% elif cost and not cost.usable(row, supplier_active=supplier.active) %}
+    <p class="notice">Revisá la equivalencia. La descripción, la unidad, la disponibilidad o la asociación con el proveedor requiere confirmación.</p>
+  {% endif %}
+  {% if cost and cost.usable(row, supplier_active=supplier.active) and cost.chosen_supplier_id != supplier.id %}
+    <form class="actions" method="post" action="{{ row_url }}/preferir">
+      {{ csrf() }}<input type="hidden" name="revision" value="{{ cost.revision.id }}"><input type="hidden" name="version" value="{{ cost.product.version }}">
+      <button class="quiet" type="submit">Elegir este proveedor en Faltantes</button>
+    </form>
+  {% endif %}
+</section>
+{% if supplier.active and (not cost or not cost.superseded) %}
+<section class="card" aria-labelledby="price-equivalence-heading">
+  <h2 id="price-equivalence-heading">Equivalencia y condiciones de compra</h2>
+  {% if suggestions %}
+    <p>{% if suggestions|length > 1 %}Hay varias coincidencias por nombre o código de barras. Compará las presentaciones antes de elegir.{% else %}Revisá la coincidencia sugerida antes de elegir.{% endif %}</p>
+    <ul>
+    {% for product in suggestions %}
+      <li>{% if product.catalog_sale_unit %}<a href="{{ row_url }}?presentacion={{ product.id }}#price-equivalence-heading">{{ presentation_label(product) }}</a>
+        {% else %}{{ presentation_label(product) }}{% endif %}</li>
+    {% endfor %}
+    </ul>
+    {% if more_suggestions %}<p>Buscá por nombre o código de barras para acotar los resultados.</p>{% endif %}
+  {% endif %}
+  <form method="post" action="{{ row_url }}">
+    {{ csrf() }}<input type="hidden" name="revision" value="{{ values.get('revision', '') }}">
+    <div class="fields">
+      <div class="field full-width" data-cost-presentation data-endpoint="{{ row_url }}/presentaciones" data-manual-choice>
+        <label for="cost-presentation">Presentación de Dulce y Salado</label>
+        <input type="hidden" name="presentation" value="{{ values.get('presentation', '') }}">
+        <input id="cost-presentation" type="search" value="{{ presentation_label(selected) if selected else '' }}" autocomplete="off"
+               maxlength="180" placeholder="Buscar por nombre o código de barras…" role="combobox" aria-autocomplete="list"
+               aria-controls="cost-presentation-options" aria-expanded="false" required>
+        <ul id="cost-presentation-options" class="suggestion-options" role="listbox" aria-label="Presentaciones de Dulce y Salado" hidden></ul>
+        <span class="sr-only" role="status" data-suggestions-status></span>
+      </div>
+      <div class="field">
+        <label for="cost-conversion">Bases de venta en un empaque</label>
+        <input id="cost-conversion" name="conversion" value="{{ values.get('conversion', '') }}" inputmode="decimal" maxlength="16"
+               placeholder="Ej. 12" aria-describedby="cost-conversion-help" required>
+        <small id="cost-conversion-help" data-cost-sale-unit>Base de venta{% if selected and selected.catalog_sale_unit %} · {{ selected.catalog_sale_unit }}{% endif %}. Ejemplo para granel por 100 gr, un empaque de 1 kg equivale a 10 bases.</small>
+      </div>
+      <div class="field">
+        <label for="cost-discount">Descuento adicional (%)</label>
+        <input id="cost-discount" name="discount_pct" value="{{ values.get('discount_pct', '') }}" inputmode="decimal" maxlength="8" placeholder="0">
+      </div>
+      <div class="field">
+        <label for="cost-vat-mode">Tratamiento del IVA</label>
+        <select id="cost-vat-mode" name="vat_mode">
+          {% for key, label in vat_modes.items() %}<option value="{{ key }}"{% if values.get('vat_mode', 'none') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="cost-vat">IVA (%)</label>
+        <input id="cost-vat" name="vat_pct" value="{{ values.get('vat_pct', '') }}" inputmode="decimal" maxlength="8" placeholder="0">
+        <label class="restock-check"><input type="checkbox" name="vat_recoverable" value="1"{% if values.get('vat_recoverable') == '1' %} checked{% endif %}> IVA recuperable</label>
+      </div>
+      <div class="field">
+        <label for="cost-freight">Flete adicional final por empaque (ARS)</label>
+        <input id="cost-freight" name="freight" value="{{ values.get('freight', '') }}" inputmode="decimal" maxlength="19" placeholder="0,00">
+      </div>
+    </div>
+    <div class="actions crud-actions"><a class="button quiet crud-cancel" href="{{ batch_url }}">Cancelar</a><button type="submit">Guardar</button></div>
+  </form>
+</section>
+{% endif %}
+{% if previous %}
+<section class="card" aria-labelledby="previous-costs-heading">
+  <h2 id="previous-costs-heading">Listas anteriores para este código</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="previous-costs-heading">
+    <table>
+      <thead><tr><th>Fecha</th><th>Costo de lista (ARS)</th><th>Costo efectivo histórico (ARS)</th></tr></thead>
+      <tbody>
+      {% for past_batch, past_row, past_cost, past_amount in previous %}
+        <tr>
+          <th scope="row"><a href="/listas-de-proveedores/{{ past_batch.id }}/filas/{{ past_row.line_number }}">{{ past_batch.list_date|local_date }}</a></th>
+          <td class="wrap">{{ past_row.list_cost|exact_money }}</td>
+          <td class="wrap">{% if past_amount is not none %}{{ past_amount|exact_money }} / {{ past_cost.revision.sale_unit }} · DYS {{ past_cost.product.external_id }}{% else %}—{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

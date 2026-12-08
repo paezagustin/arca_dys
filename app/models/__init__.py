@@ -7,7 +7,7 @@ from app.models.mp_event import MPEvent, PaymentChange
 from app.models.mp_identity import MPPaymentIdentity, MPLegacyPaymentSnapshot, MPLegacyTransition
 from app.models.settings import User, WebSession, LoginThrottle, BusinessSettings, BillingPreview
 from app.models.business import Supplier, BusinessEntry, MoneyMigrationAudit
-from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
+from app.models.supplier_prices import SupplierCostRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
 from app.models.data_import import DataImport, LegacyImportRow, LegacyImportSupplierMap
 from app.models.registers import SalaryPayment, CustomerCredit
 from app.models.credits import CreditCustomer, CreditMovement, CreditLegacyLink, CreditMovementChange

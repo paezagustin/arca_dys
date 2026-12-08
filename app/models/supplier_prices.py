@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, LargeBinary,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary,
     Numeric, String, UniqueConstraint, Uuid,
 )
 
@@ -54,3 +54,38 @@ class SupplierPriceRow(Base):
     list_cost = Column(Numeric(18, 2))
     state = Column(String(10), nullable=False)
     error = Column(String(360))
+
+
+class SupplierCostRevision(Base):
+    __tablename__ = "supplier_cost_revisions"
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "code", "valid_from", name="uq_supplier_cost_revision_date"),
+        ForeignKeyConstraint(
+            ("batch_id", "line_number"), ("supplier_price_rows.batch_id", "supplier_price_rows.line_number"),
+            name="fk_supplier_cost_revision_row",
+        ),
+        CheckConstraint("conversion > 0", name="ck_supplier_cost_conversion"),
+        CheckConstraint("discount_pct >= 0 AND discount_pct < 100 AND freight >= 0", name="ck_supplier_cost_adjustments"),
+        CheckConstraint(
+            "(vat_mode = 'none' AND vat_pct = 0 AND vat_recoverable = false) OR "
+            "(vat_mode IN ('added', 'included') AND vat_pct > 0 AND vat_pct <= 100)",
+            name="ck_supplier_cost_vat",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    code = Column(String(120), nullable=False)
+    valid_from = Column(Date, nullable=False)
+    product_id = Column(Integer, ForeignKey("restock_products.id"), nullable=False)
+    sale_unit = Column(String(20), nullable=False)
+    conversion = Column(Numeric(15, 6), nullable=False)
+    discount_pct = Column(Numeric(7, 4), nullable=False)
+    vat_mode = Column(String(10), nullable=False)
+    vat_pct = Column(Numeric(7, 4), nullable=False)
+    vat_recoverable = Column(Boolean, nullable=False)
+    freight = Column(Numeric(18, 2), nullable=False)
+    batch_id = Column(Uuid, nullable=False)
+    line_number = Column(Integer, nullable=False)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

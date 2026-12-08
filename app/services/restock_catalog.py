@@ -31,6 +31,7 @@ class CatalogProduct:
     barcode: str = ""
     active: bool = True
     category: CatalogCategory | None = None
+    sale_unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,7 @@ def apply_snapshot(db, snapshot):
             "catalog_category_id": category.id if category else None,
             "catalog_category_name": category.name if category else None,
             "catalog_category_active": category.active if category else None,
+            "catalog_sale_unit": item.sale_unit,
         }
 
     query = select(RestockProduct).where(RestockProduct.source == SOURCE)

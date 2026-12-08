@@ -43,6 +43,54 @@ la exportación real sigue en [PREC-8][cotejo]. Las fechas identifican las lista
 Cargar una lista anterior u omitir un código no modifica fichas, costos
 aprobados ni precios de venta en Dulce y Salado.
 
+## Equivalencia y costo efectivo
+
+Desde una fila candidata, abrí **Revisar equivalencia**. Las coincidencias por
+código de barras o nombre sirven para revisar. Elegí la ficha por su ID de
+presentación de Dulce y Salado, aunque haya una sola sugerencia. La ficha debe
+estar activa y tener una unidad de venta sincronizada. Si una ficha anterior
+todavía no muestra la unidad, actualizá la copia desde **Faltantes → Productos →
+Conciliar catálogo completo**. Los conflictos o importes inválidos deben
+resolverse en un nuevo CSV.
+
+Ingresá cuántas bases de venta contiene un empaque de compra. Por ejemplo, para
+una caja de 12 a $12.000, ingresá 12 si la ficha vende por unidad. El costo
+efectivo antes de los ajustes es $1.000 por unidad. Para 2,5 kg de un producto
+que se vende por 100 gr, ingresá 25.
+
+- **Descuento adicional** aplica un porcentaje al importe de mercadería de la
+  lista. Cuando la lista ya refleja el descuento, dejá el campo vacío.
+- **IVA** indica si está fuera del precio o incluido, y si es recuperable. Con
+  IVA fuera del precio se agrega solo la parte que integra el costo. Con IVA
+  incluido se retira solo cuando es recuperable. Si el importe de lista ya es
+  el que corresponde usar íntegro para mercadería, elegí **Sin ajuste de IVA**.
+- **Flete adicional final** es el importe ya prorrateado por empaque, con los
+  impuestos de flete que correspondan incluidos. Si la lista ya contiene el
+  cargo o el documento muestra un subtotal arrastrado, dejá el campo vacío.
+
+El sistema divide la mercadería ajustada más el flete por el factor de
+conversión. Conserva precisión decimal para los cálculos y muestra centavos
+redondeados a mitad hacia arriba. En la muestra, sobre $1.000 netos con 10% de
+descuento y $150 de flete, el costo es $1.050 si el IVA de 21% es recuperable
+y $1.239 si integra el costo.
+
+**Guardar** reutiliza o agrega el vínculo con el proveedor en Faltantes y
+registra la equivalencia del código desde la fecha de la lista. Las listas
+posteriores del mismo proveedor reutilizan la equivalencia si la descripción
+coincide. Si cambia la descripción o unidad, revisá el empaque y confirmá el
+factor. Si cambia el empaque pero el proveedor mantuvo la descripción, abrí la
+fila y registrá el factor en la nueva lista. Cada cambio confirmado requiere
+una fecha posterior a la última equivalencia del código. Las listas
+anteriores siguen mostrando su costo de lista y el costo efectivo histórico
+cuando tienen una equivalencia aplicable.
+
+Podés asociar varios proveedores a una misma presentación. **Elegir este
+proveedor en Faltantes** cambia la preferencia de esa ficha de forma explícita.
+Guardar una equivalencia por sí solo conserva la preferencia existente.
+Quitar el vínculo desde Faltantes deja el costo histórico visible y la fila
+pendiente de revisión. Las aprobaciones de precios de venta se harán en una
+etapa posterior.
+
 ## Datos y operación
 
 La revisión Alembic `0031_supplier_price_csv` agrega las tablas de lotes, filas
@@ -51,6 +99,13 @@ y sus filas en una única transacción. El respaldo lógico habitual de ARCA DYS
 incluye estas tablas. Restringí el acceso a las copias igual que a la base de
 datos. Las rutas de carga, historial, detalle y descarga requieren sesión
 administradora. Guardar requiere además el token CSRF de la sesión.
+
+La revisión `0032_supplier_cost_revisions` agrega la unidad estructurada a la
+copia local del catálogo y registra las equivalencias por proveedor, código y
+fecha de vigencia. Cada revisión conserva la fila fuente, la ficha DYS, su base
+de venta, las condiciones y el usuario que confirmó. La migración conserva las
+listas, originales y asociaciones existentes. Su reversión exige que el
+historial de equivalencias esté vacío.
 
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8

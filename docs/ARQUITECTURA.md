@@ -187,6 +187,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0029_mostral_pos_billing | Vínculos únicos de venta a cobros MP y solicitudes fiscales. Conserva las ventas, pagos y solicitudes anteriores. La reversión exige ausencia de vínculos. |
 | 0030_mostral_pos_corrections | Operaciones compensatorias de ventas, origen de reintegros de abonos y tipo aditivo en el diario de Fiados. Conserva las ventas y arqueos previos. |
 | 0031_supplier_price_csv | Lotes de listas CSV, filas validadas y originales privados. La huella se deduplica por proveedor. La reversión requiere el historial vacío. |
+| 0032_supplier_cost_revisions | Unidad de venta estructurada en la copia DYS y equivalencias fechadas con condiciones de costo y referencia a la fila CSV. La reversión requiere que no haya equivalencias aprobadas. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

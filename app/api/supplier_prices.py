@@ -2,21 +2,38 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.access import require_admin
 from app.core.database import get_db
 from app.models.business import Supplier
+from app.models.restock import RestockProduct
 from app.models.settings import User
 from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
 from app.services.listings import business_today, paginate
+from app.services.restock import Conflict
+from app.services.restock_catalog import SOURCE
+from app.services import supplier_costs
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
 
 router = APIRouter(prefix="/listas-de-proveedores", dependencies=[Depends(require_admin)])
+LineNumber = Annotated[int, Path(ge=1, le=2147483647)]
+
+
+class CostForm(BaseModel):
+    presentation: str = Field(default="", max_length=24)
+    revision: str = Field(default="", max_length=10)
+    conversion: str = Field(default="", max_length=16)
+    discount_pct: str = Field(default="", max_length=8)
+    vat_mode: str = Field(default="none", max_length=10)
+    vat_pct: str = Field(default="", max_length=8)
+    vat_recoverable: str = Field(default="", max_length=1)
+    freight: str = Field(default="", max_length=19)
 
 
 @router.get("")
@@ -69,7 +86,7 @@ def batch_detail(
     observaciones: bool = False, repetido: bool = False, db: Session = Depends(get_db),
 ):
     details = db.execute(
-        select(SupplierPriceBatch, Supplier.name, User.username)
+        select(SupplierPriceBatch, Supplier, User.username)
         .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
         .join(User, User.id == SupplierPriceBatch.uploaded_by)
         .where(SupplierPriceBatch.id == batch_id)
@@ -81,9 +98,12 @@ def batch_detail(
                  .order_by(SupplierPriceRow.line_number))
     if observaciones:
         statement = statement.where(SupplierPriceRow.state != "candidate")
+    rows = paginate(db, statement, page)
+    costs = supplier_costs.costs_for_rows(db, batch, rows.items)
     return templates.TemplateResponse(
         request=request, name="supplier_prices/detail.html",
-        context={"batch": batch, "supplier": supplier, "username": username, "rows": paginate(db, statement, page),
+        context={"batch": batch, "supplier": supplier.name, "supplier_active": supplier.active,
+                 "username": username, "rows": rows, "costs": costs, "cost_cents": supplier_costs.cost_cents,
                  "only_issues": observaciones, "duplicate": repetido},
     )
 
@@ -95,3 +115,109 @@ def download_original(batch_id: UUID, db: Session = Depends(get_db)):
         raise HTTPException(404, "No encontramos el CSV original.")
     return Response(content, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="lista-{batch_id}.csv"'})
+
+
+def row_context(db, batch_id, line):
+    row = db.get(SupplierPriceRow, (batch_id, line))
+    if row is None or row.state != "candidate":
+        raise HTTPException(404, "No encontramos una fila candidata con ese número.")
+    batch = db.get(SupplierPriceBatch, batch_id)
+    return batch, row, db.get(Supplier, batch.supplier_id)
+
+
+def presentation_label(product):
+    return f"{product.name} · {product.presentation or 'Sin unidad sincronizada'} · DYS {product.external_id}"
+
+
+@router.get("/{batch_id}/filas/{line}/presentaciones")
+def search_presentations(
+    batch_id: UUID, line: LineNumber, q: Annotated[str, Query(max_length=180)] = "", db: Session = Depends(get_db),
+):
+    row_context(db, batch_id, line)
+    if not q.strip():
+        return []
+    try:
+        return [{"key": f"{product.id}:{product.version}", "label": presentation_label(product),
+                 "unit": product.catalog_sale_unit}
+                for product in supplier_costs.presentation_matches(db, query=q)[:20]]
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+def review_form(request, db, batch, row, supplier, *, candidate_id=None, values=None, error=None, status=200):
+    cost = supplier_costs.costs_for_rows(db, batch, [row]).get(row.code)
+    amount = cost.effective_cost(row) if cost else None
+    selected = db.get(RestockProduct, candidate_id) if candidate_id else None
+    if selected and (selected.source != SOURCE or not selected.available):
+        selected = None
+    if values is None:
+        revision = cost.revision if cost else None
+        values = {"revision": str(revision.id) if revision else ""}
+        if amount is not None:
+            values.update({field: format(getattr(revision, field).normalize(), "f")
+                           for field in ("conversion", "discount_pct", "vat_pct", "freight")})
+            values.update(vat_mode=revision.vat_mode, vat_recoverable="1" if revision.vat_recoverable else "")
+            if candidate_id is None and cost.product.available:
+                selected = cost.product
+        if selected:
+            values["presentation"] = f"{selected.id}:{selected.version}"
+            if revision and (selected.id != revision.product_id or selected.catalog_sale_unit != revision.sale_unit):
+                values["conversion"] = ""
+    suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
+    previous = []
+    for past_batch, past_row in supplier_costs.previous_rows(db, batch, row):
+        past_cost = supplier_costs.costs_for_rows(db, past_batch, [past_row]).get(row.code)
+        past_amount = supplier_costs.cost_cents(past_cost.effective_cost(past_row)) if past_cost else None
+        previous.append((past_batch, past_row, past_cost, past_amount))
+    return templates.TemplateResponse(
+        request=request, name="supplier_prices/review.html", status_code=status,
+        context={"batch": batch, "row": row, "supplier": supplier, "cost": cost, "previous": previous,
+                 "amount": supplier_costs.cost_cents(amount), "suggestions": suggestions[:20],
+                 "more_suggestions": len(suggestions) > 20, "selected": selected,
+                 "presentation_label": presentation_label, "vat_modes": supplier_costs.VAT_MODES, "values": values,
+                 "error": error},
+    )
+
+
+@router.get("/{batch_id}/filas/{line}")
+def review_row(
+    request: Request, batch_id: UUID, line: LineNumber,
+    presentacion: Annotated[int | None, Query(ge=1, le=2147483647)] = None, db: Session = Depends(get_db),
+):
+    return review_form(request, db, *row_context(db, batch_id, line), candidate_id=presentacion)
+
+
+@router.post("/{batch_id}/filas/{line}")
+def approve_row(
+    request: Request, batch_id: UUID, line: LineNumber, form: Annotated[CostForm, Form()], db: Session = Depends(get_db),
+):
+    batch, row, supplier = row_context(db, batch_id, line)
+    values = form.model_dump()
+    try:
+        supplier_costs.approve_cost(db, batch, row, request.state.user.id, values)
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        selected_id = form.presentation.split(":")[0]
+        candidate_id = int(selected_id) if selected_id.isascii() and selected_id.isdecimal() and len(selected_id) <= 10 else None
+        if candidate_id and candidate_id > 2147483647:
+            candidate_id = None
+        return review_form(request, db, batch, row, supplier, candidate_id=candidate_id,
+                           values=values, error=str(error), status=409 if isinstance(error, Conflict) else 422)
+    return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=vinculado", status_code=303)
+
+
+@router.post("/{batch_id}/filas/{line}/preferir")
+def choose_supplier(
+    request: Request, batch_id: UUID, line: LineNumber, revision: Annotated[int, Form(ge=1, le=2147483647)],
+    version: Annotated[str, Form(max_length=10)], db: Session = Depends(get_db),
+):
+    batch, row, supplier = row_context(db, batch_id, line)
+    try:
+        supplier_costs.choose_cost_supplier(db, batch, row, revision, version)
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        return review_form(request, db, batch, row, supplier, error=str(error),
+                           status=409 if isinstance(error, Conflict) else 422)
+    return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=proveedor", status_code=303)

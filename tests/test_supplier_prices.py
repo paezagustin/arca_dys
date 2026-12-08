@@ -12,9 +12,12 @@ from sqlalchemy import func, select
 from app.core.database import SessionLocal
 from app.main import app
 from app.models.business import Supplier
+from app.models.restock import RestockProduct, RestockProductSupplier
 from app.models.settings import User
-from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
+from app.models.supplier_prices import SupplierCostRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
 from app.services.access import COOKIE, lookup_session, start_session
+from app.services import supplier_costs
+from app.services.restock_catalog import CatalogProduct, CatalogSnapshot, apply_snapshot
 from app.services.supplier_prices import MAX_FILE_BYTES, MAX_ROWS, parse_price_list, record_price_list
 
 ROOT = "/listas-de-proveedores"
@@ -160,3 +163,196 @@ def test_decimal_keeps_cents_and_rejects_non_csv_number_formats():
     rows = parse_price_list(content).rows
     assert rows[0].list_cost == Decimal("9999999999999999.99")
     assert all(row.state == "invalid" for row in rows[1:])
+
+
+def seed_presentations(*products):
+    with SessionLocal.begin() as db:
+        apply_snapshot(db, CatalogSnapshot(products))
+        return {p.external_id: (p.id, p.version) for p in db.scalars(select(RestockProduct))}
+
+
+def price_row(client, supplier, content, list_date=LIST_DATE):
+    response = upload(client, supplier, HEADER + content, list_date=list_date.isoformat())
+    assert response.status_code == 303
+    return response.headers["location"] + "/filas/2"
+
+
+def approve(client, path, product, **values):
+    return client.post(path, data={"presentation": f"{product[0]}:{product[1]}",
+                                   "conversion": "1", **values}, follow_redirects=False)
+
+
+def test_cost_mapping_is_scoped_to_supplier_and_reused_until_new_pack(client):
+    first = add_supplier()
+    second = add_supplier("Otro proveedor")
+    products = seed_presentations(
+        CatalogProduct("42", "Cotillón de prueba", barcode="000B12", sale_unit="unidad"),
+        CatalogProduct("43", "Cotillón de prueba", barcode="000B12", sale_unit="bolsa"),
+    )
+    product = products["42"]
+    old = price_row(client, first, b"000B12;Cotillon de prueba x12;12.000,00\n")
+    other = price_row(client, second, b"000B12;Cotillon de prueba x12;15.600,00\n")
+
+    page = client.get(old).text
+    assert all(s in page for s in ("varias coincidencias", "DYS 42", "DYS 43", 'name="presentation" value=""'))
+    suggestions = client.get(old + "/presentaciones", params={"q": "Cotillon"}).json()
+    assert [item["unit"] for item in suggestions] == ["unidad", "bolsa"]
+    assert approve(client, old, product, conversion="0").status_code == 422
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier)) == 0
+        assert db.scalar(select(func.count()).select_from(SupplierCostRevision)) == 0
+
+    assert approve(client, old, product, conversion="12").status_code == 303
+    assert approve(client, old, product, conversion="12").status_code == 303
+    assert "$ 1.000,00 / unidad" in client.get(old).text
+    assert "Pendiente de vincular" in client.get(other.rsplit("/filas", 1)[0]).text
+    assert approve(client, other, (product[0], 2), conversion="12").status_code == 303
+    assert "$ 1.300,00 / unidad" in client.get(other).text
+    with SessionLocal() as db:
+        revision = db.scalar(select(SupplierCostRevision).where(SupplierCostRevision.supplier_id == first))
+        revision_id = revision.id
+        assert revision.code == "000B12"
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier)) == 2
+        assert db.scalar(select(func.count()).select_from(SupplierCostRevision)) == 2
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier).where(RestockProductSupplier.preferred)) == 0
+
+    choice = client.post(old + "/preferir", data={"revision": revision_id, "version": 3}, follow_redirects=False)
+    assert choice.status_code == 303
+    assert "Proveedor preferido en Faltantes</dt><dd>Cotillón de prueba" in client.get(other).text
+    reused = price_row(client, first, b"000B12;Cotillon de prueba x12;13.200,00\n", date(2027, 2, 8))
+    assert "$ 1.100,00 / unidad" in client.get(reused).text
+    changed = price_row(client, first, b"000B12;Cotillon de prueba x24;21.600,00\n", date(2027, 2, 15))
+    page = client.get(changed).text
+    assert "Pendiente de revisión" in page
+    assert 'name="conversion" value=""' in page
+    assert approve(client, changed, (product[0], 4), conversion="24").status_code == 409
+    assert approve(client, changed, (product[0], 4), revision=revision_id, conversion="24").status_code == 303
+    page = client.get(changed).text
+    assert "$ 900,00 / unidad" in page
+    assert "$ 1.100,00 / unidad · DYS 42" in page
+    assert "$ 1.000,00 / unidad · DYS 42" in page
+    assert approve(client, old, (product[0], 4), revision=revision_id, conversion="11").status_code == 409
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier)) == 2
+        assert db.scalar(select(func.count()).select_from(SupplierCostRevision)) == 3
+        links = db.scalars(select(RestockProductSupplier).order_by(RestockProductSupplier.supplier_id)).all()
+        assert [(link.product_id, link.preferred) for link in links] == [(product[0], True), (product[0], False)]
+
+
+def test_weight_and_adjustments_preserve_cost_base_and_avoid_double_charging(client):
+    supplier = add_supplier()
+    products = seed_presentations(
+        CatalogProduct("54", "Chocolate", barcode="000KG", presentation="100 gr", sale_unit="100 gr"),
+        CatalogProduct("55", "Ajustes de prueba", barcode="000AJ", sale_unit="unidad"),
+    )
+    weight = price_row(client, supplier, b"000KG;Chocolate 2,5 kg;20.000,00\n")
+    assert approve(client, weight, products["54"], conversion="25").status_code == 303
+    assert "$ 800,00 / 100 gr" in client.get(weight).text
+
+    base = price_row(client, supplier, b"000AJ;Ajustes de prueba;1.000,00\n")
+    assert approve(client, base, products["55"], vat_pct="21", vat_mode="none").status_code == 422
+    assert approve(client, base, products["55"], discount_pct="10", vat_mode="added", vat_pct="21",
+                   vat_recoverable="1", freight="150").status_code == 303
+    assert "$ 1.050,00 / unidad" in client.get(base).text
+    with SessionLocal() as db:
+        prior = db.scalar(select(SupplierCostRevision.id).where(SupplierCostRevision.code == "000AJ"))
+
+    taxed = price_row(client, supplier, b"000AJ;Ajustes de prueba;1.000,00\n\n", date(2027, 2, 8))
+    assert approve(client, taxed, (products["55"][0], 2), revision=prior, discount_pct="10", freight="150",
+                   vat_mode="added", vat_pct="21").status_code == 303
+    assert "$ 1.239,00 / unidad" in client.get(taxed).text
+    with SessionLocal() as db:
+        prior = db.scalar(select(SupplierCostRevision.id).where(SupplierCostRevision.code == "000AJ")
+                          .order_by(SupplierCostRevision.id.desc()).limit(1))
+
+    gross = price_row(client, supplier, b"000AJ;Ajustes de prueba;1.210,00\n", date(2027, 2, 15))
+    assert approve(client, gross, (products["55"][0], 2), revision=prior, discount_pct="10", freight="150",
+                   vat_mode="included", vat_pct="21").status_code == 303
+    assert "$ 1.239,00 / unidad" in client.get(gross).text
+    with SessionLocal() as db:
+        prior = db.scalar(select(SupplierCostRevision.id).where(SupplierCostRevision.code == "000AJ")
+                          .order_by(SupplierCostRevision.id.desc()).limit(1))
+    recovered = price_row(client, supplier, b"000AJ;Ajustes de prueba;1.210,00\n\n", date(2027, 2, 22))
+    assert approve(client, recovered, (products["55"][0], 2), revision=prior, discount_pct="10", freight="150",
+                   vat_mode="included", vat_pct="21", vat_recoverable="1").status_code == 303
+    assert "$ 1.050,00 / unidad" in client.get(recovered).text
+
+
+def test_pending_invalid_and_stale_forms_leave_restock_unchanged(client):
+    supplier = add_supplier()
+    products = seed_presentations(
+        CatalogProduct("42", "Sin unidad", barcode="000SIN"),
+        CatalogProduct("43", "Fresco", barcode="000OK", sale_unit="kg"),
+    )
+    pending = price_row(client, supplier, b"000SIN;Sin unidad;875,00\n"
+                        b"000CON;Fresco;440,00\n000CON;Fresco;540,00\n000OK;Fresco;1.100,00\n")
+    assert approve(client, pending, products["42"]).status_code == 422
+    assert approve(client, pending.rsplit("/", 1)[0] + "/3", products["43"]).status_code == 404
+    valid = pending.rsplit("/", 1)[0] + "/5"
+    assert TestClient(app).get(valid, follow_redirects=False).status_code == 303
+    assert client.post(valid, data={}, headers={"x-csrf-token": "vencido"}).status_code == 403
+    seed_presentations(CatalogProduct("43", "Fresco", barcode="000OK", sale_unit="100 gr"))
+    assert approve(client, valid, products["43"]).status_code == 409
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier)) == 0
+        assert db.scalar(select(func.count()).select_from(SupplierCostRevision)) == 0
+
+
+def test_concurrent_equivalence_approvals_create_one_link_and_one_revision(client):
+    supplier = add_supplier()
+    products = seed_presentations(CatalogProduct("42", "Prueba sin barra", sale_unit="unidad"))
+    path = price_row(client, supplier, b"000QA;Prueba sin barra x12;12.000,00\n")
+    assert "Revisá la coincidencia sugerida" in client.get(path).text
+    token = client.cookies.get(COOKIE)
+    csrf = client.headers["x-csrf-token"]
+    gate = Barrier(2)
+
+    def write(conversion):
+        local = TestClient(app, cookies={COOKIE: token}, headers={"x-csrf-token": csrf})
+        gate.wait(timeout=5)
+        return approve(local, path, products["42"], conversion=conversion).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        statuses = list(pool.map(write, ("12", "24")))
+    assert sorted(statuses) == [303, 409]
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier)) == 1
+        assert db.scalar(select(func.count()).select_from(SupplierCostRevision)) == 1
+
+
+def test_concurrent_supplier_choices_recheck_version_after_waiting_for_product(client, monkeypatch):
+    suppliers = [add_supplier(), add_supplier("Otro proveedor")]
+    product = seed_presentations(CatalogProduct("42", "Caja de prueba", sale_unit="unidad"))["42"]
+    paths = [price_row(client, supplier, b"000QA;Caja de prueba;12.000,00\n") for supplier in suppliers]
+    for offset, path in enumerate(paths):
+        assert approve(client, path, (product[0], product[1] + offset), conversion="12").status_code == 303
+    with SessionLocal() as db:
+        saved = [(cost.batch_id, cost.id) for cost in db.scalars(select(SupplierCostRevision))]
+
+    gate = Barrier(2)
+    original_read = supplier_costs.costs_for_rows
+
+    def synchronized_read(*args):
+        result = original_read(*args)
+        gate.wait(timeout=5)
+        return result
+
+    monkeypatch.setattr(supplier_costs, "costs_for_rows", synchronized_read)
+
+    def write(item):
+        batch_id, revision_id = item
+        try:
+            with SessionLocal.begin() as db:
+                batch = db.get(SupplierPriceBatch, batch_id)
+                row = db.get(SupplierPriceRow, (batch_id, 2))
+                supplier_costs.choose_cost_supplier(db, batch, row, revision_id, "3")
+                return True
+        except supplier_costs.Conflict:
+            return False
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(write, saved)) == [False, True]
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(RestockProductSupplier)
+                         .where(RestockProductSupplier.preferred)) == 1
+        assert db.get(RestockProduct, product[0]).version == 4

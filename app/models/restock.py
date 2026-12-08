@@ -35,6 +35,7 @@ class RestockProduct(Base):
     source = Column(String(40))
     external_id = Column(String(160))
     catalog_status = Column(String(10))
+    catalog_sale_unit = Column(String(20))
     catalog_product_active = Column(Boolean)
     catalog_category_id = Column(BigInteger)
     catalog_category_name = Column(String(100))

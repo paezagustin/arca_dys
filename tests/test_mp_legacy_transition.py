@@ -117,7 +117,8 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
 
 @pytest.mark.parametrize("previous", ["0021_salary_deletion", "0022_restock", "0023_restock_catalog",
                                          "0024_mostral_pos_access", "0025_mostral_pos_cash", "0026_mostral_pos_sales",
-                                         "0027_mostral_pos_credits", "0030_mostral_pos_corrections"])
+                                         "0027_mostral_pos_credits", "0030_mostral_pos_corrections",
+                                         "0031_supplier_price_csv"])
 def test_bridge_retry_preserves_the_previous_release(scratch_database, previous):
     seed_legacy_duplicates(scratch_database)
     receipt = migrate_legacy_mp(scratch_database)
