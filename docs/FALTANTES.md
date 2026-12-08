@@ -124,6 +124,13 @@ Una página, un detalle o una credencial inválidos conservan la copia y la marc
 anteriores. El catálogo en servicio puede seguir cambiando entre páginas; el
 solapamiento y la reconciliación periódica permiten recuperar esos cambios.
 
+Un aviso de Mostral usa el ID comercial de la presentación y registra el
+faltante en este mismo módulo. El primer aviso que lo crea fija la cantidad
+inicial. Los otros puestos y el celular comparten ese faltante, también si
+ya está pedido o todavía carece de proveedor. Cuando una presentación
+recién dada de alta falta en la copia, se puede incorporar su detalle
+verificado sin adelantar la última conciliación de catálogo. [Contrato POS](MOSTRAL_POS_API_V1.md#avisos-de-faltantes).
+
 La sincronización también se puede iniciar desde el contenedor ARCA con
 `python -m app.manage sync-restock-catalog` y la opción `--full`. La ejecución es
 manual. Para programarla conviene medir frecuencia de cambios y duración y usar

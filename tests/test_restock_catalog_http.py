@@ -11,7 +11,7 @@ from app.core.database import SessionLocal
 from app.main import app
 from app.models.restock import RestockCatalogSync, RestockProduct
 from app.services import dys_catalog, restock_catalog
-from app.services.dys_catalog import CatalogReadError, fetch_catalog
+from app.services.dys_catalog import CatalogReadError, fetch_catalog, fetch_product
 
 BASE_URL = "http://catalog.test:8000"
 TOKEN = "example-for-isolated-tests"
@@ -82,6 +82,17 @@ def test_complete_pagination_retirement_and_detail_reconciliation(http):
         (dys_catalog.PRODUCTS_PATH + "5/", None),
         (dys_catalog.PRODUCTS_PATH, {"limit": 1}),
     ]
+
+
+def test_fetch_one_presentation_checks_identity(http):
+    replies, calls = http
+    replies.extend([(200, row(42)), (200, row(43)), (404, {"error": {"code": "not_found"}})])
+    product = fetch_product(BASE_URL, TOKEN, "42")
+    assert product.external_id == "42" and product.barcode == "000123"
+    with pytest.raises(CatalogReadError, match="API v1"):
+        fetch_product(BASE_URL, TOKEN, "42")
+    assert fetch_product(BASE_URL, TOKEN, "44") is None
+    assert calls == [(dys_catalog.PRODUCTS_PATH + identifier + "/", None) for identifier in ("42", "42", "44")]
 
 
 @pytest.mark.parametrize("response", [

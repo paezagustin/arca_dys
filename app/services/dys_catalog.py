@@ -119,7 +119,7 @@ def _page(payload, after, limit):
     return products, next_after
 
 
-def fetch_catalog(base_url, token, query):
+def _products_url(base_url):
     try:
         base = urlsplit(base_url)
         valid = (base.scheme in {"http", "https"} and base.hostname and base.username is None
@@ -129,16 +129,25 @@ def fetch_catalog(base_url, token, query):
         valid = False
     if not valid:
         raise CatalogReadError("La dirección del catálogo interno no es válida.")
-    url = base_url.rstrip("/") + PRODUCTS_PATH
+    return base_url.rstrip("/") + PRODUCTS_PATH
+
+
+def _session(token):
+    session = requests.Session()
+    session.trust_env = False
+    session.headers.update({"Accept": "application/json", "Authorization": f"Bearer {token}"})
+    return session
+
+
+def fetch_catalog(base_url, token, query):
+    url = _products_url(base_url)
     deadline = monotonic() + MAX_DURATION
     full = query.updated_since is None
     params = {"limit": PAGE_SIZE, "after_id": 0}
     if not full:
         params["updated_since"] = query.updated_since.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
     products = {}
-    with requests.Session() as session:
-        session.trust_env = False
-        session.headers.update({"Accept": "application/json", "Authorization": f"Bearer {token}"})
+    with _session(token) as session:
         while True:
             page, next_after = _page(_json(session, url, deadline, params=params), params["after_id"], PAGE_SIZE)
             products.update((row.external_id, row) for row in page)
@@ -166,13 +175,37 @@ def fetch_catalog(base_url, token, query):
     return CatalogSnapshot(tuple(products.values()), complete=full)
 
 
-def configured_fetch():
+def fetch_product(base_url, token, external_id):
+    if not isinstance(external_id, str) or not external_id.isascii() or not external_id.isdecimal() or len(external_id) > 19:
+        raise invalid_reply()
+    if external_id != str(api_id(int(external_id))):
+        raise invalid_reply()
+    url = _products_url(base_url) + external_id + "/"
+    with _session(token) as session:
+        payload = _json(session, url, monotonic() + 9, detail=True)
+    if payload is None:
+        return None
+    product = api_product(payload)
+    if product.external_id != external_id:
+        raise invalid_reply()
+    return product
+
+
+def _configured_fetch(fetch):
     url = os.getenv("DYS_ARCA_CATALOG_URL", "").strip()
     token = os.getenv("DYS_ARCA_CATALOG_TOKEN", "")
     if not url or not token:
         return None
 
-    def fetch(query):
-        return fetch_catalog(url, token, query)
+    def read(query):
+        return fetch(url, token, query)
 
-    return fetch
+    return read
+
+
+def configured_fetch():
+    return _configured_fetch(fetch_catalog)
+
+
+def configured_product_fetch():
+    return _configured_fetch(fetch_product)

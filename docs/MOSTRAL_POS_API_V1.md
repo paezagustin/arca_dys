@@ -6,8 +6,8 @@ POS 02 definió los mensajes de negocio. POS 07 implementó las sesiones privada
 POS 08 la apertura y los movimientos manuales, POS 09 las ventas en efectivo y
 POS 10 la consulta y el alta de personas en Fiados, POS 11 las ventas fiadas y los abonos, y
 POS 20 el reporte, el arqueo coordinado y la conciliación de ventas tardías, y
-POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable, y
-POS 24 las anulaciones y devoluciones trazables.
+POS 22 el vínculo de cobros Mercado Pago y la facturación recuperable,
+POS 24 las anulaciones y devoluciones trazables, y POS 27 los avisos de faltantes.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
@@ -55,6 +55,8 @@ POS 24 las anulaciones y devoluciones trazables.
 | `GET /credit-customers/{customer_id}` | ID de persona | `CreditAccount` con el saldo central |
 | `GET /credit-customers/{customer_id}/movements?cursor=…` | ID de persona y cursor opcional | `CreditMovements` |
 | `POST /credit-customers/{customer_id}/payments` | `CreditPaymentCommand` | `Receipt` con el ID del movimiento de Fiados |
+| `POST /restock/needs` | `RestockNoticeCommand` | `RestockNotice` con recibo y estado del faltante compartido |
+| `GET /restock/needs/{operation_id}` | UUID del aviso | `RestockNotice` con estado actual del mismo faltante |
 | `GET /operations/{operation_id}` | UUID de operación | `Receipt` original |
 
 Las rutas de escritura que incluyen un ID también lo reciben en el cuerpo.
@@ -373,6 +375,33 @@ rechazadas carecen de efectos monetarios. La venta tardía conserva un caso
 pendiente de conciliación. La búsqueda por ID sólo expone
 recibos accesibles al solicitante.
 
+## Avisos de faltantes
+
+El operador necesita `report_shortage`. Envía su puesto, operador, UUID,
+hora y el `presentation_id` de Dulce y Salado. Es el `id` de la ficha que
+entrega el catálogo privado, como texto decimal canónico. Cada ID ya representa
+una presentación distinta. El aviso admite `quantity` opcional como decimal
+positivo de hasta 9 enteros y 3 decimales y `notes` de hasta 1.000 caracteres.
+
+ARCA usa su copia comercial de Faltantes. Si acaba de crearse una ficha y
+falta en esa copia, ARCA puede traer su detalle por el mismo acceso de
+lectura a Dulce y Salado. Una ficha ausente devuelve `404 not_found`. Un fallo
+de conexión devuelve `503 temporarily_unavailable`. Una ficha archivada,
+retirada o con categoría inactiva no admite un faltante nuevo y responde
+`409 product_unavailable`. Los insumos administrativos se crean y gestionan
+en la web de Faltantes.
+
+Cuando hay un faltante pendiente o pedido se devuelve el mismo
+`receipt.resource_id`, con su cantidad vigente. Cada aviso nuevo tiene un
+recibo propio (`201`) y reenviar su UUID y comando recupera ese recibo
+(`200`). `status` y `order_id` informan si ya se pidió. En una ficha sin
+proveedor se permite avisar y `has_supplier` queda en `false`. La web
+comparte el mismo faltante y conserva proveedores, observaciones y pedidos.
+El estado se actualiza al consultar o reenviar un aviso. Si el faltante
+original ya se recibió o canceló, su aviso sigue referenciándolo y no abre
+uno nuevo. El puesto y operador originales pueden recuperarlo tras renovar
+la sesión.
+
 ## Límites con las funciones actuales
 
 | Función | Relación con el contrato |
@@ -381,7 +410,7 @@ recibos accesibles al solicitante.
 | Gestión | El cierre manual diario conserva totales y procedencia. Un turno POS registra operaciones propias. Los egresos relacionados usan referencias para facilitar la conciliación. [Gestión](GESTION.md) |
 | Mercado Pago | El recibo comercial conserva la referencia informada. El vínculo se guarda con la venta y usa la identidad operativa de MP y su estado canónico, excluyendo ambigüedades históricas. [Mercado Pago](MERCADO_PAGO.md) |
 | Facturación | La operación fiscal se solicita por separado y usa la recuperación existente de solicitudes, reservas y resultados inciertos. Confirmar indicador electrónico o venta no dispara emisión. [Arquitectura](ARQUITECTURA.md#flujos-fiscales) |
-| Faltantes | La reposición, las asociaciones de proveedores y los pedidos conservan su flujo. Avisar de un faltante desde el POS tiene su propia tarea. [Faltantes](FALTANTES.md) |
+| Faltantes | El aviso POS usa la misma ficha comercial, necesidad, asociación de proveedores y pedido que la web. [Faltantes](FALTANTES.md) |
 | Pedido web | La solicitud del catálogo público tiene su propia identidad y finalidad. Su creación, pausa o cancelación carece de efectos de venta, caja, Fiados y facturación. |
 
 ## Pruebas reproducibles
@@ -416,6 +445,9 @@ del CAE simulado, reconexión, recuperación del PDF y devolución tardía.
 `tests/test_mostral_pos_corrections.py` prueba una devolución pesada en tres
 partes, reparto mixto, reintegro de un abono de Fiados, concurrencia, recuperación
 del recibo, arqueo original y preservación del comprobante fiscal simulado.
+`tests/test_mostral_pos_restock.py` prueba dos puestos y la web al registrar
+la misma presentación, un pedido existente, una ficha retirada, un nuevo
+detalle de catálogo, permisos y recuperación de recibos.
 
 Para regenerar el esquema a partir de los modelos en el contenedor, ejecutar
 primero `docker compose -f docker-compose.test.yml build test`, y luego

@@ -342,19 +342,27 @@ def register_need(db, product_id, values):
     previous = db.scalar(select(RestockNeed).where(RestockNeed.request_key == key))
     if previous and (previous.product_id != product_id or previous.status not in ACTIVE_NEEDS):
         raise Conflict("Este formulario ya se usó. Actualizá la lista para registrar un nuevo faltante")
-    existing = previous or db.scalar(select(RestockNeed).where(RestockNeed.product_id == product_id,
-                                                                RestockNeed.status.in_(ACTIVE_NEEDS)))
-    if existing:
-        order = need_orders(db, [existing]).get(existing.id)
+    need, created = ensure_waiting_need(db, product, key, details)
+    if not created:
+        order = need_orders(db, [need]).get(need.id)
         if order:
             raise Conflict(f"{product.name} ya fue pedido a {order.supplier_name} (pedido #{order.id}).")
-        day = existing.created_at.astimezone(LOCAL_ZONE).strftime("%d/%m/%Y")
+        day = need.created_at.astimezone(LOCAL_ZONE).strftime("%d/%m/%Y")
         raise Conflict(f"{product.name} ya está pendiente desde el {day}.")
+    return need
+
+
+def ensure_waiting_need(db, product, key, details):
+    # El llamador mantiene el bloqueo del producto. Web y Mostral comparten el índice parcial.
+    existing = db.scalar(select(RestockNeed).where(RestockNeed.product_id == product.id,
+                                                   RestockNeed.status.in_(ACTIVE_NEEDS)).with_for_update())
+    if existing is not None:
+        return existing, False
     if not product.available:
         raise Conflict("El producto está archivado o fuera del catálogo. Revisá su ficha")
-    row = RestockNeed(product_id=product_id, request_key=key, **details)
+    row = RestockNeed(product_id=product.id, request_key=key, **details)
     db.add(row)
-    return row
+    return row, True
 
 
 def change_need(db, need_id, values, *, cancel=False):

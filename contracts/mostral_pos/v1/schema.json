@@ -1071,7 +1071,8 @@
             "temporarily_unavailable",
             "billing_conflict",
             "billing_amount_invalid",
-            "invalid_correction"
+            "invalid_correction",
+            "product_unavailable"
           ],
           "title": "Code",
           "type": "string"
@@ -1250,7 +1251,8 @@
             "create_customer",
             "credit_payment",
             "cash_checkpoint",
-            "sale_correction"
+            "sale_correction",
+            "restock_notice"
           ],
           "title": "Operation Type",
           "type": "string"
@@ -1282,6 +1284,131 @@
         "received_at"
       ],
       "title": "Receipt",
+      "type": "object"
+    },
+    "RestockNotice": {
+      "additionalProperties": false,
+      "properties": {
+        "receipt": {
+          "$ref": "#/$defs/Receipt"
+        },
+        "presentation_id": {
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "title": "Presentation Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "ordered",
+            "received",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,3})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quantity"
+        },
+        "has_supplier": {
+          "title": "Has Supplier",
+          "type": "boolean"
+        },
+        "product_available": {
+          "title": "Product Available",
+          "type": "boolean"
+        },
+        "order_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Order Id"
+        }
+      },
+      "required": [
+        "receipt",
+        "presentation_id",
+        "status",
+        "quantity",
+        "has_supplier",
+        "product_available",
+        "order_id"
+      ],
+      "title": "RestockNotice",
+      "type": "object"
+    },
+    "RestockNoticeCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "presentation_id": {
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "title": "Presentation Id",
+          "type": "string"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,3})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantity"
+        },
+        "notes": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Notes",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "presentation_id"
+      ],
+      "title": "RestockNoticeCommand",
       "type": "object"
     },
     "SaleCommand": {

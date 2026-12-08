@@ -26,12 +26,13 @@ from app.services.mostral_pos_credits import collect_credit, read_account, read_
 from app.services.mostral_pos_billing import invoice_request, invoice_status
 from app.services.mostral_pos_payments import lookup_mp_payment, sale_mp_payments
 from app.services.mostral_pos_report import read_report
+from app.services.mostral_pos_restock import notice_state, register_notice
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
     MPPaymentStatus, OnAccount, OpenShiftCommand, Receipt, Reference, SaleCommand, SaleCorrectionCommand,
-    SaleCorrections, SaleInvoice, SalePayments, SaleRecord,
+    SaleCorrections, SaleInvoice, SalePayments, SaleRecord, RestockNotice, RestockNoticeCommand,
 )
 
 router = APIRouter(prefix=PREFIX)
@@ -348,6 +349,31 @@ def get_sale_invoice_pdf(sale_id: Id, principal: Principal = Depends(require_per
         return invoice_pdf_response(db, db.get(Invoice, request.invoice_id))
     except HTTPException as error:
         raise PosCashError(error.status_code, "temporarily_unavailable", error.detail) from None
+
+
+@router.post("/restock/needs", status_code=201)
+def create_restock_notice(request: Request, response: Response,
+                          principal: Principal = Depends(require_permission(Permission.REPORT_SHORTAGE)),
+                          command: RestockNoticeCommand = Depends(json_command(RestockNoticeCommand)),
+                          db: Session = Depends(get_db)) -> RestockNotice:
+    fetch = getattr(request.app.state, "restock_product_fetch", None)
+
+    def apply(db, _principal, command, _operation_id, _received_at):
+        return register_notice(db, command, fetch)
+
+    receipt, replay = confirm_operation(db, principal, command, "restock_notice", apply)
+    if replay:
+        response.status_code = 200
+    return notice_state(db, receipt)
+
+
+@router.get("/restock/needs/{operation_id}")
+def get_restock_notice(operation_id: Id, principal: Principal = Depends(require_permission(Permission.REPORT_SHORTAGE)),
+                       db: Session = Depends(get_db)) -> RestockNotice:
+    receipt = read_receipt(db, principal, operation_id)
+    if receipt.operation_type != "restock_notice":
+        raise PosCashError(404, "not_found", "No encontramos ese aviso.")
+    return notice_state(db, receipt)
 
 
 @router.get("/credit-customers", dependencies=[Depends(require_permission(Permission.READ_CREDIT))])

@@ -24,6 +24,7 @@ TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]{43}")
 class Permission(StrEnum):
     SELL = "sell"
     BILL_SALE = "bill_sale"
+    REPORT_SHORTAGE = "report_shortage"
     SELL_ON_ACCOUNT = "sell_on_account"
     READ_CREDIT = "read_credit"
     CREATE_CREDIT_CUSTOMER = "create_credit_customer"

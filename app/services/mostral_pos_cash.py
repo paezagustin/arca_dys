@@ -24,7 +24,7 @@ SHIFT_PERMISSIONS = frozenset((Permission.SELL, Permission.COLLECT_CREDIT, Permi
 RECEIPT_PERMISSIONS = {"open_shift": Permission.OPEN_CASH, "cash_movement": Permission.MOVE_CASH,
                        "sale": Permission.SELL, "create_customer": Permission.CREATE_CREDIT_CUSTOMER,
                        "credit_payment": Permission.COLLECT_CREDIT, "close_shift": Permission.CLOSE_CASH,
-                       "sale_correction": Permission.VOID_SALE}
+                       "sale_correction": Permission.VOID_SALE, "restock_notice": Permission.REPORT_SHORTAGE}
 
 
 class PosCashError(Exception):

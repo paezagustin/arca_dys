@@ -55,6 +55,14 @@ class CatalogReadError(ValueError):
     """Un error de transporte con un mensaje que puede ver el operador."""
 
 
+def lock_catalog(db, *, wait=False):
+    key = func.hashtextextended("restock:catalog:" + SOURCE, 0)
+    if wait:
+        db.execute(select(func.pg_advisory_xact_lock(key)))
+        return True
+    return db.scalar(select(func.pg_try_advisory_xact_lock(key)))
+
+
 def apply_snapshot(db, snapshot):
     incoming = {}
     if not isinstance(snapshot, CatalogSnapshot) or type(snapshot.complete) is not bool:
@@ -104,7 +112,7 @@ def apply_snapshot(db, snapshot):
 
 def synchronize(db, fetch_snapshot, *, force_full=False):
     """Ejecutar una lectura por vez y conservar la copia anterior ante un fallo."""
-    if not db.scalar(select(func.pg_try_advisory_xact_lock(func.hashtextextended("restock:catalog:" + SOURCE, 0)))):
+    if not lock_catalog(db):
         raise Conflict("Ya hay una sincronización en curso. Volvé a intentar en un momento")
     state = db.get(RestockCatalogSync, SOURCE)
     if state is None:

@@ -25,6 +25,8 @@ Balance = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]*)\.00$")]
 Reference = Annotated[str, StringConstraints(min_length=1, max_length=160)]
 Description = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 Phone = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{9}$")]
+CatalogPresentationId = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,18}$")]
+RestockQuantity = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,8})(\.[0-9]{1,3})?$")]
 CENT = Decimal("0.01")
 
 
@@ -200,8 +202,14 @@ class CreditPaymentCommand(WithShift):
         return self
 
 
+class RestockNoticeCommand(Command):
+    presentation_id: CatalogPresentationId
+    quantity: RestockQuantity | None = None
+    notes: Annotated[str, StringConstraints(max_length=1000)] = ""
+
+
 OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment",
-                        "cash_checkpoint", "sale_correction"]
+                        "cash_checkpoint", "sale_correction", "restock_notice"]
 
 
 class Receipt(ContractModel):
@@ -209,6 +217,16 @@ class Receipt(ContractModel):
     operation_type: OperationType
     resource_id: Id | AccountId
     received_at: AwareDatetime
+
+
+class RestockNotice(ContractModel):
+    receipt: Receipt
+    presentation_id: CatalogPresentationId
+    status: Literal["pending", "ordered", "received", "cancelled"]
+    quantity: RestockQuantity | None
+    has_supplier: bool
+    product_available: bool
+    order_id: AccountId | None
 
 
 class SaleRecord(ContractModel):
@@ -394,7 +412,7 @@ class Error(ContractModel):
         "duplicate_station", "authentication_required", "forbidden", "not_found",
         "operation_id_conflict", "operation_in_progress", "shift_conflict", "reconciliation_required",
         "customer_conflict", "insufficient_balance", "electronic_unverified", "temporarily_unavailable",
-        "billing_conflict", "billing_amount_invalid", "invalid_correction",
+        "billing_conflict", "billing_amount_invalid", "invalid_correction", "product_unavailable",
     ]
     message: Description
 
@@ -408,11 +426,12 @@ REQUESTS = {
     "create_customer": CreateCustomerCommand,
     "credit_payment": CreditPaymentCommand,
     "sale_correction": SaleCorrectionCommand,
+    "restock_notice": RestockNoticeCommand,
 }
 
 
 def contract_schema():
-    public_models = (*REQUESTS.values(), Receipt, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
+    public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
                      CashShift, CashShiftReport, CreditAccount,
                      CreditAccounts, CreditMovements, Error)
