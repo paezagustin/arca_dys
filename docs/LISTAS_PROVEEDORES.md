@@ -43,6 +43,55 @@ la exportación real sigue en [PREC-8][cotejo]. Las fechas identifican las lista
 Cargar una lista anterior u omitir un código no modifica fichas, costos
 aprobados ni precios de venta en Dulce y Salado.
 
+## Descarga programada
+
+**Listas de proveedores** muestra el último intento y el último éxito por
+proveedor. **Descargas** abre el historial y enlaza el lote cuando se guardó
+un archivo. El aviso identifica una sesión vencida, un cambio de formato,
+un error de conexión o un problema de configuración. Un archivo repetido
+figura sin novedades y lleva al lote existente. Los errores conservan el
+último éxito. El importador conserva los CSV rechazados que cumplen el límite
+de bytes y traen fecha de lista. Sigue disponible **Importar CSV**.
+
+La cuenta pública de Casa Alberto lleva a un [formulario de acceso][acceso].
+La lista histórica `Precios` observada en PREC era un XLS. Los CSV de tres
+columnas son la muestra de prueba. Para habilitar la descarga hay que
+confirmar en [PREC-8][cotejo] que el proveedor admite una URL directa de sólo
+lectura y un CSV compatible. Si la descarga requiere entrar al portal o el
+archivo disponible es XLS, descargalo por el canal autorizado, prepará el
+CSV plano con los encabezados de arriba e informá la fecha original en la
+carga manual. La lista completa histórica superaba las 10.000 filas del
+importador. Verificá su tamaño en PREC-8 antes de habilitar la descarga.
+
+El comando ejecuta un GET sin seguir redirecciones y acepta una respuesta
+`200` con CSV plano y encabezado `X-List-Date: AAAA-MM-DD`. La fecha debe
+corresponder al archivo de origen. Una respuesta `204` cuenta como consulta
+correcta sin novedades. El límite es de 2 MiB, 3 segundos de conexión, 5 de
+lectura y 20 para la descarga completa. PostgreSQL evita ejecuciones
+simultáneas para el mismo proveedor. El lote y el resultado se confirman
+juntos. Cada fila candidata queda pendiente de revisión.
+
+Después del cotejo y de migrar a `0037_supplier_price_download`, completar en
+la configuración privada del backend `SUPPLIER_CSV_URL` con la URL HTTPS,
+`SUPPLIER_CSV_SUPPLIER_ID` con el ID del proveedor activo y
+`SUPPLIER_CSV_USER_ID` con el de la cuenta administradora que figura en el
+lote. Si el acceso directo admite una cookie de sesión, guardarla sólo en
+`SUPPLIER_CSV_COOKIE`. Dejar la URL vacía deshabilita las descargas.
+
+El comando se puede programar desde el cron del equipo que corre ARCA DYS.
+Este ejemplo usa las 07:15 de la zona horaria del host. Ajustá el horario y
+la ruta absoluta al Compose según la actualización del proveedor. Ejecutá el
+comando dentro del contenedor existente con su configuración privada.
+
+```cron
+15 7 * * * cd /mnt/datos/docker/arca_dys && /usr/bin/docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T fastapi python -m scripts.download_supplier_price_csv
+```
+
+El comando devuelve código 1 si hay un error para revisión. Los mensajes en
+la salida omiten la URL, la cookie y el contenido de la respuesta. La tarea
+usa sólo este proveedor y permanece separada del arranque web y del worker
+de facturación.
+
 ## Equivalencia y costo efectivo
 
 Desde una fila candidata, abrí **Revisar equivalencia**. Las coincidencias por
@@ -204,3 +253,4 @@ esta revisión exige que el historial de publicaciones esté vacío.
 
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8
+[acceso]: https://www.cotilloncasaalberto.com.ar/pedido/login.php

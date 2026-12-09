@@ -6,18 +6,21 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, 
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.api.access import require_admin
 from app.core.database import get_db
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.settings import User
-from app.models.supplier_prices import SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
+from app.models.supplier_prices import (
+    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload, SupplierPriceOriginal, SupplierPriceRow,
+)
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
 from app.services import supplier_costs, supplier_markups, supplier_price_review
+from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
 
@@ -52,8 +55,28 @@ def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session
     statement = (select(SupplierPriceBatch, Supplier.name, Supplier.active, pending)
                  .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
                  .order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()))
+    completed = aliased(SupplierPriceDownload)
+    last_success = (select(completed.finished_at)
+                    .where(completed.supplier_id == SupplierPriceDownload.supplier_id, completed.state.in_(SUCCESS))
+                    .order_by(completed.id.desc()).limit(1).scalar_subquery())
+    downloads = db.execute(
+        select(SupplierPriceDownload, Supplier.name, last_success)
+        .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
+        .distinct(SupplierPriceDownload.supplier_id)
+        .order_by(SupplierPriceDownload.supplier_id, SupplierPriceDownload.id.desc())
+    ).all()
     return templates.TemplateResponse(request=request, name="supplier_prices/history.html",
-                                      context={"batches": paginate(db, statement, page, scalars=False)})
+                                      context={"batches": paginate(db, statement, page, scalars=False),
+                                               "downloads": downloads, "successful_states": SUCCESS})
+
+
+@router.get("/descargas")
+def downloads_history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+    statement = (select(SupplierPriceDownload, Supplier.name)
+                 .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
+                 .order_by(SupplierPriceDownload.id.desc()))
+    return templates.TemplateResponse(request=request, name="supplier_prices/downloads.html",
+                                      context={"downloads": paginate(db, statement, page, scalars=False)})
 
 
 def upload_form(request, list_date, origin="", supplier=None, error=None, status_code=200):

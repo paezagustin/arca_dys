@@ -58,6 +58,14 @@ INSERT INTO pos_stations(id,name,token_hash,expires_at,login_failures)
   VALUES (md5('$sentinel-station')::uuid,'Puesto ficticio de restauración',repeat('7',64),now() + interval '1 day',0);
 INSERT INTO pos_catalog_status(station_id,report_seq,observed_at,catalog_revision,applied_at,pending_sales,pending_labels,received_at)
   SELECT id,7,now(),repeat('b',64),now() - interval '1 minute',2,3,now() FROM pos_stations;
+INSERT INTO users(username,password_hash,role) VALUES ('backup-csv','sin-acceso-sintetico','admin');
+INSERT INTO supplier_price_batches(id,supplier_id,list_date,uploaded_by,uploaded_at,origin,filename,sha256,encoding,state,row_count,candidate_count)
+  SELECT md5('$sentinel-csv')::uuid,suppliers.id,'2027-02-01',users.id,now(),'Descarga programada','lista.csv',
+    repeat('c',64),'utf-8','validated',1,1 FROM suppliers CROSS JOIN users;
+INSERT INTO supplier_price_downloads(supplier_id,batch_id,attempted_at,finished_at,state,message)
+  SELECT supplier_id,id,now(),now(),'imported','Lista guardada para revisión.' FROM supplier_price_batches;
+INSERT INTO supplier_price_downloads(supplier_id,attempted_at,finished_at,state,message)
+  SELECT id,now(),now(),'format_changed','Revisá el formato.' FROM suppliers;
 SQL
 output="$(sh /scripts/backup-db.sh)"
 printf '%s\n' "$output"
@@ -98,6 +106,8 @@ fi
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM restock_products WHERE external_id = '123' AND catalog_product_active AND catalog_category_id = 5")" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_catalog_sync WHERE watermark IS NOT NULL AND last_full_sync_at IS NOT NULL')" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pos_catalog_status JOIN pos_stations ON pos_stations.id = station_id WHERE report_seq = 7 AND catalog_revision = repeat('b',64) AND pending_sales = 2 AND pending_labels = 3 AND applied_at < observed_at AND observed_at = received_at")" = "1" ]
+[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM supplier_price_downloads JOIN supplier_price_batches ON batch_id = supplier_price_batches.id WHERE supplier_price_downloads.state = 'imported' AND filename = 'lista.csv'")" = "1" ]
+[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM supplier_price_downloads WHERE state = 'format_changed' AND batch_id IS NULL")" = "1" ]
 if psql -d "$restore_db" -v ON_ERROR_STOP=1 -c "INSERT INTO restock_needs
  (request_key,product_id,status,unit,notes,version,created_at,updated_at)
  SELECT md5('$sentinel-duplicate-need')::uuid::text,product_id,'pending','','',1,now(),now() FROM restock_needs" >/dev/null 2>&1; then
@@ -106,6 +116,7 @@ if psql -d "$restore_db" -v ON_ERROR_STOP=1 -c "INSERT INTO restock_needs
 fi
 printf 'Faltantes restaurados: vínculo preferido, solicitud activa única y dos intentos históricos conservados\n'
 printf 'Mostral restaurado: revisión aplicada, hora, secuencia y pendientes por puesto\n'
+printf 'Descargas de listas restauradas: intento con lote y aviso de cambio de formato\n'
 printf 'Sueldos restaurados: pago eliminado conservado, saldo vigente 500\n'
 printf 'Restauración comprobada: importe 12345.67 y revisión %s\n' "$revision"
 printf 'Fiados restaurados: saldo 7500, 2 movimientos, archivo anterior sin fecha inventada e inmutabilidad activa\n'

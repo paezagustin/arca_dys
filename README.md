@@ -83,7 +83,7 @@ La segunda prueba verifica backup custom, checksum y restauración de datos fict
 - [Fiados por persona](docs/FIADOS.md): opción A, búsqueda sin tildes,
   importes enteros, edición/baja trazables, celular/WhatsApp y revisión humana de los registros anteriores.
 - [Faltantes y pedidos a proveedores](docs/FALTANTES.md): alta rápida, asociaciones, recepción, historial y copia local del catálogo.
-- [Listas CSV de proveedores](docs/LISTAS_PROVEEDORES.md): carga privada, validación, historial y conservación del original.
+- [Listas CSV de proveedores](docs/LISTAS_PROVEEDORES.md): carga privada, descarga programada, validación e historial de originales.
 - [Validación ARM y operación](docs/OPERACION_RASPBERRY.md).
 - [PWA y HTTPS en la LAN](docs/PWA_LAN.md).
 - [Tecnologías y configuración](docs/TECNOLOGIAS_Y_CONFIGURACION.md): función,

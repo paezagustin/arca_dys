@@ -21,6 +21,7 @@ def isolated_data(monkeypatch):
     def blocked(*args, **kwargs):
         raise AssertionError("Las pruebas no pueden realizar llamadas HTTP externas")
     monkeypatch.setattr(requests.sessions.Session, "request", blocked)
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", blocked)
     statement = text("TRUNCATE " + ", ".join('"' + name + '"' for name in Base.metadata.tables) + " RESTART IDENTITY CASCADE")
     with engine.begin() as connection:
         connection.execute(statement)

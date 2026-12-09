@@ -201,6 +201,7 @@ original sin recrearlo. La exportación Adminer contiene estructura y no datos.
 | 0034_supplier_price_review | Decisión única por fila, con identidad estable para las aprobaciones que se enviarán a DYS. Conserva costo, precio esperado, precio final y origen de revisión. La reversión requiere que la tabla de decisiones esté vacía. |
 | 0035_supplier_price_publish | Cola transaccional de lotes DYS y operaciones por decisión con precio/revisión aprobados. Conserva el comprobante de DYS con sus resultados y revisión de catálogo. Reversión con el historial de publicaciones vacío. |
 | 0036_pos_catalog_status | Último reporte de revisión aplicada, contacto y cantidades pendientes por puesto. Los puestos existentes parten sin reporte. La reversión requiere que la tabla de reportes esté vacía. |
+| 0037_supplier_price_download | Historial de descargas programadas y vínculo al lote CSV cuando se guarda. La reversión requiere que el historial esté vacío. |
 | 0021_salary_deletion | Agrega deleted_at nullable a Sueldos. Conserva todos los valores y rechaza downgrade si reactivaría pagos eliminados. |
 | 0020_credit_person_names | Capitaliza cada palabra y recompone búsqueda, sin fusionar identidades ni modificar customer_credits. |
 | 0019_credit_local_phone | Celular argentino de 10 dígitos. Convierte únicamente 549+10 dígitos y rechaza formatos ambiguos sin cambios; CHECK de formato y versión incrementada al convertir. |

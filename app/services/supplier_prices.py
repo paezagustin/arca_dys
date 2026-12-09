@@ -133,9 +133,9 @@ def parse_price_list(content: bytes) -> ParsedList:
 
 def record_price_list(
     db: Session, *, supplier_id: int, list_date: date, uploaded_by: int,
-    origin: str, filename: str, content: bytes,
+    origin: str, filename: str, content: bytes, commit: bool = True,
 ) -> tuple[UUID, bool]:
-    """Devuelve el identificador del lote y si ya estaba guardado."""
+    """Devuelve el lote y si ya existía. El llamador puede confirmar con su propio historial."""
     if not content or len(content) > MAX_FILE_BYTES:
         raise ValueError("Elegí un CSV de hasta 2 MiB con contenido.")
     origin = origin.strip() or "Carga manual"
@@ -175,5 +175,6 @@ def record_price_list(
     db.execute(insert(SupplierPriceOriginal).values(batch_id=batch_id, content=content))
     if parsed.rows:
         db.execute(insert(SupplierPriceRow), [dict(asdict(row), batch_id=batch_id) for row in parsed.rows])
-    db.commit()
+    if commit:
+        db.commit()
     return batch_id, False

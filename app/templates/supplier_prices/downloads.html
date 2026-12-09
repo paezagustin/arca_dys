@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% block title %}Descargas de proveedores{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores', '/listas-de-proveedores'), ('Descargas', none)]) }}
+<div class="page-head business-heading">
+  <h1>Descargas de proveedores</h1>
+</div>
+<section class="card" aria-label="Historial de descargas">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Intentos de descarga">
+    <table>
+      <thead><tr><th>Proveedor</th><th>Intento</th><th>Resultado</th><th>Lote</th></tr></thead>
+      <tbody>
+      {% for attempt, supplier in downloads.items %}
+        <tr>
+          <th scope="row" class="wrap">{{ supplier }}</th>
+          <td>{{ attempt.attempted_at|local_date }}</td>
+          <td class="wrap">{{ attempt.message }}</td>
+          <td>{% if attempt.batch_id %}<a href="/listas-de-proveedores/{{ attempt.batch_id }}">Ver lote</a>{% else %}—{% endif %}</td>
+        </tr>
+      {% else %}<tr><td colspan="4" class="empty">Todavía no hay intentos de descarga.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(downloads) }}
+</section>
+{% endblock %}

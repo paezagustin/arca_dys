@@ -57,6 +57,25 @@ class SupplierPriceRow(Base):
     error = Column(String(360))
 
 
+class SupplierPriceDownload(Base):
+    __tablename__ = "supplier_price_downloads"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('imported', 'unchanged', 'authentication_required', 'format_changed', "
+            "'download_error', 'configuration_error')", name="ck_supplier_price_download_state",
+        ),
+        Index("ix_supplier_price_download_supplier", "supplier_id", "id"),
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"))
+    attempted_at = Column(DateTime(timezone=True), nullable=False)
+    finished_at = Column(DateTime(timezone=True), nullable=False)
+    state = Column(String(24), nullable=False)
+    message = Column(String(150), nullable=False)
+
+
 class SupplierCostRevision(Base):
     __tablename__ = "supplier_cost_revisions"
     __table_args__ = (
