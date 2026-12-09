@@ -181,9 +181,16 @@ docker compose exec -T arca python -m app.manage_mostral_pos import-recovery /de
   otros datos se rechaza y la importación se detiene. Las aplicadas antes del
   error quedan confirmadas; repetir el comando después de corregir el plan no
   las duplica.
-- Los turnos que faltan se reabren con su mismo ID y una hora de apertura que
-  cubre su primera operación. Hay que declarar su fondo con `--opening-cash`; si
-  falta, el comando lista los turnos y no modifica nada.
+- Cada turno faltante se reabre con su mismo ID al confirmar su primera
+  operación. Si esa operación falla, tampoco se guarda el turno. Hay que declarar
+  el fondo con `--opening-cash`. Si falta, el comando lista los turnos pendientes
+  antes de aplicar operaciones.
+- El plan registra la primera hora conocida y, cuando está disponible, la fecha
+  comercial. Si la primera operación conocida fue después de medianoche, la
+  apertura se estima al final de la fecha comercial registrada. La huella de
+  la apertura reconstruida es propia de la recuperación porque el plan no
+  contiene el comando original de apertura. Las ventas y los abonos conservan
+  la misma huella que calcula la API.
 - `pos_recovery_imports` guarda, por operación y turno reabierto, quién importó,
   cuándo, el motivo y la hora de la copia.
 - Después, la netbook sincroniza con su sesión nueva y recibe el recibo

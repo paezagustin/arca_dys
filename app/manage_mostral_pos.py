@@ -12,7 +12,7 @@ from app.services.mostral_pos_access import (
     Permission, provision_operator, provision_station, revoke_operator, revoke_station, update_operator,
 )
 from app.services.mostral_pos_cash import assign_station, create_cash_register
-from app.services.mostral_pos_recovery import RecoveryError, import_plan
+from app.services.mostral_pos_recovery import import_plan
 
 
 def _opening_cash(value):
