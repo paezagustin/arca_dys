@@ -58,6 +58,20 @@ INSERT INTO pos_stations(id,name,token_hash,expires_at,login_failures)
   VALUES (md5('$sentinel-station')::uuid,'Puesto ficticio de restauración',repeat('7',64),now() + interval '1 day',0);
 INSERT INTO pos_catalog_status(station_id,report_seq,observed_at,catalog_revision,applied_at,pending_sales,pending_labels,received_at)
   SELECT id,7,now(),repeat('b',64),now() - interval '1 minute',2,3,now() FROM pos_stations;
+INSERT INTO pos_operators(id,username,password_hash,permissions)
+  VALUES (md5('$sentinel-operator')::uuid,'operador-ficticio-backup','sin-acceso-sintetico',ARRAY['open_cash']);
+INSERT INTO pos_cash_registers(id,name)
+  VALUES (md5('$sentinel-register')::uuid,'Cajon ficticio de restauracion');
+INSERT INTO pos_operations(id,station_id,operator_id,occurred_at,command_hash,receipt)
+  SELECT md5('$sentinel-shift')::uuid,pos_stations.id,pos_operators.id,'2026-12-08 16:00:00+00',repeat('a',64),
+         jsonb_build_object('operation_id',md5('$sentinel-shift')::uuid,'operation_type','open_shift',
+                            'resource_id',md5('$sentinel-shift')::uuid,'received_at','2026-12-08T18:00:00Z')
+    FROM pos_stations CROSS JOIN pos_operators;
+INSERT INTO pos_cash_shifts(id,cash_register_id,opened_at,business_date,opening_cash)
+  VALUES (md5('$sentinel-shift')::uuid,md5('$sentinel-register')::uuid,'2026-12-08 16:00:00+00','2026-12-08',500);
+INSERT INTO pos_recovery_imports(operation_id,kind,cutoff,imported_by,note,imported_at)
+  VALUES (md5('$sentinel-shift')::uuid,'open_shift','2026-12-08 15:00:00+00','Encargada ficticia',
+          'Copia de prueba','2026-12-08 18:00:00+00');
 INSERT INTO users(username,password_hash,role) VALUES ('backup-csv','sin-acceso-sintetico','admin');
 INSERT INTO supplier_price_batches(id,supplier_id,list_date,uploaded_by,uploaded_at,origin,filename,sha256,encoding,state,row_count,candidate_count)
   SELECT md5('$sentinel-csv')::uuid,suppliers.id,'2027-02-01',users.id,now(),'Descarga programada','lista.csv',
@@ -106,6 +120,13 @@ fi
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM restock_products WHERE external_id = '123' AND catalog_product_active AND catalog_category_id = 5")" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_catalog_sync WHERE watermark IS NOT NULL AND last_full_sync_at IS NOT NULL')" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pos_catalog_status JOIN pos_stations ON pos_stations.id = station_id WHERE report_seq = 7 AND catalog_revision = repeat('b',64) AND pending_sales = 2 AND pending_labels = 3 AND applied_at < observed_at AND observed_at = received_at")" = "1" ]
+[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*)
+  FROM pos_recovery_imports JOIN pos_operations ON operation_id = pos_operations.id
+  JOIN pos_cash_shifts ON pos_cash_shifts.id = operation_id
+  WHERE operation_id = md5('$sentinel-shift')::uuid AND kind = 'open_shift'
+    AND cutoff = '2026-12-08 15:00:00+00' AND imported_at = '2026-12-08 18:00:00+00'
+    AND imported_by = 'Encargada ficticia' AND note = 'Copia de prueba'
+    AND opening_cash = 500 AND receipt->>'operation_type' = 'open_shift'")" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM supplier_price_downloads JOIN supplier_price_batches ON batch_id = supplier_price_batches.id WHERE supplier_price_downloads.state = 'imported' AND filename = 'lista.csv'")" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM supplier_price_downloads WHERE state = 'format_changed' AND batch_id IS NULL")" = "1" ]
 if psql -d "$restore_db" -v ON_ERROR_STOP=1 -c "INSERT INTO restock_needs
