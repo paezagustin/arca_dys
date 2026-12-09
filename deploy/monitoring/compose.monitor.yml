@@ -1,0 +1,28 @@
+# Monitor de Mostral POS en la Raspberry (RASPI-2). NO está activado.
+# Se suma al proyecto Compose existente de ARCA, en /home/pi/arca_dys:
+#   docker compose -f docker-compose.prod.yml -f deploy/monitoring/compose.monitor.yml up -d mostral-monitor
+# Requiere /etc/mostral-monitor/config.json y /etc/mostral-monitor/database_url (0600, fuera de Git).
+services:
+  mostral-monitor:
+    # La misma imagen de ARCA ya desplegada con las migraciones de Mostral POS (0036_pos_catalog_status o posterior).
+    image: ${ARCA_IMAGE:?Definí ARCA_IMAGE con la imagen de ARCA desplegada}
+    container_name: mostral_monitor
+    entrypoint:
+      - sh
+      - -c
+      - MOSTRAL_MONITOR_DATABASE_URL="$$(cat /run/mostral-monitor/database_url)" exec python /monitor/mostral_monitor.py
+    environment:
+      MOSTRAL_MONITOR_CONFIG: /run/mostral-monitor/config.json
+      MOSTRAL_MONITOR_STATE: /state/state.json
+    volumes:
+      - ./deploy/monitoring:/monitor:ro
+      - /etc/mostral-monitor:/run/mostral-monitor:ro
+      - mostral-monitor-state:/state
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    restart: unless-stopped
+    networks: [default]
+volumes:
+  mostral-monitor-state:

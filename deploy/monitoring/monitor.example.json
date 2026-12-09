@@ -1,0 +1,22 @@
+{
+  "push_base": "http://uptime_kuma:3001/api/push/",
+  "tokens": {
+    "servicios": "TOKEN-PUSH-SERVICIOS",
+    "latido": "TOKEN-PUSH-LATIDO",
+    "ultima_venta": "TOKEN-PUSH-ULTIMA-VENTA",
+    "cola": "TOKEN-PUSH-COLA",
+    "lotes": "TOKEN-PUSH-LOTES"
+  },
+  "http": [
+    {"name": "ARCA", "url": "http://fastapi_app:8000/health", "expect_json": {"status": "ok"}},
+    {"name": "Catálogo DYS (LAN)", "url": "http://192.168.0.80:8003/"},
+    {"name": "Mostrador DYS interno", "url": "https://192.168.0.80:8444/"},
+    {"name": "PWA ARCA (traefik)", "url": "https://192.168.0.80/"}
+  ],
+  "interval_s": 60,
+  "heartbeat_max_min": 10,
+  "sale_max_min": 180,
+  "queue_max_min": 15,
+  "publication_max_attempts": 3,
+  "http_timeout_s": 5
+}

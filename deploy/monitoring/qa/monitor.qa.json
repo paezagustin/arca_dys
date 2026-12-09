@@ -1,0 +1,14 @@
+{
+  "push_base": "http://receptor:3001/api/push/",
+  "tokens": {"servicios": "qa-servicios", "latido": "qa-latido", "ultima_venta": "qa-venta",
+             "cola": "qa-cola", "lotes": "qa-lotes"},
+  "http": [
+    {"name": "ARCA", "url": "http://arca:8000/health", "expect_json": {"status": "ok"}},
+    {"name": "Catálogo DYS", "url": "http://dys/"}
+  ],
+  "heartbeat_max_min": 10,
+  "sale_max_min": 180,
+  "queue_max_min": 0.05,
+  "publication_max_attempts": 3,
+  "http_timeout_s": 3
+}

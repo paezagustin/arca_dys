@@ -1,0 +1,60 @@
+# Réplica descartable de RASPI-2 en TechPaez. Datos ficticios, bases en memoria.
+name: raspi2-monitor-qa
+services:
+  arca-db:
+    image: postgres:17.8-alpine
+    environment:
+      POSTGRES_DB: arca_raspi2
+      POSTGRES_USER: arca_qa
+      POSTGRES_PASSWORD: ficticio-raspi2
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U arca_qa -d arca_raspi2]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [lan]
+  arca:
+    image: ${RASPI2_ARCA_IMAGE:-arca69-final-test:latest}
+    command: [sh, -c, "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    environment:
+      ENV: test
+      INTEGRATIONS_MODE: mock
+      ALLOW_LIVE_OPERATIONS: "false"
+      DATABASE_URL: postgresql://arca_qa:ficticio-raspi2@arca-db:5432/arca_raspi2
+    volumes:
+      - "${RASPI2_SOURCE}/app:/app/app:ro"
+      - "${RASPI2_SOURCE}/contracts:/app/contracts:ro"
+      - "${RASPI2_SOURCE}/migrations:/app/migrations:ro"
+    depends_on:
+      arca-db:
+        condition: service_healthy
+    networks: [lan]
+  dys:
+    image: nginx:1.28-alpine
+    networks: [lan]
+  receptor:
+    image: ${RASPI2_ARCA_IMAGE:-arca69-final-test:latest}
+    command: [python, /qa/push_receiver.py]
+    volumes:
+      - "${RASPI2_SOURCE}/deploy/monitoring/qa:/qa:ro"
+    networks: [lan]
+  monitor:
+    image: ${RASPI2_ARCA_IMAGE:-arca69-final-test:latest}
+    profiles: [monitor]
+    entrypoint: [python, /monitor/mostral_monitor.py]
+    environment:
+      MOSTRAL_MONITOR_CONFIG: /qa/monitor.qa.json
+      MOSTRAL_MONITOR_DATABASE_URL: postgresql://mostral_monitor:ficticio-lectura@arca-db:5432/arca_raspi2
+      MOSTRAL_MONITOR_STATE: /state/state.json
+    volumes:
+      - "${RASPI2_SOURCE}/deploy/monitoring:/monitor:ro"
+      - "${RASPI2_SOURCE}/deploy/monitoring/qa:/qa:ro"
+      - monitor-state:/state
+    networks: [lan]
+volumes:
+  monitor-state:
+networks:
+  # Red interna: sin salida a Internet, igual que la LAN durante un corte del proveedor.
+  lan:
+    internal: true
