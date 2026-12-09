@@ -224,27 +224,29 @@ def invalidate_checkpoint(db, shift_id, station_id):
                .values(invalidated_at=utcnow()))
 
 
-def station_sequences(shift_id):
-    return (select(PosSale.station_id, func.count().label("sale_count"),
-                   func.max(PosSale.station_sale_seq).label("last_sale_seq"))
-            .where(PosSale.shift_id == shift_id, ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
-            .group_by(PosSale.station_id).subquery())
-
-
-def station_checkpoints(db, shift_id):
-    sequences = station_sequences(shift_id)
-    return db.execute(
-        select(PosStation.id, PosStation.name, func.coalesce(sequences.c.sale_count, 0).label("sale_count"),
+def checkpoint_rows(shift_ids):
+    sequences = (select(PosSale.shift_id, PosSale.station_id, func.count().label("sale_count"),
+                        func.max(PosSale.station_sale_seq).label("last_sale_seq"))
+                 .where(PosSale.shift_id.in_(shift_ids), ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
+                 .group_by(PosSale.shift_id, PosSale.station_id).subquery())
+    return (
+        select(PosCashShiftStation.shift_id, PosStation.id, PosStation.name,
+               func.coalesce(sequences.c.sale_count, 0).label("sale_count"),
                func.coalesce(sequences.c.last_sale_seq, 0).label("last_sale_seq"),
                PosCashCheckpoint.last_sale_seq.label("reported_seq"), PosCashCheckpoint.pending_operations)
         .select_from(PosCashShiftStation)
         .join(PosStation, PosStation.id == PosCashShiftStation.station_id)
-        .outerjoin(sequences, sequences.c.station_id == PosStation.id)
+        .outerjoin(sequences, and_(sequences.c.station_id == PosStation.id,
+                                   sequences.c.shift_id == PosCashShiftStation.shift_id))
         .outerjoin(PosCashCheckpoint, and_(PosCashCheckpoint.station_id == PosStation.id,
-                                          PosCashCheckpoint.shift_id == shift_id,
+                                          PosCashCheckpoint.shift_id == PosCashShiftStation.shift_id,
                                           PosCashCheckpoint.invalidated_at.is_(None)))
-        .where(PosCashShiftStation.shift_id == shift_id).order_by(PosStation.name, PosStation.id)
-    ).all()
+        .where(PosCashShiftStation.shift_id.in_(shift_ids))
+    )
+
+
+def station_checkpoints(db, shift_id):
+    return db.execute(checkpoint_rows([shift_id]).order_by(PosStation.name, PosStation.id)).all()
 
 
 def checkpoint_ready(station):

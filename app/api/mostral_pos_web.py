@@ -1,4 +1,5 @@
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -7,19 +8,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.access import require_admin
-from app.core.database import get_db
+from app.core.database import engine, get_db
 from app.models.mostral_pos import PosCashRegister, PosCashShift, PosLateSale, PosOperator, PosStation
-from app.services.listings import paginate
+from app.services.listings import paginate, parse_filters
 from app.services.mostral_pos_cash import PosCashError
 from app.services.mostral_pos_catalog import (
     STATUS_LABELS, latest_publication, station_statuses, stations_needing_review,
 )
+from app.services.mostral_pos_history import GROUPS, KINDS, METHODS, HistoryFilters, read_history, read_operation
 from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_sales import reconcile_late_sale
 from app.web import templates
 from contracts.mostral_pos.v1.models import SaleCommand
 
 router = APIRouter(prefix="/caja-mostral", dependencies=[Depends(require_admin)])
+history_engine = engine.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
 
 
 @router.get("")
@@ -40,6 +43,40 @@ def list_station_statuses(request: Request, page: Annotated[int, Query(ge=1)] = 
         "publication": publication, "stations": paginate(db, statement, page, scalars=False),
         "status_labels": STATUS_LABELS,
     })
+
+
+@router.get("/ventas")
+def sales_history(
+    request: Request, desde: str | None = None, hasta: str | None = None,
+    puesto: str = "", operador: str = "",
+    por: Literal["day", "operator", "station", "method", "product", "category"] = "day",
+    page: Annotated[int, Query(ge=1)] = 1, group_page: Annotated[int, Query(ge=1)] = 1,
+    sync_page: Annotated[int, Query(ge=1)] = 1,
+):
+    try:
+        dates = parse_filters(start=desde, end=hasta)
+        filters = HistoryFilters(dates.start, dates.end, UUID(puesto) if puesto else None,
+                                 UUID(operador) if operador else None)
+    except ValueError:
+        raise HTTPException(422, "Revisá las fechas, el puesto y el operador.") from None
+    with Session(history_engine) as db:
+        context = read_history(db, filters, por, page=page, group_page=group_page, sync_page=sync_page)
+    return templates.TemplateResponse(request=request, name="mostral_sales_history.html", context={
+        **context, "filters": filters, "group": por, "groups": GROUPS, "kinds": KINDS, "methods": METHODS,
+    })
+
+
+@router.get("/ventas/{operation_id}")
+def sales_operation(request: Request, operation_id: UUID, correction_page: Annotated[int, Query(ge=1)] = 1):
+    history_query = urlencode([(name, value) for name, value in request.query_params.multi_items()
+                               if name != "correction_page"])
+    with Session(history_engine) as db:
+        detail = read_operation(db, operation_id, correction_page)
+        if detail is None:
+            raise HTTPException(404, "No encontramos esa operación confirmada.")
+        return templates.TemplateResponse(request=request, name="mostral_sale_operation.html",
+                                          context={**detail, "kinds": KINDS, "methods": METHODS,
+                                                   "history_query": history_query})
 
 
 def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, note=""):

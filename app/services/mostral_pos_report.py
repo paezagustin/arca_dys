@@ -3,7 +3,8 @@ from collections import defaultdict
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import case, func, literal, select, union_all
+from sqlalchemy import Uuid, case, cast, func, literal, null, select, union_all
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.credits import CreditMovement
 from app.models.mostral_pos import (
@@ -14,40 +15,50 @@ from app.services.mostral_pos_cash import PosCashError, checkpoint_ready, shift_
 from contracts.mostral_pos.v1.models import CashOperatorReport, CashShiftReport, CashStationReport, CashTotals
 
 
-def _source(model, shift_id, station, **amounts):
-    return (select(station.label("station_id"), PosOperation.operator_id,
+def _source(model, shift_ids, kind, amount, **amounts):
+    station = getattr(model, "station_id", PosOperation.station_id)
+    return (select(model.id, model.shift_id, station.label("station_id"), PosOperation.operator_id,
+                   PosOperation.occurred_at, kind.label("kind"), amount.label("amount"),
+                   getattr(model, "snapshot", cast(null(), JSONB)).label("snapshot"),
+                   getattr(model, "sale_id", cast(null(), Uuid)).label("sale_id"),
                    *(amounts.get(key, literal(0)).label(key) for key in CashTotals.model_fields))
-            .select_from(model).join(PosOperation, PosOperation.id == model.id).where(model.shift_id == shift_id))
+            .select_from(model).join(PosOperation, PosOperation.id == model.id).where(model.shift_id.in_(shift_ids)))
 
 
-def _amounts(db, shift_id):
+def cash_ledger(shift_ids):
     debt = func.coalesce(CreditMovement.delta, 0)
     is_late = PosLateSale.id.is_not(None)
     sales = _source(
-        PosSale, shift_id, PosSale.station_id, sales_net=PosSale.total, cash_sales=PosSale.cash_amount,
+        PosSale, shift_ids, literal("sale"), PosSale.total, sales_net=PosSale.total, cash_sales=PosSale.cash_amount,
         electronic_sales=PosSale.total - PosSale.cash_amount - debt, new_debt=debt,
         late_sales=case((is_late, PosSale.total), else_=0), late_cash=case((is_late, PosSale.cash_amount), else_=0),
     ).outerjoin(CreditMovement, CreditMovement.pos_operation_id == PosSale.id).outerjoin(
         PosLateSale, PosLateSale.id == PosSale.id)
     collections = _source(
-        PosCreditPayment, shift_id, PosCreditPayment.station_id, debt_collections=PosCreditPayment.amount,
+        PosCreditPayment, shift_ids, literal("collection"), PosCreditPayment.amount,
+        debt_collections=PosCreditPayment.amount,
         cash_collections=PosCreditPayment.cash_amount,
         electronic_collections=PosCreditPayment.amount - PosCreditPayment.cash_amount,
     )
     movements = _source(
-        PosCashMovement, shift_id, PosOperation.station_id,
+        PosCashMovement, shift_ids, PosCashMovement.kind, PosCashMovement.amount,
         deposits=case((PosCashMovement.kind == "deposit", PosCashMovement.amount), else_=0),
         withdrawals=case((PosCashMovement.kind == "withdrawal", PosCashMovement.amount), else_=0),
         supplier_withdrawals=case((PosCashMovement.expense_id.is_not(None), PosCashMovement.amount), else_=0),
     )
     corrections = _source(
-        PosSaleCorrection, shift_id, PosSaleCorrection.station_id, sales_net=-PosSaleCorrection.amount,
+        PosSaleCorrection, shift_ids, PosSaleCorrection.kind, PosSaleCorrection.amount,
+        sales_net=-PosSaleCorrection.amount,
         voids=case((PosSaleCorrection.kind == "void", PosSaleCorrection.amount), else_=0),
         returns=case((PosSaleCorrection.kind == "return", PosSaleCorrection.amount), else_=0),
         cash_refunds=PosSaleCorrection.cash_refund, mp_refunds=PosSaleCorrection.mp_refund,
         debt_reductions=PosSaleCorrection.debt_reduction,
     )
-    amounts = union_all(sales, collections, movements, corrections).subquery()
+    return union_all(sales, collections, movements, corrections)
+
+
+def _amounts(db, shift_id):
+    amounts = cash_ledger([shift_id]).subquery()
     return db.execute(
         select(amounts.c.station_id, amounts.c.operator_id, PosOperator.username,
                *(func.sum(amounts.c[key]).label(key) for key in CashTotals.model_fields))

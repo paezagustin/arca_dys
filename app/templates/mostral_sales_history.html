@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, metric_card, pager with context %}
+{% set history_url = '/caja-mostral/ventas' %}
+{% set cash_columns = [('debt_collections', 'Cobros de deuda'), ('new_debt', 'Fiado nuevo'),
+                       ('debt_reductions', 'Reducción de deuda'), ('deposits', 'Ingresos de caja'),
+                       ('withdrawals', 'Retiros de caja')] %}
+{% set group_fields = {'method': [('collections', 'Cobros de deuda')], 'product': [], 'category': []} %}
+{% set fields = [('gross', 'Ventas brutas'), ('returns', 'Devoluciones'), ('voids', 'Anulaciones'),
+                 ('net', 'Ventas netas')] + group_fields.get(group, cash_columns) %}
+{% block title %}Ventas Mostral{% endblock %}
+{% block content %}
+{{ breadcrumb([('Caja Mostral', '/caja-mostral'), ('Ventas Mostral', none)]) }}
+<div class="page-head">
+  <h1>Ventas Mostral</h1>
+  <a class="button quiet" href="#historial">Ver operaciones</a>
+</div>
+<section class="card filters" aria-labelledby="mostral-filters">
+  <h2 id="mostral-filters">Fecha comercial y filtros</h2>
+  <form action="{{ history_url }}" method="get" data-report-filter data-auto-filter="open-range">
+    <div class="field"><label for="desde">Desde</label><input id="desde" name="desde" type="date" value="{{ filters.start or '' }}"></div>
+    <div class="field"><label for="hasta">Hasta</label><input id="hasta" name="hasta" type="date" value="{{ filters.end or '' }}"></div>
+    <div class="field">
+      <label for="puesto">Puesto</label>
+      <select id="puesto" name="puesto"><option value="">Todos</option>
+        {% for id, name in stations %}<option value="{{ id }}"{% if id == filters.station %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="operador">Operador</label>
+      <select id="operador" name="operador"><option value="">Todos</option>
+        {% for id, name in operators %}<option value="{{ id }}"{% if id == filters.operator %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="por">Desglosar por</label>
+      <select id="por" name="por">
+        {% for value, label in groups.items() %}<option value="{{ value }}"{% if value == group %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="actions"><button>Buscar</button><a class="button quiet" href="{{ history_url }}" data-report-link>Limpiar</a></div>
+  </form>
+</section>
+
+<section data-report-results="sync" aria-label="Sincronización de puestos">
+  {% if synchronization.total %}
+  <details class="card filters mostral-sync" open>
+    <summary class="notice warning">Hay puestos con operaciones por sincronizar o confirmar</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Puestos por confirmar"><table>
+      <thead><tr><th>Puesto y turno</th><th>Estado</th></tr></thead>
+      <tbody>{% for row in synchronization.items %}
+        <tr><th scope="row" class="wrap">{{ row.name }}<br>
+          <a href="/caja-mostral/{{ row.shift_id }}" aria-label="Ver turno del {{ row.business_date|local_date }} en {{ row.name }}">{{ row.business_date|local_date }}</a></th>
+          <td class="wrap">{% if row.gaps %}Secuencia incompleta. {% endif %}
+            {% if row.pending_operations %}{{ row.pending_operations }} por sincronizar. {% endif %}
+            {% if row.late_sales %}{{ row.late_sales }} por conciliar. {% endif %}
+            {% if row.unconfirmed and not row.gaps and not row.pending_operations %}Confirmación pendiente.{% endif %}
+          </td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% if synchronization.pages > 1 %}{{ pager(synchronization, 'sync_page') }}{% endif %}
+  </details>
+  {% endif %}
+</section>
+
+<section data-report-results="totals" aria-label="Totales de ventas">
+  <div class="grid metrics">
+    {{ metric_card('Ventas brutas', totals.gross|exact_money, key='gross') }}
+    {{ metric_card('Devoluciones y anulaciones', (totals.returns + totals.voids)|exact_money, key='corrections') }}
+    {{ metric_card('Ventas netas', totals.sales_net|exact_money, key='net') }}
+  </div>
+  <details class="card filters">
+    <summary>Fiados, cobros de deuda y movimientos de caja</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Fiados y caja"><table>
+      <thead><tr><th>Concepto</th><th>Importe</th></tr></thead>
+      <tbody>
+      {% for key, label in [('new_debt', 'Fiado nuevo'), ('debt_reductions', 'Reducción de deuda'),
+          ('debt_collections', 'Cobros de deuda'), ('cash_collections', 'De cobros de deuda, efectivo'),
+          ('electronic_collections', 'De cobros de deuda, electrónicos'),
+          ('deposits', 'Ingresos de caja'), ('withdrawals', 'Retiros de caja'),
+          ('supplier_withdrawals', 'De retiros de caja, a proveedores'),
+          ('cash_sales', 'Ventas en efectivo'), ('cash_refunds', 'Reintegros en efectivo'),
+          ('mp_refunds', 'Reintegros Mercado Pago'), ('late_sales', 'Ventas tardías conciliadas')] %}
+        <tr><th scope="row" class="wrap">{{ label }}</th><td class="money" data-total="{{ key }}">{{ totals[key]|exact_money }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+</section>
+
+<section class="card" data-report-results="group" aria-labelledby="mostral-breakdown">
+  <h2 id="mostral-breakdown">Por {{ groups[group]|lower }}</h2>
+  {% if group == 'category' %}
+    <p class="muted">La venta libre conserva su rubro original. Para los productos se muestra el rubro de la copia actual del catálogo, cuando está disponible.</p>
+  {% elif group == 'method' %}
+    <p class="muted">Las devoluciones y anulaciones se imputan al medio del cobro original. El detalle muestra cómo se reintegró cada importe.</p>
+  {% endif %}
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="mostral-breakdown"><table>
+    <thead><tr><th scope="col">{{ groups[group] }}</th>
+      {% if group == 'product' %}<th scope="col">Cantidad neta</th>{% endif %}
+      {% if group == 'category' %}<th scope="col">Origen del rubro</th>{% endif %}
+      {% for key, label in fields %}<th scope="col">{{ label }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>{% for row in breakdown.items %}
+      <tr><th scope="row" class="wrap">{% if group == 'day' %}{{ row.label|local_date }}
+        {% elif group == 'method' %}{{ methods[row.label] }}
+        {% else %}{{ row.label }}{% endif %}
+        {% if group == 'product' %}<br><small class="muted">ID {{ row.presentation }}</small>{% endif %}
+      </th>
+        {% if group == 'product' %}<td>{{ row.quantity }} {{ 'g' if row.line_kind == 'weight' else 'u.' }}</td>{% endif %}
+        {% if group == 'category' %}<td>{{ row.source }}</td>{% endif %}
+        {% for key, label in fields %}<td class="money">{{ row[key]|exact_money }}</td>{% endfor %}
+      </tr>
+    {% else %}<tr><td colspan="{{ fields|length + (2 if group in ('product', 'category') else 1) }}" class="empty">Sin datos para este desglose.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% if breakdown.pages > 1 %}{{ pager(breakdown, 'group_page') }}{% endif %}
+</section>
+
+<section class="card" data-report-results="page" id="historial" aria-labelledby="mostral-operations">
+  <h2 id="mostral-operations">Historial de operaciones</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="mostral-operations"><table>
+    <thead><tr><th>Operación</th><th>Importe</th><th>Fecha comercial</th><th>Puesto</th><th>Operador</th></tr></thead>
+    <tbody>{% for row in operations.items %}
+      <tr><th scope="row"><a href="{{ history_url }}/{{ row.id }}{% if request.url.query %}?{{ request.url.query }}{% endif %}"
+                             aria-label="{{ kinds[row.kind] }} del {{ row.occurred_at|local_date }} por {{ row.amount|exact_money }} en {{ row.station }}">
+        {{ kinds[row.kind] }}</a>{% if row.late_sales %}<br><small class="muted">Conciliada</small>{% endif %}</th>
+        <td class="money">{{ (-row.amount if row.kind in ('return', 'void', 'withdrawal') else row.amount)|exact_money }}</td>
+        <td>{{ row.business_date|local_date }}</td>
+        <td>{{ row.station }}</td><td>{{ row.operator }}</td>
+      </tr>
+    {% else %}<tr><td colspan="5" class="empty">Sin operaciones confirmadas para estos filtros.</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% if operations.pages > 1 %}{{ pager(operations) }}{% endif %}
+</section>
+{% endblock %}

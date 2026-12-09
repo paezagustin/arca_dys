@@ -17,7 +17,10 @@
 {% block title %}Turno · {{ register.name }}{% endblock %}
 {% block content %}
 {{ breadcrumb([('Caja Mostral', '/caja-mostral'), (register.name, none)]) }}
-<div class="page-head"><h1>{{ register.name }} · {{ shift.business_date|local_date }}</h1></div>
+<div class="page-head">
+  <h1>{{ register.name }} · {{ shift.business_date|local_date }}</h1>
+  <a class="button quiet" href="/caja-mostral/ventas?desde={{ shift.business_date }}&amp;hasta={{ shift.business_date }}">Ventas del día comercial</a>
+</div>
 <p>Abierto {{ shift.opened_at|local_date }}{% if report.closed_at %} · Cerrado {{ report.closed_at|local_date }}{% if report.closed_by %} por {{ report.closed_by }}{% endif %}{% endif %}</p>
 <div class="grid">
   {{ metric_card('Fondo inicial', shift.opening_cash|exact_money) }}

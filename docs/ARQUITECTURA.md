@@ -99,6 +99,17 @@ cuenta de Fiados usa un movimiento negativo propio para reducir deuda, y
 protege el efectivo de abonos usados como respaldo de reintegros. Los pagos y
 comprobantes originales conservan su historial.
 
+**Ventas Mostral** agrega la consulta administrativa por fecha comercial.
+El tablero comparte el diario SQL del cierre, y sus totales, paginación y
+diagnóstico de puestos se leen en una transacción de sólo lectura con snapshot
+estable. Los desgloses por cobro y presentación expanden los snapshots
+confirmados. Una corrección toma presentación y medio originales, pero se
+atribuye al turno, puesto y operador que la registró. El rubro histórico de la
+venta libre está en su línea. El rubro de artículo se identifica como actual
+cuando se encuentra la presentación en la copia local de DYS. Los reportes
+usan los checkpoints del turno y el registro de ventas tardías para indicar
+pendientes de confirmación y conciliación.
+
 Cada puesto autenticado con permiso de venta puede informar su revisión
 instalada, hora de aplicación y cantidades pendientes. `pos_catalog_status`
 conserva una fila por puesto y acepta reemplazarla sólo con una secuencia

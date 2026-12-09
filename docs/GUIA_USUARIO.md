@@ -97,6 +97,30 @@ Exportar Excel descarga la hoja de ingresos y egresos del período, con sus seis
 columnas originales, además de las hojas Ventas y Sueldos del mismo período. Varias compras de un día ocupan filas adicionales sin repetir
 la venta. Si un egreso antiguo no tiene tipo, editarlo antes de exportar.
 
+## Ventas Mostral
+
+Con una cuenta administradora, abrí **Caja Mostral → Ventas Mostral** desde la PC
+o el celular. El tablero abre en el día comercial de Buenos Aires. Elegí un
+rango y, si corresponde, un puesto o un operador. **Desglosar por** permite ver
+los importes por día, operador, puesto, medio de pago, presentación o rubro.
+En **Historial de operaciones**, abrí el nombre de una operación para ver sus
+artículos, precio aplicado, cobros o reintegros. La devolución enlaza su venta
+original y aparece en la fecha comercial del turno que la atendió.
+
+Las ventas netas descuentan devoluciones y anulaciones. Los fiados nuevos, las
+reducciones de deuda, los abonos y los movimientos manuales se consultan en su
+propio bloque. El desglose por medio aplica cada corrección al cobro original
+y el detalle muestra el reintegro efectivo. El desglose por presentación
+conserva gramos y unidades por separado. En **Rubro**, la venta libre conserva
+su categoría original y los artículos muestran la clasificación de la copia
+actual del catálogo, cuando existe. Los precios de la venta quedan registrados.
+
+Si hay puestos pendientes, el aviso identifica el turno y la confirmación
+faltante, la cola declarada, la secuencia incompleta o las ventas tardías por
+conciliar. El estado corresponde al puesto completo, incluso al filtrar por
+operador. Una venta tardía confirmada se incorpora al tablero y a los totales
+del turno. El efectivo esperado del arqueo cerrado conserva su valor original.
+
 ## Faltantes y pedidos
 En Faltantes escribí el nombre o código de barras y elegí una sugerencia.
 Registrar faltante agrega el producto a la lista compartida. Si no existe,

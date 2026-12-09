@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% set history_url = '/caja-mostral/ventas' %}
+{% set query = '?' ~ history_query if history_query else '' %}
+{% set title = kinds[operation.kind] %}
+{% macro payment_list(payments) %}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Medios de pago"><table>
+  <thead><tr><th>Medio</th><th>Importe</th><th>Detalle</th></tr></thead>
+  <tbody>{% for payment in payments %}
+    <tr><th scope="row">{{ methods[payment.method] }}</th><td class="money">{{ payment.amount|exact_money }}</td>
+      <td class="wrap">{% if payment.method == 'cash' %}
+        Recibido {{ payment.tendered|exact_money }} · Vuelto {{ payment.change|exact_money }}
+        {% elif payment.confirmation_reference is defined %}{{ payment.confirmation_reference }}{% else %}—{% endif %}
+      </td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endmacro %}
+{% macro line_description(line) %}
+  {{ line.description }}{% if line.kind == 'open' %}<br><small class="muted">Venta libre · {{ line.category }}</small>
+  {% else %}<br><small class="muted">Presentación {{ line.presentation_id }}</small>{% endif %}
+{% endmacro %}
+{% macro line_quantity(line, quantity) %}
+  {% if line.kind == 'weight' %}{{ quantity }} g{% elif line.kind == 'unit' %}{{ quantity }} u.{% else %}—{% endif %}
+{% endmacro %}
+{% block title %}{{ title }} · Ventas Mostral{% endblock %}
+{% block content %}
+{{ breadcrumb([('Caja Mostral', '/caja-mostral'), ('Ventas Mostral', history_url ~ query ~ '#historial'), (title, none)]) }}
+<div class="page-head"><h1>{{ title }}</h1></div>
+<section class="card" aria-label="Datos de la operación">
+  <dl class="grid mostral-operation-data">
+    <div><dt>Importe</dt><dd class="money">{{ operation.amount|exact_money }}</dd></div>
+    <div><dt>Fecha comercial</dt><dd><a href="/caja-mostral/{{ operation.shift_id }}">{{ operation.business_date|local_date }}</a></dd></div>
+    <div><dt>Hora de operación</dt><dd>{{ operation.occurred_at|local_date }}</dd></div>
+    <div><dt>Puesto</dt><dd>{{ operation.station }}</dd></div>
+    <div><dt>Operador</dt><dd>{{ operation.operator }}</dd></div>
+    <div class="full-width"><dt>ID de operación</dt><dd>{{ operation.id }}</dd></div>
+    {% if operation.late_sales %}<div><dt>Estado</dt><dd>Venta tardía conciliada</dd></div>{% endif %}
+  </dl>
+</section>
+
+{% if sale is defined %}
+<section class="card">
+  <h2>Detalle de la venta</h2>
+  <p>Venta {{ sale.station_sale_seq }} · Revisión de catálogo <span class="wrap">{{ sale.catalog_revision }}</span></p>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Líneas de venta"><table>
+    <thead><tr><th>Artículo</th><th>Cantidad</th><th>Precio aplicado</th><th>Importe</th></tr></thead>
+    <tbody>{% for line in sale.lines %}
+      <tr><th scope="row" class="wrap">{{ line_description(line) }}</th>
+        <td>{{ line_quantity(line, line.net_grams if line.kind == 'weight' else line.units) }}</td>
+        <td class="money">{% if line.kind == 'weight' %}{{ line.reference_price|exact_money }} / {{ line.price_basis_grams }} g
+          {% elif line.kind == 'unit' %}{{ line.reference_price|exact_money }} / u.{% else %}—{% endif %}</td>
+        <td class="money">{{ line.amount|exact_money }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>Cobro y fiado</h2>
+  {% if sale.customer_id %}<p><a href="/fiados/{{ sale.customer_id }}">Cuenta de Fiados {{ sale.customer_id }}</a></p>{% endif %}
+  {{ payment_list(sale.payments) }}
+</section>
+{% if corrections.total %}
+<section class="card">
+  <h2>Devoluciones y anulaciones de esta venta</h2>
+  <ul>{% for row in corrections.items %}
+    <li><a href="{{ history_url }}/{{ row.id }}{{ query }}">{{ kinds[row.kind] }} del {{ row.occurred_at|local_date }} · {{ row.amount|exact_money }}</a></li>
+  {% endfor %}</ul>
+  {% if corrections.pages > 1 %}{{ pager(corrections, 'correction_page') }}{% endif %}
+</section>
+{% endif %}
+
+{% elif correction is defined %}
+<section class="card">
+  <h2>Detalle de la corrección</h2>
+  <p>{{ correction.correction.reason }}</p>
+  <p><a href="{{ history_url }}/{{ original.operation_id }}{{ query }}">Ver venta original</a></p>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Líneas corregidas"><table>
+    <thead><tr><th>Artículo</th><th>Cantidad devuelta</th><th>Importe</th></tr></thead>
+    <tbody>{% for item in correction.lines %}
+      {% set line = original.lines[item.line_no - 1] %}
+      <tr><th scope="row" class="wrap">{{ line_description(line) }}</th><td>{{ line_quantity(line, item.quantity) }}</td>
+        <td class="money">{{ item.amount|exact_money }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>Reintegros y reducción de deuda</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Importes de la corrección"><table>
+    <thead><tr><th>Concepto</th><th>Importe</th></tr></thead>
+    <tbody>{% for label, amount in [('Reintegro en efectivo', correction.cash_refund),
+        ('Reintegro Mercado Pago', correction.mp_refund), ('Reducción de deuda', correction.debt_reduction)] %}
+      <tr><th scope="row" class="wrap">{{ label }}</th><td class="money">{{ amount|exact_money }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% for part in correction.correction.allocations if part.credit_payment_id %}
+    <p>{{ part.amount|exact_money }} de <a href="{{ history_url }}/{{ part.credit_payment_id }}{{ query }}">un abono de Fiados</a>.</p>
+  {% endfor %}
+  {% if correction.fiscal_review_required %}<p class="notice warning">Esta corrección requiere revisión fiscal.</p>{% endif %}
+</section>
+
+{% elif collection is defined %}
+<section class="card">
+  <h2>Detalle del abono</h2>
+  <p><a href="/fiados/{{ collection.customer_id }}">Cuenta de Fiados {{ collection.customer_id }}</a></p>
+  {{ payment_list(collection.payments) }}
+</section>
+
+{% else %}
+<section class="card">
+  <h2>Detalle del movimiento</h2>
+  <p>{{ movement.reason }}</p>
+  {% if movement.expense_id %}<p>Egreso asociado de Gestión · {{ movement.expense_id }}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

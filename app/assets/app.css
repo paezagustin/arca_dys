@@ -971,6 +971,16 @@ input[readonly] { background: var(--ground) !important; font-weight: 600; }
 .mostral-stations td small { display:block; margin-top:5px; color:var(--muted); }
 .mostral-stations .catalog-current { background:#e8f4ec; color:var(--ok); }
 .mostral-stations .catalog-review { background:#fff8db; color:#735610; }
+.mostral-sync > summary { margin:0; }
+.mostral-sync > .table-wrap { margin-top:12px; }
+.mostral-operation-data {
+  grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));
+  gap:12px 20px;
+  margin:0;
+}
+.mostral-operation-data dt { color:var(--muted); font-size:0.875rem; }
+.mostral-operation-data dd { margin:4px 0 0; font-weight:650; overflow-wrap:anywhere; }
+.mostral-operation-data .money { text-align:start; white-space:nowrap; }
 .table-wrap .edit-column,
 .table-wrap table:has(.edit-column) > tbody > tr > td:first-child:not([colspan]) {
   position:sticky;
