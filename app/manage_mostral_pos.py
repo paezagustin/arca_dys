@@ -12,6 +12,14 @@ from app.services.mostral_pos_access import (
     Permission, provision_operator, provision_station, revoke_operator, revoke_station, update_operator,
 )
 from app.services.mostral_pos_cash import assign_station, create_cash_register
+from app.services.mostral_pos_recovery import RecoveryError, import_plan
+
+
+def _opening_cash(value):
+    shift, separator, amount = value.partition("=")
+    if not separator:
+        raise argparse.ArgumentTypeError("Usá TURNO=IMPORTE, por ejemplo 3f2c...=500")
+    return shift.strip(), amount.strip()
 
 
 def _password():
@@ -41,6 +49,13 @@ def main():
     for subcommand in (create, permissions):
         subcommand.add_argument("permissions", type=Permission, metavar="PERMISO", nargs="*",
                                 help=", ".join(Permission))
+    recovery = subcommands.add_parser(
+        "import-recovery", help="Importa el plan que exporta Mostral después de restaurar ARCA desde una copia")
+    recovery.add_argument("plan", help="Archivo JSON exportado por la netbook (formato mostral-recovery/1)")
+    recovery.add_argument("--by", required=True, help="Persona que autoriza la importación")
+    recovery.add_argument("--note", required=True, help="Motivo, por ejemplo la copia restaurada")
+    recovery.add_argument("--opening-cash", type=_opening_cash, action="append", default=[], metavar="TURNO=IMPORTE",
+                          help="Fondo de apertura declarado para cada turno que falta en la copia")
     args = parser.parse_args()
 
     try:
@@ -71,6 +86,12 @@ def main():
             elif args.action == "revoke-operator":
                 revoke_operator(db, args.identity)
                 print("Operador y sesiones revocados.")
+            elif args.action == "import-recovery":
+                with open(args.plan, encoding="utf-8") as plan:
+                    result = import_plan(db, plan.read(), imported_by=args.by, note=args.note,
+                                         opening_cash=dict(args.opening_cash))
+                print("Recuperación: {shifts_reopened} turnos reabiertos, {imported} operaciones importadas, "
+                      "{present} ya estaban en ARCA.".format(**result.as_dict()))
     except IntegrityError:
         parser.exit(1, "No se guardó el cambio. Revisá si el nombre o el usuario ya existe.\n")
     except ValueError as error:

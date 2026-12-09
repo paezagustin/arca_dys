@@ -242,3 +242,17 @@ class PosLateSale(Base):
     resolved_at = Column(DateTime(timezone=True))
     resolved_by = Column(Integer, ForeignKey("users.id"))
     resolution_note = Column(String(200))
+
+
+class PosRecoveryImport(Base):
+    """Auditoría de cada operación aplicada por la importación de recuperación (ARCA-71)."""
+    __tablename__ = "pos_recovery_imports"
+    __table_args__ = (
+        CheckConstraint("kind IN ('open_shift', 'sale', 'credit_payment')", name="ck_pos_recovery_imports_kind"),
+    )
+    operation_id = Column(Uuid, ForeignKey("pos_operations.id"), primary_key=True)
+    kind = Column(String(16), nullable=False)
+    cutoff = Column(DateTime(timezone=True), nullable=False)
+    imported_by = Column(String(80), nullable=False)
+    note = Column(String(200), nullable=False)
+    imported_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

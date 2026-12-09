@@ -138,6 +138,7 @@ sigue a `python -m app.manage_mostral_pos` por la acción correspondiente.
 | `create-register "Cajón de prueba"` | Registra un cajón físico y devuelve su UUID |
 | `assign-register UUID_PUESTO UUID_CAJÓN` | Asigna el puesto al cajón. Dos puestos pueden compartir el mismo UUID de cajón |
 | `unassign-register UUID_PUESTO` | Retira la asignación del puesto |
+| `import-recovery PLAN --by NOMBRE --note MOTIVO [--opening-cash TURNO=IMPORTE]` | Importa el plan de recuperación de una netbook después de restaurar una copia (ver abajo) |
 
 Configurá los puestos antes de abrir el turno. La consola admite cambios de
 asignación cuando los cajones involucrados están sin turno abierto. Los puestos
@@ -153,3 +154,44 @@ cuerpos de solicitudes quedan fuera de la auditoría. El downgrade se admite
 ```powershell
 docker compose -f docker-compose.test.yml run --build --rm test
 ```
+
+## Recuperación después de restaurar una copia
+
+Si ARCA vuelve desde una copia anterior, las netbooks conservan las ventas y los
+abonos confirmados después de la copia y las ventas que no llegaron a enviarse.
+El reenvío normal rechaza dos casos:
+
+- operaciones con hora anterior al inicio de la sesión con la que se reenvían
+  (las sesiones posteriores a la copia ya no existen);
+- operaciones de turnos abiertos después de la copia, porque ARCA no los tiene.
+
+Para esos casos, Mostral exporta un plan `mostral-recovery/1`
+(`mostrador.recovery.export_plan`) y una persona autorizada lo importa en la
+consola del servidor. No hay endpoint público.
+
+```sh
+docker compose exec -T arca python -m app.manage_mostral_pos import-recovery /dev/stdin \
+  --by "Nombre de quien autoriza" --note "Copia del 9/12 03:00" --opening-cash TURNO=IMPORTE < plan.json
+```
+
+- Cada operación se aplica con los mismos servicios de la API, con el puesto,
+  el operador y la hora originales. El puesto y el operador deben existir en la
+  copia, seguir vigentes y tener el permiso de la operación.
+- Una operación ya presente con la misma huella se cuenta como presente; con
+  otros datos se rechaza y la importación se detiene. Las aplicadas antes del
+  error quedan confirmadas; repetir el comando después de corregir el plan no
+  las duplica.
+- Los turnos que faltan se reabren con su mismo ID y una hora de apertura que
+  cubre su primera operación. Hay que declarar su fondo con `--opening-cash`; si
+  falta, el comando lista los turnos y no modifica nada.
+- `pos_recovery_imports` guarda, por operación y turno reabierto, quién importó,
+  cuándo, el motivo y la hora de la copia.
+- Después, la netbook sincroniza con su sesión nueva y recibe el recibo
+  importado de cada venta pendiente.
+- Si una venta pertenece a un turno que ya estaba cerrado en la copia, queda
+  como venta tardía y la importación se detiene en ella. Conciliala en Caja
+  Mostral y repetí el comando.
+- Movimientos, arqueos y cierres posteriores a la copia no viajan en el plan y
+  se vuelven a registrar a mano.
+
+Ensayo completo: `tests/techpaez_pos/restore.py` de Mostral (RPI-23 y ARCA-71).
