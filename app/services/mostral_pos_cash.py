@@ -1,6 +1,6 @@
 """Turnos de cajón físico y movimientos manuales de Mostral POS."""
 import json
-from datetime import UTC
+from datetime import UTC, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
@@ -208,11 +208,20 @@ def lock_member_shift(db, principal, shift_id):
     return shift
 
 
+# Netbook clocks drift: accept a small difference against the server, like catalog reports.
+CLOCK_SKEW = timedelta(minutes=2)
+
+
+def within_session(shift, principal, occurred_at, received_at):
+    start = max(shift.opened_at, principal.issued_at) - CLOCK_SKEW
+    return start <= occurred_at <= received_at + CLOCK_SKEW
+
+
 def lock_active_shift(db, principal, command, received_at):
     shift = lock_member_shift(db, principal, command.shift_id)
     if shift.closed_at is not None:
         raise PosCashError(409, "reconciliation_required", "El turno está cerrado. Conciliá la operación original.")
-    if not max(shift.opened_at, principal.issued_at) <= command.occurred_at <= received_at:
+    if not within_session(shift, principal, command.occurred_at, received_at):
         raise PosCashError(409, "reconciliation_required", "La hora de la operación queda fuera del turno o de la sesión.")
     return shift
 
@@ -266,7 +275,7 @@ def close_shift(db, principal, command, operation_id, received_at):
     shift = lock_member_shift(db, principal, command.shift_id)
     if shift.closed_at is not None:
         raise PosCashError(409, "shift_conflict", "El turno ya tiene un arqueo confirmado.")
-    if not max(shift.opened_at, principal.issued_at) <= command.occurred_at <= received_at:
+    if not within_session(shift, principal, command.occurred_at, received_at):
         raise PosCashError(409, "reconciliation_required", "Revisá la hora del cierre y la sesión del operador.")
     stations = station_checkpoints(db, shift.id)
     declared = {station.station_id: station.last_sale_seq for station in command.stations}

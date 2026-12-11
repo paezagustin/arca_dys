@@ -167,6 +167,8 @@ def test_sale_permission_scope_time_and_replay_after_shift_closes(pos, desks, id
     for time in (utcnow() - timedelta(days=1), utcnow() + timedelta(days=1)):
         response = pos.post(SALES, headers=seller.headers, json=command | {"occurred_at": time.isoformat()})
         assert response.status_code == 409 and response.json()["code"] == "reconciliation_required"
+    # A netbook clock a little ahead of the server is accepted.
+    command["occurred_at"] = (utcnow() + timedelta(seconds=30)).isoformat()
     success = pos.post(SALES, headers=seller.headers, json=command)
     assert success.status_code == 201
     sale_id = command["operation_id"]
