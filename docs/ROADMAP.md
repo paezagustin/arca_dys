@@ -267,3 +267,7 @@ neta si faltan costos. Verificar consultas contra detalle/importación.
 Ensayar build/funcionamiento en ARM, consumo, backup/restore y migraciones en copia;
 documentar publicación coordinada para Raspberry sin dos PostgreSQL sobre un volumen.
 No automatizar despliegue, CRON ni rotación de claves.
+
+## Listas de Cotillón Alberto · diciembre de 2026
+
+- ARCA-73 · Conector de sesión y descarga de XLS de Casa Alberto.

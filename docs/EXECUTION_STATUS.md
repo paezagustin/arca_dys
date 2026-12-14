@@ -872,3 +872,7 @@ confirmación de eliminación, tarjetas de Facturación y validación.
 Cada directorio de respaldo contiene `database.at-cut.sha256`, la imagen anterior
 `fastapi.before.tar` y la configuración efectiva del despliegue.
 [BookStack · Operación y acceso](http://raspberrypi5:6875/books/arca-dys/page/operacion-y-acceso).
+
+### ARCA-73 · Conector de sesión y descarga de XLS de Casa Alberto.
+
+13 pruebas sintéticas aprobadas en Python 3.14 y PostgreSQL 18.1 descartable en Windows. Docker no encontró el motor. Sin conexión al portal real.

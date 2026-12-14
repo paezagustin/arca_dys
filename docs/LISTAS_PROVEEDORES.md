@@ -254,3 +254,7 @@ esta revisión exige que el historial de publicaciones esté vacío.
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8
 [acceso]: https://www.cotilloncasaalberto.com.ar/pedido/login.php
+
+## Conector de Casa Alberto
+
+El conector usa `CASA_ALBERTO_USER` y `CASA_ALBERTO_PASSWORD` del entorno privado. Lee el formulario, conserva campos ocultos y cookies durante la sesión y exige una página restringida antes de descargar. Sólo acepta enlaces HTTPS del portal para CambiosPrecios, Precios o Bultos del día de Buenos Aires. Limita cada página a 512 KiB y el XLS a 6 MiB. En pruebas se inyecta una sesión sintética. Falta cotejar el formulario y las redirecciones con acceso autorizado.

@@ -1,0 +1,167 @@
+"""Portal mayorista. Una sesión efímera por consulta y ningún acceso a la base."""
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from html.parser import HTMLParser
+import os
+import re
+from time import monotonic
+from urllib.parse import parse_qs, urljoin, urlsplit
+from zoneinfo import ZoneInfo
+
+import requests
+from requests.cookies import extract_cookies_to_jar
+
+from app.core.config import ENV
+from app.services.supplier_price_download import DownloadProblem
+
+BASE = "https://www.cotilloncasaalberto.com.ar/pedido/"
+NAMES = {"cambios": "CambiosPrecios", "precios": "Precios", "bultos": "Bultos"}
+OLE = bytes.fromhex("d0 cf 11 e0 a1 b1 1a e1")
+MAX_XLS = 6 * 1024 * 1024
+MAX_HTML = 512 * 1024
+
+
+@dataclass(frozen=True)
+class Workbook:
+    filename: str
+    list_date: date
+    content: bytes = field(repr=False)
+
+
+def _auth_error():
+    return DownloadProblem("authentication_required", "Sesión vencida o credenciales de Casa Alberto rechazadas.")
+
+
+def _format_error():
+    return DownloadProblem("format_changed", "Cambió el formato de la página o del XLS de Casa Alberto.")
+
+
+def _local_url(base, path):
+    url = urljoin(base, path)
+    if not url.startswith(BASE) or "\\" in url or urlsplit(url).fragment:
+        raise _format_error()
+    return url
+
+
+class _Page(HTMLParser):
+    def __init__(self, content):
+        super().__init__()
+        self.links = []
+        self.forms = []
+        self.text = []
+        self.inputs = None
+        self.has_password = False
+        self.feed(content.decode("utf-8", errors="replace"))
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "a" and attrs.get("href"):
+            self.links.append(attrs["href"])
+        elif tag == "form":
+            self.inputs = []
+            self.forms.append((attrs.get("action") or "login.php", self.inputs))
+        elif tag == "input":
+            kind = (attrs.get("type") or "text").lower()
+            self.has_password |= kind == "password"
+            if self.inputs is not None and attrs.get("name"):
+                self.inputs.append((kind, attrs["name"], attrs.get("value") or ""))
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.inputs = None
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+    def login(self, user, password):
+        for action, fields in self.forms:
+            users = [name for kind, name, _ in fields if kind in {"text", "email", "tel", "number"}]
+            passwords = [name for kind, name, _ in fields if kind == "password"]
+            if len(users) == len(passwords) == 1:
+                data = {name: value for kind, name, value in fields if kind in {"hidden", "submit"}}
+                data.update({users[0]: user, passwords[0]: password})
+                return _local_url(BASE, action), data
+        raise _format_error()
+
+    def daily_link(self, kind, today):
+        if self.has_password:
+            raise _auth_error()
+        for link in self.links:
+            target = urlsplit(urljoin(BASE, link))
+            if target.path != "/pedido/descarga_bajar.php":
+                continue
+            query = parse_qs(target.query)
+            names = query.get("archivo", [])
+            if len(names) != 1 or len(query.get("hash", [])) != 1:
+                continue
+            match = re.fullmatch(NAMES[kind] + r"_([0-9]{8})_[0-9]+\.xls", names[0], re.I)
+            if match:
+                listed = datetime.strptime(match[1], "%d%m%Y").date()
+                if listed == today:
+                    return _local_url(BASE, link), names[0], listed
+        raise DownloadProblem("format_changed", "Falta el archivo del día de Casa Alberto o cambió su enlace.")
+
+
+def _request(session, deadline, url, *, data=None, limit=MAX_HTML):
+    for _ in range(4):
+        if monotonic() >= deadline:
+            raise requests.Timeout()
+        request = session.prepare_request(requests.Request(
+            "POST" if data else "GET", url, data=data, headers={"Accept-Encoding": "identity"},
+        ))
+        # Evitar que Session.send lea sin límite el cuerpo de una redirección.
+        with session.get_adapter(url).send(request, stream=True, timeout=(3, 6)) as response:
+            extract_cookies_to_jar(session.cookies, request, response.raw)
+            if response.status_code in (401, 403):
+                raise _auth_error()
+            if response.status_code in (301, 302, 303):
+                url = _local_url(url, response.headers.get("Location", ""))
+                if urlsplit(url).path.endswith("/login.php"):
+                    raise _auth_error()
+                data = None
+                continue
+            if response.status_code != 200:
+                raise requests.HTTPError()
+            if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise _format_error()
+            body = bytearray()
+            for chunk in response.iter_content(16384):
+                if monotonic() >= deadline:
+                    raise requests.Timeout()
+                if len(body) + len(chunk) > limit:
+                    raise _format_error()
+                body.extend(chunk)
+            return url, bytes(body)
+    raise _format_error()
+
+
+def download(kind, *, today=None, session_factory=None):
+    user = os.getenv("CASA_ALBERTO_USER", "").strip()
+    password = os.getenv("CASA_ALBERTO_PASSWORD", "")
+    if not user or not password or kind not in NAMES or (ENV != "production" and session_factory is None):
+        raise DownloadProblem("configuration_error", "Revisá el entorno y el acceso configurado para Casa Alberto.")
+    today = today or datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date()
+    deadline = monotonic() + 45
+    try:
+        with (session_factory or requests.Session)() as session:
+            session.trust_env = False
+            _, form = _request(session, deadline, BASE + "login.php")
+            url, data = _Page(form).login(user, password)
+            url, response = _request(session, deadline, url, data=data)
+            page = _Page(response)
+            restricted = any(urlsplit(path).path.endswith("index_restringido.php") for path in [url, *page.links])
+            if page.has_password or not (restricted or "mi cuenta" in " ".join(" ".join(page.text).lower().split())):
+                raise _auth_error()
+            _, files = _request(session, deadline, BASE + "descarga.php")
+            url, name, listed = _Page(files).daily_link(kind, today)
+            _, body = _request(session, deadline, url, limit=MAX_XLS)
+            if not body.startswith(OLE):
+                if _Page(body[:MAX_HTML]).has_password:
+                    raise _auth_error()
+                raise _format_error()
+            return Workbook(name, listed, body)
+    except requests.RequestException:
+        raise DownloadProblem("download_error", "No se pudo conectar con Casa Alberto o venció el tiempo.") from None
+    except (ValueError, AssertionError):
+        raise _format_error() from None
