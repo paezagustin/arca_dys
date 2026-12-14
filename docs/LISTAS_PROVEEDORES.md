@@ -258,3 +258,7 @@ esta revisión exige que el historial de publicaciones esté vacío.
 ## Conector de Casa Alberto
 
 El conector usa `CASA_ALBERTO_USER` y `CASA_ALBERTO_PASSWORD` del entorno privado. Lee el formulario, conserva campos ocultos y cookies durante la sesión y exige una página restringida antes de descargar. Sólo acepta enlaces HTTPS del portal para CambiosPrecios, Precios o Bultos del día de Buenos Aires. Limita cada página a 512 KiB y el XLS a 6 MiB. En pruebas se inyecta una sesión sintética. Falta cotejar el formulario y las redirecciones con acceso autorizado.
+
+### Formatos de Alberto
+
+`xlrd==2.0.2` lee el formato binario BIFF8 que openpyxl no admite. `xlwt` se usa sólo en desarrollo para generar libros ficticios en memoria. La conversión busca los títulos en la hoja correspondiente, omite separadores y secciones y rechaza estructuras inesperadas. Conserva los códigos de texto y el precio sin IVA por empaque. En Cambios conserva la última fecha por código, elimina repeticiones idénticas y separa los valores contradictorios. Las variantes viajan en la misma parte para que queden como conflictos en Observaciones. Cada parte lleva encabezado y respeta ambos límites del CSV.

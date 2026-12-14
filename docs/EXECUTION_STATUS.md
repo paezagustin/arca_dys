@@ -876,3 +876,7 @@ Cada directorio de respaldo contiene `database.at-cut.sha256`, la imagen anterio
 ### ARCA-73 · Conector de sesión y descarga de XLS de Casa Alberto.
 
 13 pruebas sintéticas aprobadas en Python 3.14 y PostgreSQL 18.1 descartable en Windows. Docker no encontró el motor. Sin conexión al portal real.
+
+### ARCA-74 · Normalización BIFF8 y partición de CSV por filas y tamaño.
+
+11 pruebas de libros sintéticos aprobadas en Windows, incluido el recorrido por parse_price_list. pip check aprobado y pip-audit sin hallazgos en requirements.txt. Sin archivos reales.
