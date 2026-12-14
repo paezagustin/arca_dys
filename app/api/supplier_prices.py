@@ -205,7 +205,7 @@ def review_form(
         selected = None
     if values is None:
         revision = cost.revision if cost else None
-        values = {"revision": str(revision.id) if revision else ""}
+        values = {"revision": str(revision.id) if revision else "", **supplier_costs.vat_defaults(supplier)}
         if amount is not None:
             values.update({field: format(getattr(revision, field).normalize(), "f")
                            for field in ("conversion", "discount_pct", "vat_pct", "freight")})
@@ -232,9 +232,15 @@ def review_form(
             ).limit(1)).first()
             markup = remembered[0].markup_pct if remembered else supplier_markups.DEFAULT_MARKUP
             suggestion = supplier_markups.calculate(amount, preview_markup if preview_markup is not None else markup)
+    current = supplier_price_review.current_prices([cost]).get(cost.product.id) if cost else None
+    rounded = supplier_price_review.rounded_price(suggestion)
+    merchandise = supplier_costs.cost_with_vat(row.list_cost, supplier, cost.revision if amount is not None else None)
     return templates.TemplateResponse(
         request=request, name="supplier_prices/review.html", status_code=status,
         context={"batch": batch, "row": row, "supplier": supplier, "cost": cost, "previous": previous,
+                 "merchandise": supplier_costs.cost_cents(merchandise), "rounded": rounded, "current": current,
+                 "difference": supplier_price_review.percent_change(current, rounded),
+                 "display_change": supplier_price_review.display_change,
                  "amount": supplier_costs.cost_cents(amount), "suggestions": suggestions[:20],
                  "more_suggestions": len(suggestions) > 20, "selected": selected,
                  "presentation_label": presentation_label, "vat_modes": supplier_costs.VAT_MODES, "values": values,
@@ -258,6 +264,8 @@ def approve_row(
 ):
     batch, row, supplier = row_context(db, batch_id, line)
     values = form.model_dump()
+    if not {"vat_mode", "vat_pct", "vat_recoverable"} & form.model_fields_set:
+        values.update(supplier_costs.vat_defaults(supplier))
     try:
         supplier_costs.approve_cost(db, batch, row, request.state.user.id, values)
         db.commit()

@@ -383,7 +383,7 @@ def test_remember_markup_by_presentation_across_lists_and_reset(client):
     assert approve(client, original, products["60"]).status_code == 303
     assert approve(client, other_presentation, products["61"]).status_code == 303
     default = client.get(original).text
-    assert all(text in default for text in ("$ 1.400,00", "28,57 %", "Sin aplicar"))
+    assert all(text in default for text in ("$ 1.400,00", "28,57 %", "Múltiplo de $100 hacia arriba"))
     assert "Presentación de prueba · unidad · DYS 60" in default
     form = markup_fields(client, original)
     assert submit_markup(client, original, form, "remember", "60").status_code == 303

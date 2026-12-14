@@ -275,3 +275,5 @@ No automatizar despliegue, CRON ni rotación de claves.
 - ARCA-74 · Normalización BIFF8 y partición de CSV por filas y tamaño.
 
 - ARCA-75 · Importación transaccional, XLS original e historial por partes.
+
+- ARCA-76 · IVA por proveedor, sugerencia a $100 y comparación con DYS.

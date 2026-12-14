@@ -139,15 +139,22 @@ hay un único proveedor activo, usa ese costo. Si hay varios, seleccioná
 explícitamente uno en Faltantes. La fila muestra cuál se usa y sólo calcula
 con ese proveedor.
 
-El recargo inicial es 40% sobre el costo efectivo. El precio sugerido resulta de
-multiplicar el costo por 1,40; el margen bruto se calcula sobre ese precio y
-resulta 28,57%. Los centavos se muestran a mitad hacia arriba. El redondeo
-comercial queda sin aplicar hasta definir su regla.
+El recargo inicial es 40% sobre costo. Antes de redondear, equivale a un
+margen bruto de 28,57% sobre venta. Se sugiere el siguiente múltiplo de $100
+hacia arriba, conservando el precio si ya es múltiplo. Por ejemplo, $4.614,73
+más 21% de IVA por una unidad da $5.583,82 visibles. Aplicar 40% sin recortar
+la precisión intermedia y redondear al final da $7.900.
+
+Para Alberto se preselecciona IVA adicional del 21% que integra el costo.
+Se usa el ID configurado y, si falta, el nombre exacto Cotillón Alberto
+normalizado. Cada equivalencia permite cambiar el tratamiento y la alícuota.
+Las condiciones guardadas tienen prioridad. **Costo + IVA** muestra la
+mercadería con descuento e IVA computable antes de flete y conversión.
 
 **Usar solo esta vez** recalcula la vista con el porcentaje ingresado.
 **Guardar** confirma un cambio de recargo para esa presentación, incluso si
 después se elige otro proveedor. Con un 60% guardado, $1.000 de costo sugiere
-$1.600 y una lista posterior de $1.100 sugiere $1.760. **Volver al 40 %**
+$1.600 y una lista posterior de $1.100 da $1.760 antes de redondear y $1.800 después. **Volver al 40 %**
 registra la vuelta al predeterminado. Cada cambio rige desde la fecha de la
 lista usada, conserva el valor anterior, la cuenta administradora, la hora de
 aprobación y un enlace a la fila de origen. Una lista anterior a la última
@@ -166,13 +173,13 @@ variaciones absolutas que lo superan.
 
 Abrí una fila con el lápiz o marcá varias y pulsá **Revisar selección**.
 **Seleccionar página** abarca sólo las filas visibles por el filtro y la
-paginación. Para aprobar una fila, informá el precio minorista vigente que
-consultaste en DYS en pesos enteros. La copia de catálogo de ARCA no incluye
-ese precio. Podés editar el recargo, indicar un precio final manual o elegir
-un múltiplo y una dirección de redondeo. Si la sugerencia exacta ya queda en
-pesos enteros, se puede confirmar sin ajuste. La regla de redondeo comercial,
-el umbral de revisión y la habilitación de personas se definen en
-[PREC-8][cotejo].
+paginación. La bandeja consulta el precio minorista vigente de cada ficha
+vinculada en el canal privado de precios de DYS. **Diferencia** compara
+el sugerido con ese valor. Si es cero o falta se muestra un guion.
+Al editar se puede cambiar el recargo, el múltiplo o la dirección. El
+precio manual prevalece sobre el redondeo. Si DYS no responde, ingresá el
+precio vigente en pesos enteros para comparar. Volvé a previsualizar con
+conexión para verificar el precio y la revisión antes de confirmar.
 
 Las filas con problemas pueden descartarse con motivo. Para aprobar una
 candidata sin vínculo, primero revisá la equivalencia. Al previsualizar se

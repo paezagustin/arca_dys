@@ -884,3 +884,7 @@ Cada directorio de respaldo contiene `database.at-cut.sha256`, la imagen anterio
 ### ARCA-75 · Importación transaccional, XLS original e historial por partes.
 
 22 pruebas aprobadas en PostgreSQL 18.1 descartable, con conector simulado y comunicaciones Python limitadas a loopback para asyncio en Windows. Migración 0038 desde 0037. Cron sólo propuesto.
+
+### ARCA-76 · IVA por proveedor, sugerencia a $100 y comparación con DYS.
+
+21 pruebas aprobadas de precios y equivalencias. Chrome 158 con backend de prueba y DYS simulado a 1366×900 y 390×844. Equivalencia, bandeja, lápiz y previsualización sin desborde del documento ni errores JavaScript. $4.614,73 con IVA de 21%, factor 1 y recargo de 40% da $7.900. La comparación sin conexión requiere volver a verificar la ficha para aprobar.

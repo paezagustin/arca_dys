@@ -58,7 +58,8 @@ def _render(request, name, batch, supplier, *, status=200, **context):
         context={"batch": batch, "supplier": supplier, "review_url": f"{router.prefix}/{batch.id}/precios",
                  "cost_cents": supplier_costs.cost_cents, "display_change": review.display_change,
                  "display_percent": supplier_markups.display_percent, "decimal": Decimal,
-                 "directions": review.ROUNDING_LABELS,
+                 "directions": review.ROUNDING_LABELS, "rounded_price": review.rounded_price,
+                 "cost_with_vat": supplier_costs.cost_with_vat, "percent_change": review.percent_change,
                  **context},
     )
 
@@ -102,6 +103,7 @@ def prices(request: Request, batch_id: UUID, estado: State = "todas", page: Anno
     )}
     return _render(request, "price_list", batch, supplier, rows=rows, items=items, users=users,
                    partial=estado == "ausentes" and db.scalar(select(review.partial_list(batch.id))),
+                   current=review.current_prices(item.cost for item in items),
                    states=review.STATES, state=estado, query=query, threshold=threshold, raw_threshold=umbral,
                    error=error, saved=guardado, jobs=jobs, status=422 if error else 200)
 
@@ -124,8 +126,11 @@ def _select(request, db, batch_id, filas):
         items = review.selected_rows(db, batch, supplier, _selections(filas))
     except ValueError as error:
         return _error(request, batch, supplier, error)
+    current = review.current_prices(item.cost for item in items)
     edits = {item.row.line_number: Edit(
         line=item.row.line_number, version=item.version,
+        step=str(review.DEFAULT_STEP), direction=review.DEFAULT_DIRECTION,
+        expected=str(current.get(item.cost.product.id, "")) if item.cost else "",
         action="discarded" if item.blocker else "approved", markup=format(item.markup_pct.normalize(), "f"),
     ) for item in items}
     return _render(request, "price_selection", batch, supplier, items=items, edits=edits, errors={})
@@ -143,7 +148,7 @@ def preview_prices(request: Request, batch_id: UUID, form: Annotated[FormData, D
         selections = _selections(form.getlist("filas"))
         edits = {line: Edit(
             line=line, version=version, action=form.get(f"action-{line}"),
-            markup=form.get(f"markup-{line}", ""),
+            markup=form.get(f"markup-{line}", ""), expected=form.get(f"expected-{line}", "").strip(),
             price=form.get(f"price-{line}", ""), direction=form.get(f"direction-{line}", ""),
             step=form.get(f"step-{line}", ""), reason=form.get(f"reason-{line}", ""),
             remember=form.get(f"remember-{line}") == "1",
@@ -159,14 +164,17 @@ def preview_prices(request: Request, batch_id: UUID, form: Annotated[FormData, D
     try:
         states = review.read_prices(previews)
     except ValueError as error:
-        return _render(request, "price_selection", batch, supplier, items=items, edits=edits, errors={},
-                       error=str(error), status=422)
+        if any(not edit.expected for edit in edits.values() if edit.action == "approved"):
+            return _render(request, "price_selection", batch, supplier, items=items, edits=edits, errors={},
+                           error=f"{error} Ingresá el precio actual para comparar.", status=422)
+        states = {}
     for line, state in states.items():
         edits[line].expected, edits[line].revision = str(state.price), state.revision
-    previews = [replace(item, expected=states[item.item.row.line_number].price)
+    previews = [replace(item, expected=Decimal(edits[item.item.row.line_number].expected))
                 if item.state == "approved" else item for item in previews]
+    manual = any(edit.action == "approved" and not edit.revision for edit in edits.values())
     return _render(request, "price_confirmation", batch, supplier, previews=previews, edits=edits,
-                   percent_change=review.percent_change, payload=EDITS.dump_json(list(edits.values())).decode())
+                   manual=manual, payload=EDITS.dump_json(list(edits.values())).decode())
 
 
 @router.post("/{batch_id}/precios/confirmar")

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "supplier_prices/components.html" import signed_change %}
 {% from "components.html" import breadcrumb with context %}
 {% from "restock/components.html" import csrf with context %}
 {% set batch_url = '/listas-de-proveedores/' ~ batch.id %}
@@ -22,6 +23,18 @@
     <dt>Código de proveedor</dt><dd><code>{{ row.code }}</code></dd>
     <dt>Fecha de la lista</dt><dd>{{ batch.list_date|local_date }}</dd>
     <dt>Costo de lista por empaque</dt><dd>{{ row.list_cost|exact_money }}</dd>
+    <dt>Costo + IVA</dt><dd>{{ merchandise|exact_money }}</dd>
+    {% if amount is not none %}
+      <dt>Factor de bulto</dt><dd>{{ display_percent(cost.revision.conversion) }}</dd>
+      <dt>Costo por unidad de venta</dt><dd>{{ amount|exact_money }} / {{ cost.revision.sale_unit }}</dd>
+    {% endif %}
+    {% if suggestion %}
+      <dt>Ganancia sobre costo</dt><dd>{{ display_percent(suggestion.markup_pct) }} %</dd>
+      <dt>Precio sugerido</dt><dd><strong>{{ rounded|exact_money }}</strong></dd>
+      <dt>Precio actual en DYS</dt><dd>{{ current|exact_money }}</dd>
+      <dt>Diferencia</dt><dd>{{ signed_change(difference, display_change) }}</dd>
+      <dt>Revisión</dt><dd><a href="{{ batch_url }}/precios?q={{ row.code|urlencode }}">Editar o aprobar precio</a></dd>
+    {% endif %}
     {% if cost %}
       <dt>Presentación vinculada</dt><dd>{{ presentation_label(cost.product) }}</dd>
       <dt>Vigente desde</dt><dd>{{ cost.revision.valid_from|local_date }}</dd>
@@ -52,7 +65,7 @@
       <dt>Proveedor para el cálculo</dt><dd>{{ supplier.name }}</dd>
       <dt>Recargo sobre costo</dt><dd>{{ display_percent(suggestion.markup_pct) }} %{% if temporary_markup %} (solo esta vez){% endif %}</dd>
       <dt>Margen bruto sobre venta</dt><dd>{{ '%.2f'|format(suggestion.gross_margin_pct)|replace('.', ',') }} %</dd>
-      <dt>Redondeo comercial</dt><dd>Sin aplicar</dd>
+      <dt>Redondeo comercial</dt><dd>Múltiplo de $100 hacia arriba</dd>
       <dt>Precio antes del redondeo comercial</dt><dd><strong>{{ suggestion.price|exact_money }}</strong> / {{ cost.revision.sale_unit }}</dd>
       <dt>Recargo guardado</dt>
       <dd>
@@ -128,6 +141,7 @@
       </div>
       <div class="field">
         <label for="cost-vat-mode">Tratamiento del IVA</label>
+        <small data-vat-info{% if values.get('vat_mode') != 'added' or values.get('vat_recoverable') %} hidden{% endif %}>IVA fuera del precio, integra el costo</small>
         <select id="cost-vat-mode" name="vat_mode">
           {% for key, label in vat_modes.items() %}<option value="{{ key }}"{% if values.get('vat_mode', 'none') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>

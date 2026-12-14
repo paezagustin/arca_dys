@@ -1,6 +1,7 @@
 """Equivalencias aprobadas y costos de compra de presentaciones DYS."""
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP, localcontext
+import os
 import re
 
 from sqlalchemy import and_, case, func, literal, or_, select
@@ -43,17 +44,44 @@ class ListCost:
         )
 
 
+def is_alberto(supplier):
+    configured = os.getenv("CASA_ALBERTO_SUPPLIER_ID", "").strip()
+    return str(supplier.id) == configured if configured else normalized(supplier.name) == "cotillon alberto"
+
+
+def vat_defaults(supplier):
+    if is_alberto(supplier):
+        return {"vat_mode": "added", "vat_pct": "21", "vat_recoverable": ""}
+    return {"vat_mode": "none", "vat_pct": "", "vat_recoverable": ""}
+
+
+def cost_with_vat(list_cost, supplier, terms=None):
+    """Mercadería por empaque, con descuento y el IVA que integra el costo, antes del flete."""
+    if list_cost is None:
+        return None
+    if terms is None:
+        rate = Decimal(vat_defaults(supplier)["vat_pct"] or "0")
+        return list_cost * (1 + rate / 100)
+    with localcontext() as context:
+        context.prec = 42
+        return _merchandise(list_cost, terms)
+
+
+def _merchandise(list_cost, terms):
+    discounted = list_cost * (1 - terms.discount_pct / 100)
+    multiplier = 1 + terms.vat_pct / 100
+    if terms.vat_mode == "added" and not terms.vat_recoverable:
+        return discounted * multiplier
+    if terms.vat_mode == "included" and terms.vat_recoverable:
+        return discounted / multiplier
+    return discounted
+
+
 def effective_cost(list_cost, terms):
     """ARS por base de venta. Conservar la precisión para el cálculo de recargos."""
     with localcontext() as context:
         context.prec = 42
-        discounted = list_cost * (1 - terms.discount_pct / 100)
-        vat_multiplier = 1 + terms.vat_pct / 100
-        if terms.vat_mode == "added" and not terms.vat_recoverable:
-            discounted *= vat_multiplier
-        elif terms.vat_mode == "included" and terms.vat_recoverable:
-            discounted /= vat_multiplier
-        return (discounted + terms.freight) / terms.conversion
+        return (_merchandise(list_cost, terms) + terms.freight) / terms.conversion
 
 
 def cost_cents(amount):

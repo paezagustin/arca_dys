@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
 from hashlib import sha256
 import json
+from time import monotonic
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select
@@ -25,6 +26,8 @@ ROUNDING = {"arriba": ROUND_CEILING, "abajo": ROUND_FLOOR, "cercano": ROUND_HALF
 ROUNDING_LABELS = {"arriba": "Hacia arriba", "abajo": "Hacia abajo", "cercano": "Al más cercano, mitad hacia arriba"}
 MAX_PRICE = Decimal("999999999999")
 PAGE_SIZE = 25
+DEFAULT_STEP = Decimal(100)
+DEFAULT_DIRECTION = "arriba"
 
 
 @dataclass(frozen=True)
@@ -137,12 +140,44 @@ def _prior_rows(db, batch, costs):
     return previous
 
 
+def rounded_price(suggestion, step=DEFAULT_STEP, direction=DEFAULT_DIRECTION):
+    if suggestion is None:
+        return None
+    with localcontext() as context:
+        context.prec = 64
+        return (suggestion.unrounded_price / step).to_integral_value(rounding=ROUNDING[direction]) * step
+
+
+def current_prices(costs):
+    """Lectura informativa de la página. La aprobación exige una lectura nueva."""
+    prices = {}
+    deadline = monotonic() + 8
+    try:
+        client = dys_prices.configured_client()
+        if not client:
+            return prices
+        for cost in costs:
+            if monotonic() >= deadline:
+                break
+            if not cost or cost.product.id in prices:
+                continue
+            try:
+                identifier = publication.external_id(cost.product.external_id)
+            except ValueError:
+                continue
+            prices[cost.product.id] = client.product(identifier).price
+    except dys_prices.DysPriceError:
+        # No repetir un fallo de red por cada artículo de la página.
+        pass
+    return prices
+
+
 def percent_change(previous, current):
     if not previous or current is None:
         return None
     with localcontext() as context:
         context.prec = 64
-        return (current - previous) * 100 / previous
+        return (Decimal(current) - Decimal(previous)) * 100 / Decimal(previous)
 
 
 def display_change(value):
@@ -237,23 +272,19 @@ def _prepare_row(item, edit):
     markup_pct = supplier_markups.parse_markup(edit.markup)
     suggestion = supplier_markups.calculate(item.amount, markup_pct)
     step = None
-    if edit.direction:
-        step = _whole(edit.step, "el múltiplo de redondeo en pesos enteros")
-        if not step or edit.price.strip():
-            raise ValueError("Indicá un múltiplo mayor que cero y dejá vacío el precio final manual.")
-        with localcontext() as context:
-            context.prec = 64
-            final = (suggestion.unrounded_price / step).to_integral_value(rounding=ROUNDING[edit.direction]) * step
-    elif edit.step.strip():
-        raise ValueError("Elegí cómo redondear o dejá vacío el múltiplo.")
-    elif edit.price.strip():
+    if edit.price.strip():
         final = _whole(edit.price, "el precio final en pesos enteros")
+    elif edit.direction:
+        step = _whole(edit.step, "el múltiplo de redondeo en pesos enteros")
+        if not step:
+            raise ValueError("Indicá un múltiplo mayor que cero.")
+        final = rounded_price(suggestion, step, edit.direction)
     else:
         final = suggestion.unrounded_price
     if not 0 < final <= MAX_PRICE or final != final.to_integral_value():
         raise ValueError("Indicá el precio final en pesos enteros o elegí cómo redondear.")
     return Preview(item, "approved", price=final.to_integral_value(),
-                   suggestion=suggestion, remember=edit.remember, step=step, direction=edit.direction)
+                   suggestion=suggestion, remember=edit.remember, step=step, direction=edit.direction if step else "")
 
 
 def prepare(items, edits):
@@ -338,6 +369,9 @@ def _save(db, batch, preview, actor_id, state):
         "cost_variation_pct": str(item.variation) if item.variation is not None else None,
         "previous_markup": str(item.markup_pct),
         "previous_markup_id": item.markup_id,
+        "conversion": str(cost.revision.conversion) if cost and item.amount is not None else None,
+        "merchandise": str(supplier_costs.cost_with_vat(item.row.list_cost, None, cost.revision))
+        if cost and item.amount is not None else None,
     }
     if suggestion:
         snapshot.update(markup_pct=str(suggestion.markup_pct), suggested_price=str(suggestion.price),

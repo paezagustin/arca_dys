@@ -323,3 +323,34 @@ def test_review_migration_keeps_originals_and_guards_confirmed_history(scratch_d
     with Session(scratch_database) as db:
         assert db.scalars(select(SupplierPriceDecision)).one().reason == "Prueba de conservación"
         assert db.get(SupplierPriceOriginal, batch_id).content == content
+
+def test_alberto_vat_rounding_price_lookup_and_manual_fallback(client, price_catalog, monkeypatch):
+    supplier = add_supplier("Cotillón Alberto")
+    product = seed_presentations(CatalogProduct("33", "Blanco", sale_unit="unidad"))["33"]
+    row = price_row(client, supplier, b"779789700285;Blanco;4.614,73\n")
+    initial = client.get(row).text
+    assert 'value="added" selected' in initial and 'value="21"' in initial
+    assert "$ 5.583,82" in initial
+    assert approve(client, row, product, vat_mode="added", vat_pct="21").status_code == 303
+    price_catalog.edits[33] = dys_prices.PriceState(33, 7000, "a" * 64, True)
+    path = row.split("/filas")[0] + "/precios"
+    listing = client.get(path)
+    assert all(text in listing.text for text in ("$ 7.900,00", "$ 7.000,00", "+12,86 %", "$ 5.583,82"))
+    assert "$ 7.900,00" in client.get(row).text
+    token = selection(listing)[2]
+    editor = client.get(path + "/editar", params={"fila": token})
+    assert all(text in editor.text for text in ('value="arriba" selected', 'value="100"', 'value="7000"'))
+    fields = {"action-2": "approved", "markup-2": "40", "direction-2": "arriba", "step-2": "100"}
+    page = preview(client, path, [token], **fields)
+    assert "$ 7.900,00" in page.text and json.loads(payload(page))[0]["revision"] == "a" * 64
+    fields["price-2"] = "7850"
+    manual = preview(client, path, [token], **fields)
+    assert "Precio final manual" in manual.text and "$ 7.850,00" in manual.text
+    monkeypatch.setattr(dys_prices, "configured_client", lambda: None)
+    assert "Ingresá al editar" in client.get(path).text
+    fields["expected-2"] = "7500"
+    offline = preview(client, path, [token], **fields)
+    assert "$ 7.500,00" in offline.text and "Confirmar decisiones" not in offline.text
+    assert client.post(path + "/confirmar", data={"payload": payload(offline)}).status_code == 422
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(SupplierPricePublication)) == 0
