@@ -1,0 +1,12 @@
+{% if latest %}
+<section class="card" aria-label="Estado de las descargas">
+  <h2>Descargas programadas</h2>
+  {% for attempt, supplier, last_success in latest %}
+    <p{% if attempt.state not in successful_states %} class="notice error" role="alert" data-inline-notice{% endif %}>
+      <strong>{{ supplier }}</strong> · {{ attempt.message }}
+      Último intento {{ attempt.attempted_at|local_date }}.
+      {% if last_success %}Último éxito {{ last_success|local_date }}.{% else %}Sin descargas correctas.{% endif %}
+    </p>
+  {% endfor %}
+</section>
+{% endif %}

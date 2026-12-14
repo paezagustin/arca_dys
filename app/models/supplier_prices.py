@@ -4,6 +4,8 @@ from sqlalchemy import (
     Numeric, String, UniqueConstraint, Uuid, text,
 )
 
+from sqlalchemy.orm import relationship
+
 from app.core.database import Base
 from app.models.billing import utcnow
 
@@ -57,6 +59,22 @@ class SupplierPriceRow(Base):
     error = Column(String(360))
 
 
+class SupplierPriceWorkbook(Base):
+    __tablename__ = "supplier_price_workbooks"
+
+    sha256 = Column(String(64), primary_key=True)
+    content = Column(LargeBinary, nullable=False)
+
+
+class SupplierPricePart(Base):
+    __tablename__ = "supplier_price_parts"
+
+    download_id = Column(BigInteger, ForeignKey("supplier_price_downloads.id"), primary_key=True)
+    number = Column(Integer, primary_key=True)
+    partial = Column(Boolean, nullable=False)
+    batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"), nullable=False)
+
+
 class SupplierPriceDownload(Base):
     __tablename__ = "supplier_price_downloads"
     __table_args__ = (
@@ -70,6 +88,10 @@ class SupplierPriceDownload(Base):
     id = Column(BigInteger, primary_key=True)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"))
+    xls_sha256 = Column(String(64), ForeignKey("supplier_price_workbooks.sha256"))
+    xls_filename = Column(String(200))
+    list_date = Column(Date)
+    parts = relationship(SupplierPricePart, order_by=SupplierPricePart.number)
     attempted_at = Column(DateTime(timezone=True), nullable=False)
     finished_at = Column(DateTime(timezone=True), nullable=False)
     state = Column(String(24), nullable=False)
@@ -204,3 +226,20 @@ class SupplierPriceOperation(Base):
     expected_price = Column(BigInteger, nullable=False)
     expected_revision = Column(String(64), nullable=False)
     new_price = Column(BigInteger, nullable=False)
+
+class SupplierIgnoredCode(Base):
+    __tablename__ = "supplier_ignored_codes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("batch_id", "line_number"), ("supplier_price_rows.batch_id", "supplier_price_rows.line_number"),
+            name="fk_ignored_code_row",
+        ),
+    )
+
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), primary_key=True)
+    code = Column(String(120), primary_key=True)
+    ignored = Column(Boolean, nullable=False)
+    batch_id = Column(Uuid, nullable=False)
+    line_number = Column(Integer, nullable=False)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

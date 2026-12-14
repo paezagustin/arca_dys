@@ -267,3 +267,15 @@ neta si faltan costos. Verificar consultas contra detalle/importación.
 Ensayar build/funcionamiento en ARM, consumo, backup/restore y migraciones en copia;
 documentar publicación coordinada para Raspberry sin dos PostgreSQL sobre un volumen.
 No automatizar despliegue, CRON ni rotación de claves.
+
+## Listas de Cotillón Alberto · diciembre de 2026
+
+- ARCA-73 · Conector de sesión y descarga de XLS de Casa Alberto.
+
+- ARCA-74 · Normalización BIFF8 y partición de CSV por filas y tamaño.
+
+- ARCA-75 · Importación transaccional, XLS original e historial por partes.
+
+- ARCA-76 · IVA por proveedor, sugerencia a $100 y comparación con DYS.
+
+- ARCA-77 · Sugerencias por código, nombre y empaque con exclusión reversible.

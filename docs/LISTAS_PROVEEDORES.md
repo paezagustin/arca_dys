@@ -53,15 +53,8 @@ figura sin novedades y lleva al lote existente. Los errores conservan el
 último éxito. El importador conserva los CSV rechazados que cumplen el límite
 de bytes y traen fecha de lista. Sigue disponible **Importar CSV**.
 
-La cuenta pública de Casa Alberto lleva a un [formulario de acceso][acceso].
-La lista histórica `Precios` observada en PREC era un XLS. Los CSV de tres
-columnas son la muestra de prueba. Para habilitar la descarga hay que
-confirmar en [PREC-8][cotejo] que el proveedor admite una URL directa de sólo
-lectura y un CSV compatible. Si la descarga requiere entrar al portal o el
-archivo disponible es XLS, descargalo por el canal autorizado, prepará el
-CSV plano con los encabezados de arriba e informá la fecha original en la
-carga manual. La lista completa histórica superaba las 10.000 filas del
-importador. Verificá su tamaño en PREC-8 antes de habilitar la descarga.
+Para los XLS de [Casa Alberto][acceso] usá el conector específico al final de esta guía.
+El comando genérico de CSV directo se mantiene para proveedores compatibles.
 
 El comando ejecuta un GET sin seguir redirecciones y acepta una respuesta
 `200` con CSV plano y encabezado `X-List-Date: AAAA-MM-DD`. La fecha debe
@@ -146,15 +139,22 @@ hay un único proveedor activo, usa ese costo. Si hay varios, seleccioná
 explícitamente uno en Faltantes. La fila muestra cuál se usa y sólo calcula
 con ese proveedor.
 
-El recargo inicial es 40% sobre el costo efectivo. El precio sugerido resulta de
-multiplicar el costo por 1,40; el margen bruto se calcula sobre ese precio y
-resulta 28,57%. Los centavos se muestran a mitad hacia arriba. El redondeo
-comercial queda sin aplicar hasta definir su regla.
+El recargo inicial es 40% sobre costo. Antes de redondear, equivale a un
+margen bruto de 28,57% sobre venta. Se sugiere el siguiente múltiplo de $100
+hacia arriba, conservando el precio si ya es múltiplo. Por ejemplo, $4.614,73
+más 21% de IVA por una unidad da $5.583,82 visibles. Aplicar 40% sin recortar
+la precisión intermedia y redondear al final da $7.900.
+
+Para Alberto se preselecciona IVA adicional del 21% que integra el costo.
+Se usa el ID configurado y, si falta, el nombre exacto Cotillón Alberto
+normalizado. Cada equivalencia permite cambiar el tratamiento y la alícuota.
+Las condiciones guardadas tienen prioridad. **Costo + IVA** muestra la
+mercadería con descuento e IVA computable antes de flete y conversión.
 
 **Usar solo esta vez** recalcula la vista con el porcentaje ingresado.
 **Guardar** confirma un cambio de recargo para esa presentación, incluso si
 después se elige otro proveedor. Con un 60% guardado, $1.000 de costo sugiere
-$1.600 y una lista posterior de $1.100 sugiere $1.760. **Volver al 40 %**
+$1.600 y una lista posterior de $1.100 da $1.760 antes de redondear y $1.800 después. **Volver al 40 %**
 registra la vuelta al predeterminado. Cada cambio rige desde la fecha de la
 lista usada, conserva el valor anterior, la cuenta administradora, la hora de
 aprobación y un enlace a la fila de origen. Una lista anterior a la última
@@ -173,13 +173,13 @@ variaciones absolutas que lo superan.
 
 Abrí una fila con el lápiz o marcá varias y pulsá **Revisar selección**.
 **Seleccionar página** abarca sólo las filas visibles por el filtro y la
-paginación. Para aprobar una fila, informá el precio minorista vigente que
-consultaste en DYS en pesos enteros. La copia de catálogo de ARCA no incluye
-ese precio. Podés editar el recargo, indicar un precio final manual o elegir
-un múltiplo y una dirección de redondeo. Si la sugerencia exacta ya queda en
-pesos enteros, se puede confirmar sin ajuste. La regla de redondeo comercial,
-el umbral de revisión y la habilitación de personas se definen en
-[PREC-8][cotejo].
+paginación. La bandeja consulta el precio minorista vigente de cada ficha
+vinculada en el canal privado de precios de DYS. **Diferencia** compara
+el sugerido con ese valor. Si es cero o falta se muestra un guion.
+Al editar se puede cambiar el recargo, el múltiplo o la dirección. El
+precio manual prevalece sobre el redondeo. Si DYS no responde, ingresá el
+precio vigente en pesos enteros para comparar. Volvé a previsualizar con
+conexión para verificar el precio y la revisión antes de confirmar.
 
 Las filas con problemas pueden descartarse con motivo. Para aprobar una
 candidata sin vínculo, primero revisá la equivalencia. Al previsualizar se
@@ -254,3 +254,50 @@ esta revisión exige que el historial de publicaciones esté vacío.
 [muestra]: https://lific.dulceysalado.ar/PREC/pages/28
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8
 [acceso]: https://www.cotilloncasaalberto.com.ar/pedido/login.php
+
+## Conector de Casa Alberto
+
+El conector usa `CASA_ALBERTO_USER` y `CASA_ALBERTO_PASSWORD` del entorno privado. Lee el formulario, conserva campos ocultos y cookies durante la sesión y exige una página restringida antes de descargar. Sólo acepta enlaces HTTPS del portal para CambiosPrecios, Precios o Bultos del día de Buenos Aires. Limita cada página a 512 KiB y el XLS a 6 MiB. En pruebas se inyecta una sesión sintética. Falta cotejar el formulario y las redirecciones con acceso autorizado.
+
+### Formatos de Alberto
+
+`xlrd==2.0.2` lee el formato binario BIFF8 que openpyxl no admite. `xlwt` se usa sólo en desarrollo para generar libros ficticios en memoria. La conversión busca los títulos en la hoja correspondiente, omite separadores y secciones y rechaza estructuras inesperadas. Conserva los códigos de texto y el precio sin IVA por empaque. En Cambios conserva la última fecha por código, elimina repeticiones idénticas y separa los valores contradictorios. Las variantes viajan en la misma parte para que queden como conflictos en Observaciones. Cada parte lleva encabezado y respeta ambos límites del CSV.
+
+### Importación programada de Alberto
+
+La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y las partes CSV de cada intento. El historial privado **Descargas** permite bajar el XLS y abrir cada lote, incluso si ya existía por SHA-256. El intento conserva la fecha del XLS aunque un CSV repetido conserve su primera fecha de carga. Los informes de Cambios y los CSV fraccionados quedan fuera del cálculo de ausentes, tanto al consultar la lista como al buscar una referencia anterior.
+
+En el entorno privado de ejecución configurá las dos credenciales del conector, `CASA_ALBERTO_SUPPLIER_ID` con el ID activo de Cotillón Alberto (25 en producción) y `SUPPLIER_CSV_USER_ID` con el ID de la cuenta administradora responsable. Verificá ambos IDs en la instalación de destino. El comando se ejecuta desde la raíz de la aplicación, dentro del entorno del backend. Sin credenciales o en modo de simulación no inicia sesión real. La autorización, los campos del formulario y la disponibilidad a esos horarios requieren cotejo antes de habilitarlo.
+
+Propuesta de cron en hora de Buenos Aires, sin instalar. El ejemplo supone que el programador ya tiene el entorno del backend y Python en PATH.
+
+```cron
+15 2 * * * cd /app && python -m scripts.import_casa_alberto --kind cambios
+15 3 * * 0 cd /app && python -m scripts.import_casa_alberto --kind precios
+```
+
+Las dos tareas comparten el bloqueo transaccional por proveedor con la descarga CSV. Un intento simultáneo sale con código 1 y estado `busy`. Una falla de sesión, formato, conexión o configuración también devuelve 1. Los errores previos a identificar un proveedor válido sólo se informan por consola. La importación no aprueba ni publica precios.
+
+### Sugerencias y códigos ignorados
+
+Desde **Revisar equivalencia** se busca el código de Alberto tal como llegó
+y, para 12 dígitos, la variante con verificador EAN-13. Para 14 dígitos se
+prueba además la base de los dígitos 2 a 13 con verificador recalculado.
+El contrato de lectura usa `DYS_ARCA_CATALOG_URL`, `DYS_ARCA_CATALOG_TOKEN`
+y el filtro `barcode`. Sólo se ofrecen fichas activas presentes en la copia
+local. Si el filtro no está disponible se identifica la coincidencia local.
+Un verificador calculado por sí solo no acredita identidad.
+
+RapidFuzz compara la descripción sin código final con nombre y marca de la
+copia mediante `token_set_ratio`. Se muestran hasta tres coincidencias desde
+75/100. Es un umbral orientativo. La presentación y el factor se eligen a
+mano. Por ejemplo, para vender por unidad, verificá si corresponde 1 para
+la unidad y 12 para el bulto de 12 envases de 500 g. El precio cargado sigue
+siendo por empaque. Un texto ambiguo como «20 x 50» no sugiere cantidad.
+
+**Ignorar este código** lo quita de las candidatas pendientes de este proveedor
+en las listas existentes y futuras. Se conserva en **Todas**, con la opción
+**Volver a incluir este código** dentro de la equivalencia. Esto no borra
+filas, vínculos ni aprobaciones. La revisión `0039_supplier_ignored_codes`
+guarda la preferencia con cuenta, fecha y fila de referencia. Las reversiones
+de 0039 y 0038 se bloquean si se perderían preferencias o evidencia de descarga.

@@ -51,6 +51,7 @@ docker-compose-dev-window.yml
 !scripts/merge-alberto-suppliers.sql
 *.dump
 *.backup
+*.xls
 *.xlsx
 backups/
 artifacts/

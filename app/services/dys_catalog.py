@@ -210,3 +210,29 @@ def configured_fetch():
 
 def configured_product_fetch():
     return _configured_fetch(fetch_product)
+
+def fetch_barcodes(base_url, token, codes):
+    """Identidades exactas devueltas por el filtro barcode de la API v1."""
+    url = _products_url(base_url)
+    deadline = monotonic() + 6
+    matches = {}
+    with _session(token) as session:
+        for code in codes:
+            params = {"barcode": code, "limit": PAGE_SIZE, "after_id": 0}
+            while True:
+                payload = _json(session, url, deadline, params=params)
+                products, after = _page(payload, params["after_id"], PAGE_SIZE)
+                for product in products:
+                    if product.barcode != code:
+                        # Un catálogo que no implemente el filtro no es evidencia de coincidencia.
+                        raise invalid_reply()
+                    if product.active and product.category.active:
+                        matches[product.external_id] = code
+                if after is None:
+                    break
+                params["after_id"] = after
+    return matches
+
+
+def configured_barcode_fetch():
+    return _configured_fetch(fetch_barcodes)

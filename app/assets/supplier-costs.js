@@ -6,6 +6,17 @@
   const conversion = input.form.elements.conversion;
   const unitHelp = input.form.querySelector('[data-cost-sale-unit]');
 
+  const { vat_mode: mode, vat_pct: vat, vat_recoverable: recoverable } = input.form.elements;
+  function updateVat() {
+    input.form.querySelector('[data-vat-info]').hidden = mode.value !== 'added' || recoverable.checked;
+    if (mode.value === 'none') {
+      vat.value = '';
+      recoverable.checked = false;
+    }
+  }
+  mode.addEventListener('change', updateVat);
+  recoverable.addEventListener('change', updateVat);
+
   function showUnit(unit) {
     unitHelp.textContent = `Base de venta${unit ? ' · ' + unit : ''}. Ejemplo para granel por 100 gr, un empaque de 1 kg equivale a 10 bases.`;
   }

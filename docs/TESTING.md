@@ -281,3 +281,13 @@ protecciones existentes de Fiados. No se usan proveedores reales.
 Navegador real: cancelación y baja de un sueldo ficticio321, egreso ficticio123,
 listado de Gestión sin Eliminar y botones compartidos blancos/azules/rojos.
 Las pruebas de navegador solo alteran sus registros ficticios propios.
+
+## Casa Alberto · ARCA-73 a ARCA-77
+
+Los módulos `test_casa_alberto.py`, `test_alberto_xls.py`,
+`test_import_casa_alberto.py` y `test_alberto_suggestions.py` usan sesiones,
+libros BIFF8 generados en memoria y fichas ficticias. El módulo
+`test_supplier_price_review.py` comprueba IVA, recargo, redondeo y el
+comportamiento sin conexión. Se ejecutan en la suite Docker habitual, sin
+credenciales de proveedor. Las pruebas de migraciones requieren PostgreSQL
+descartable y verifican el bloqueo del downgrade cuando hay evidencia.

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
 from hashlib import sha256
 import json
+from time import monotonic
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select
@@ -11,7 +12,8 @@ from sqlalchemy.orm import aliased
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
-    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceRow,
+    SupplierIgnoredCode, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
+    SupplierPriceRow,
 )
 from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
 from app.services.listings import paginate
@@ -25,6 +27,8 @@ ROUNDING = {"arriba": ROUND_CEILING, "abajo": ROUND_FLOOR, "cercano": ROUND_HALF
 ROUNDING_LABELS = {"arriba": "Hacia arriba", "abajo": "Hacia abajo", "cercano": "Al más cercano, mitad hacia arriba"}
 MAX_PRICE = Decimal("999999999999")
 PAGE_SIZE = 25
+DEFAULT_STEP = Decimal(100)
+DEFAULT_DIRECTION = "arriba"
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,7 @@ class ReviewRow:
     blocker: str | None
     suggestion: supplier_markups.PriceSuggestion | None
     version: str
+    ignored: bool
 
 
 @dataclass(frozen=True)
@@ -56,9 +61,13 @@ class Preview:
     direction: str = ""
 
 
-def undecided_candidate():
+def undecided_candidate(supplier_id):
     return (
         (SupplierPriceRow.state == "candidate")
+        & ~select(SupplierIgnoredCode.code).where(
+            SupplierIgnoredCode.supplier_id == supplier_id, SupplierIgnoredCode.code == SupplierPriceRow.code,
+            SupplierIgnoredCode.ignored,
+        ).correlate_except(SupplierIgnoredCode).exists()
         & ~select(SupplierPriceDecision.id).where(
             SupplierPriceDecision.batch_id == SupplierPriceRow.batch_id,
             SupplierPriceDecision.line_number == SupplierPriceRow.line_number,
@@ -66,11 +75,19 @@ def undecided_candidate():
     )
 
 
+def partial_list(batch_id):
+    return select(SupplierPricePart.number).where(
+        SupplierPricePart.batch_id == batch_id, SupplierPricePart.partial,
+    ).exists()
+
+
 def last_list(db, batch):
+    if db.scalar(select(partial_list(batch.id))):
+        return None
     return db.scalar(select(SupplierPriceBatch).where(
         SupplierPriceBatch.supplier_id == batch.supplier_id,
         SupplierPriceBatch.list_date < batch.list_date,
-        SupplierPriceBatch.state != "rejected",
+        SupplierPriceBatch.state != "rejected", ~partial_list(SupplierPriceBatch.id),
     ).order_by(SupplierPriceBatch.list_date.desc(), SupplierPriceBatch.uploaded_at.desc(),
                SupplierPriceBatch.id.desc()).limit(1))
 
@@ -79,7 +96,7 @@ def review_page(db, batch, state, query, page):
     row, decision = SupplierPriceRow, SupplierPriceDecision
     statement = select(row).where(row.batch_id == batch.id)
     if state == "pendientes":
-        statement = statement.where(undecided_candidate())
+        statement = statement.where(undecided_candidate(batch.supplier_id))
     elif state in {"aprobadas", "descartadas"}:
         statement = statement.join(decision, (decision.batch_id == row.batch_id)
                                    & (decision.line_number == row.line_number))
@@ -129,12 +146,44 @@ def _prior_rows(db, batch, costs):
     return previous
 
 
+def rounded_price(suggestion, step=DEFAULT_STEP, direction=DEFAULT_DIRECTION):
+    if suggestion is None:
+        return None
+    with localcontext() as context:
+        context.prec = 64
+        return (suggestion.unrounded_price / step).to_integral_value(rounding=ROUNDING[direction]) * step
+
+
+def current_prices(costs):
+    """Lectura informativa de la página. La aprobación exige una lectura nueva."""
+    prices = {}
+    deadline = monotonic() + 8
+    try:
+        client = dys_prices.configured_client()
+        if not client:
+            return prices
+        for cost in costs:
+            if monotonic() >= deadline:
+                break
+            if not cost or cost.product.id in prices:
+                continue
+            try:
+                identifier = publication.external_id(cost.product.external_id)
+            except ValueError:
+                continue
+            prices[cost.product.id] = client.product(identifier).price
+    except dys_prices.DysPriceError:
+        # No repetir un fallo de red por cada artículo de la página.
+        pass
+    return prices
+
+
 def percent_change(previous, current):
     if not previous or current is None:
         return None
     with localcontext() as context:
         context.prec = 64
-        return (current - previous) * 100 / previous
+        return (Decimal(current) - Decimal(previous)) * 100 / Decimal(previous)
 
 
 def display_change(value):
@@ -161,12 +210,14 @@ def review_rows(db, batch, supplier, rows):
         markup.product_id.in_(product_ids),
     ).distinct(markup.product_id).order_by(markup.product_id, markup.valid_from.desc(), markup.id.desc()))}
     prior = _prior_rows(db, batch, costs)
+    ignored = supplier_costs.ignored_codes(db, batch.supplier_id, rows)
     return [_review_row(db, batch, supplier, row, decisions.get(row.line_number),
-                        costs.get(row.code) if row.state == "candidate" else None, latest, markups, prior)
+                        costs.get(row.code) if row.state == "candidate" else None, latest, markups, prior,
+                        row.state == "candidate" and row.code in ignored)
             for row in rows]
 
 
-def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior):
+def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior, ignored):
     previous, previous_source = prior.get(row.code, (None, None))
     approved = latest.get(cost.product.id) if cost else None
     markup = markups.get(cost.product.id) if cost else None
@@ -176,6 +227,8 @@ def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior
     blocker = None
     if row.state != "candidate":
         blocker = row.error or "Revisá la observación del CSV."
+    elif ignored:
+        blocker = "Código ignorado"
     elif cost is None:
         blocker = "Pendiente de vincular"
     elif not cost.usable(row, supplier_active=supplier.active):
@@ -196,7 +249,7 @@ def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior
     ])
     return ReviewRow(row, decision, cost, amount, previous, previous_source, percent_change(previous, amount),
                      markup_pct, markup_id, blocker,
-                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version)
+                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version, ignored)
 
 
 def selected_rows(db, batch, supplier, selections):
@@ -209,7 +262,7 @@ def selected_rows(db, batch, supplier, selections):
         raise ValueError("Hay una línea que no pertenece a esta lista.")
     items = review_rows(db, batch, supplier, rows)
     for item in items:
-        if item.decision or item.version != selections[item.row.line_number]:
+        if item.ignored or item.decision or item.version != selections[item.row.line_number]:
             raise Conflict(f"Línea {item.row.line_number}. La fila cambió. Volvé a revisar la lista.")
     return items
 
@@ -229,23 +282,19 @@ def _prepare_row(item, edit):
     markup_pct = supplier_markups.parse_markup(edit.markup)
     suggestion = supplier_markups.calculate(item.amount, markup_pct)
     step = None
-    if edit.direction:
-        step = _whole(edit.step, "el múltiplo de redondeo en pesos enteros")
-        if not step or edit.price.strip():
-            raise ValueError("Indicá un múltiplo mayor que cero y dejá vacío el precio final manual.")
-        with localcontext() as context:
-            context.prec = 64
-            final = (suggestion.unrounded_price / step).to_integral_value(rounding=ROUNDING[edit.direction]) * step
-    elif edit.step.strip():
-        raise ValueError("Elegí cómo redondear o dejá vacío el múltiplo.")
-    elif edit.price.strip():
+    if edit.price.strip():
         final = _whole(edit.price, "el precio final en pesos enteros")
+    elif edit.direction:
+        step = _whole(edit.step, "el múltiplo de redondeo en pesos enteros")
+        if not step:
+            raise ValueError("Indicá un múltiplo mayor que cero.")
+        final = rounded_price(suggestion, step, edit.direction)
     else:
         final = suggestion.unrounded_price
     if not 0 < final <= MAX_PRICE or final != final.to_integral_value():
         raise ValueError("Indicá el precio final en pesos enteros o elegí cómo redondear.")
     return Preview(item, "approved", price=final.to_integral_value(),
-                   suggestion=suggestion, remember=edit.remember, step=step, direction=edit.direction)
+                   suggestion=suggestion, remember=edit.remember, step=step, direction=edit.direction if step else "")
 
 
 def prepare(items, edits):
@@ -330,6 +379,9 @@ def _save(db, batch, preview, actor_id, state):
         "cost_variation_pct": str(item.variation) if item.variation is not None else None,
         "previous_markup": str(item.markup_pct),
         "previous_markup_id": item.markup_id,
+        "conversion": str(cost.revision.conversion) if cost and item.amount is not None else None,
+        "merchandise": str(supplier_costs.cost_with_vat(item.row.list_cost, None, cost.revision))
+        if cost and item.amount is not None else None,
     }
     if suggestion:
         snapshot.update(markup_pct=str(suggestion.markup_pct), suggested_price=str(suggestion.price),

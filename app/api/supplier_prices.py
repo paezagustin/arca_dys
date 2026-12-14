@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, 
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.api.access import require_admin
 from app.core.database import get_db
@@ -14,12 +14,12 @@ from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.settings import User
 from app.models.supplier_prices import (
-    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload, SupplierPriceOriginal, SupplierPriceRow,
+    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload, SupplierPriceOriginal, SupplierPriceRow, SupplierPriceWorkbook,
 )
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import supplier_costs, supplier_markups, supplier_price_review
+from app.services import supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
@@ -47,36 +47,52 @@ class MarkupForm(BaseModel):
     markup_id: int = Field(default=0, ge=0, le=9223372036854775807)
 
 
-@router.get("")
-def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
-    pending = select(func.count()).select_from(SupplierPriceRow).where(
-        SupplierPriceRow.batch_id == SupplierPriceBatch.id, supplier_price_review.undecided_candidate(),
-    ).correlate(SupplierPriceBatch).scalar_subquery()
-    statement = (select(SupplierPriceBatch, Supplier.name, Supplier.active, pending)
-                 .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
-                 .order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()))
+def _last_downloads(db):
     completed = aliased(SupplierPriceDownload)
     last_success = (select(completed.finished_at)
                     .where(completed.supplier_id == SupplierPriceDownload.supplier_id, completed.state.in_(SUCCESS))
                     .order_by(completed.id.desc()).limit(1).scalar_subquery())
-    downloads = db.execute(
+    return db.execute(
         select(SupplierPriceDownload, Supplier.name, last_success)
         .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
         .distinct(SupplierPriceDownload.supplier_id)
         .order_by(SupplierPriceDownload.supplier_id, SupplierPriceDownload.id.desc())
     ).all()
+
+
+@router.get("")
+def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+    pending = select(func.count()).select_from(SupplierPriceRow).where(
+        SupplierPriceRow.batch_id == SupplierPriceBatch.id,
+        supplier_price_review.undecided_candidate(SupplierPriceBatch.supplier_id),
+    ).correlate(SupplierPriceBatch).scalar_subquery()
+    statement = (select(SupplierPriceBatch, Supplier.name, Supplier.active, pending)
+                 .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
+                 .order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()))
     return templates.TemplateResponse(request=request, name="supplier_prices/history.html",
                                       context={"batches": paginate(db, statement, page, scalars=False),
-                                               "downloads": downloads, "successful_states": SUCCESS})
+                                               "latest": _last_downloads(db), "successful_states": SUCCESS})
 
 
 @router.get("/descargas")
 def downloads_history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
-    statement = (select(SupplierPriceDownload, Supplier.name)
+    statement = (select(SupplierPriceDownload, Supplier.name).options(selectinload(SupplierPriceDownload.parts))
                  .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
                  .order_by(SupplierPriceDownload.id.desc()))
     return templates.TemplateResponse(request=request, name="supplier_prices/downloads.html",
-                                      context={"downloads": paginate(db, statement, page, scalars=False)})
+                                      context={"downloads": paginate(db, statement, page, scalars=False),
+                                               "latest": _last_downloads(db), "successful_states": SUCCESS})
+
+
+@router.get("/descargas/{attempt_id}/xls")
+def original_xls(attempt_id: int, db: Session = Depends(get_db)):
+    attempt = db.get(SupplierPriceDownload, attempt_id)
+    if not attempt or not attempt.xls_sha256:
+        raise HTTPException(404, "No encontramos el XLS original.")
+    return Response(db.get(SupplierPriceWorkbook, attempt.xls_sha256).content,
+                    media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{attempt.xls_filename}"',
+                             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def upload_form(request, list_date, origin="", supplier=None, error=None, status_code=200):
@@ -138,6 +154,7 @@ def batch_detail(
         request=request, name="supplier_prices/detail.html",
         context={"batch": batch, "supplier": supplier.name, "supplier_active": supplier.active,
                  "username": username, "rows": rows, "costs": costs, "cost_cents": supplier_costs.cost_cents,
+                 "ignored_codes": supplier_costs.ignored_codes(db, batch.supplier_id, rows.items),
                  "only_issues": observaciones, "duplicate": repetido},
     )
 
@@ -190,7 +207,7 @@ def review_form(
         selected = None
     if values is None:
         revision = cost.revision if cost else None
-        values = {"revision": str(revision.id) if revision else ""}
+        values = {"revision": str(revision.id) if revision else "", **supplier_costs.vat_defaults(supplier)}
         if amount is not None:
             values.update({field: format(getattr(revision, field).normalize(), "f")
                            for field in ("conversion", "discount_pct", "vat_pct", "freight")})
@@ -201,7 +218,14 @@ def review_form(
             values["presentation"] = f"{selected.id}:{selected.version}"
             if revision and (selected.id != revision.product_id or selected.catalog_sale_unit != revision.sale_unit):
                 values["conversion"] = ""
-    suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
+    ignored = bool(supplier_costs.ignored_codes(db, supplier.id, [row]))
+    suggestions, reasons, factor = [], {}, None
+    if not ignored and supplier.active and not (cost and cost.superseded):
+        if supplier_costs.is_alberto(supplier):
+            suggestions, reasons = supplier_suggestions.suggest(db, row)
+            factor = supplier_suggestions.pack_factor(row.description)
+        else:
+            suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
     previous = []
     for past_batch, past_row in supplier_costs.previous_rows(db, batch, row):
         past_cost = supplier_costs.costs_for_rows(db, past_batch, [past_row]).get(row.code)
@@ -217,10 +241,17 @@ def review_form(
             ).limit(1)).first()
             markup = remembered[0].markup_pct if remembered else supplier_markups.DEFAULT_MARKUP
             suggestion = supplier_markups.calculate(amount, preview_markup if preview_markup is not None else markup)
+    current = supplier_price_review.current_prices([cost]).get(cost.product.id) if cost else None
+    rounded = supplier_price_review.rounded_price(suggestion)
+    merchandise = supplier_costs.cost_with_vat(row.list_cost, supplier, cost.revision if amount is not None else None)
     return templates.TemplateResponse(
         request=request, name="supplier_prices/review.html", status_code=status,
         context={"batch": batch, "row": row, "supplier": supplier, "cost": cost, "previous": previous,
+                 "merchandise": supplier_costs.cost_cents(merchandise), "rounded": rounded, "current": current,
+                 "difference": supplier_price_review.percent_change(current, rounded),
+                 "display_change": supplier_price_review.display_change,
                  "amount": supplier_costs.cost_cents(amount), "suggestions": suggestions[:20],
+                 "ignored": ignored, "reasons": reasons, "factor": factor,
                  "more_suggestions": len(suggestions) > 20, "selected": selected,
                  "presentation_label": presentation_label, "vat_modes": supplier_costs.VAT_MODES, "values": values,
                  "error": error, "supplier_matches": supplier_matches, "suggestion": suggestion,
@@ -243,6 +274,8 @@ def approve_row(
 ):
     batch, row, supplier = row_context(db, batch_id, line)
     values = form.model_dump()
+    if not {"vat_mode", "vat_pct", "vat_recoverable"} & form.model_fields_set:
+        values.update(supplier_costs.vat_defaults(supplier))
     try:
         supplier_costs.approve_cost(db, batch, row, request.state.user.id, values)
         db.commit()
@@ -255,6 +288,21 @@ def approve_row(
         return review_form(request, db, batch, row, supplier, candidate_id=candidate_id,
                            values=values, error=str(error), status=409 if isinstance(error, Conflict) else 422)
     return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=vinculado", status_code=303)
+
+
+@router.post("/{batch_id}/filas/{line}/ignorar")
+def ignore_code(
+    request: Request, batch_id: UUID, line: LineNumber, ignorar: Annotated[Literal["0", "1"], Form()],
+    db: Session = Depends(get_db),
+):
+    batch, row, _ = row_context(db, batch_id, line)
+    try:
+        supplier_costs.set_ignored(db, batch, row, request.state.user.id, ignorar == "1")
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(409, str(error)) from None
+    return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}", status_code=303)
 
 
 @router.post("/{batch_id}/filas/{line}/preferir")

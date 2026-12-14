@@ -6,6 +6,7 @@
 <div class="page-head business-heading">
   <h1>Descargas de proveedores</h1>
 </div>
+{% include "supplier_prices/download_status.html" %}
 <section class="card" aria-label="Historial de descargas">
   <div class="table-wrap" tabindex="0" role="region" aria-label="Intentos de descarga">
     <table>
@@ -16,7 +17,10 @@
           <th scope="row" class="wrap">{{ supplier }}</th>
           <td>{{ attempt.attempted_at|local_date }}</td>
           <td class="wrap">{{ attempt.message }}</td>
-          <td>{% if attempt.batch_id %}<a href="/listas-de-proveedores/{{ attempt.batch_id }}">Ver lote</a>{% else %}—{% endif %}</td>
+          <td>{% if attempt.xls_sha256 %}
+            <a href="/listas-de-proveedores/descargas/{{ attempt.id }}/xls">{{ attempt.xls_filename }}</a>
+            {% for part in attempt.parts %}<br><a href="/listas-de-proveedores/{{ part.batch_id }}">Ver lote {{ part.number }}</a>{% endfor %}
+          {% elif attempt.batch_id %}<a href="/listas-de-proveedores/{{ attempt.batch_id }}">Ver lote</a>{% else %}—{% endif %}</td>
         </tr>
       {% else %}<tr><td colspan="4" class="empty">Todavía no hay intentos de descarga.</td></tr>{% endfor %}
       </tbody>
