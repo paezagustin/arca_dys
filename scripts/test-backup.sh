@@ -42,14 +42,16 @@ INSERT INTO restock_product_suppliers(product_id,supplier_id,preferred,created_a
   SELECT restock_products.id,suppliers.id,true,now() FROM restock_products CROSS JOIN suppliers;
 INSERT INTO restock_needs(request_key,product_id,status,quantity,unit,notes,version,created_at,updated_at)
   SELECT md5('$sentinel-need')::uuid::text,id,'ordered',2.5,'cajas','',4,now(),now() FROM restock_products;
+INSERT INTO restock_needs(request_key,product_id,status,unit,notes,version,created_at,updated_at)
+  SELECT md5('$sentinel-new-need')::uuid::text,id,'pending','','',1,now(),now() FROM restock_products;
 INSERT INTO restock_orders(request_key,request_hash,supplier_id,supplier_name,notes,version,created_at,closed_at)
   SELECT md5('$sentinel-order-' || n)::uuid::text,repeat('f',64),suppliers.id,name,'',1,now(),
     CASE WHEN n = 1 THEN now() END FROM suppliers CROSS JOIN generate_series(1, 2) AS n;
 INSERT INTO restock_order_lines(order_id,need_id,product_name,presentation,barcode,search_text,quantity,unit,notes,outcome,receipt_notes,resolved_at)
   SELECT restock_orders.id,restock_needs.id,'Envases anteriores','Caja grande','','envases anteriores caja grande',2.5,'cajas','',
-    CASE WHEN closed_at IS NULL THEN 'waiting' ELSE 'undelivered' END,
+    CASE WHEN closed_at IS NULL THEN NULL ELSE 'undelivered' END,
     CASE WHEN closed_at IS NULL THEN '' ELSE 'Sin entrega' END,closed_at
-    FROM restock_orders CROSS JOIN restock_needs;
+    FROM restock_orders CROSS JOIN restock_needs WHERE restock_needs.status = 'ordered';
 UPDATE restock_products SET source='dulce-salado', external_id='123', catalog_status='active',
   catalog_product_active=true, catalog_category_id=5, catalog_category_name='Categoría de prueba', catalog_category_active=true;
 INSERT INTO restock_catalog_sync(source,last_attempt_at,last_success_at,watermark,last_full_sync_at)
@@ -101,7 +103,8 @@ fi
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM salary_payments WHERE deleted_at IS NOT NULL AND amount=1200 AND version=2')" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM restock_order_lines WHERE product_name = 'Envases anteriores' AND quantity = 2.5")" = "2" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT outcome FROM restock_order_lines WHERE receipt_notes = 'Sin entrega'")" = "undelivered" ]
-[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT status FROM restock_needs')" = "ordered" ]
+[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_order_lines WHERE outcome IS NULL AND resolved_at IS NULL')" = "1" ]
+[ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT string_agg(status, ',' ORDER BY id) FROM restock_needs")" = "ordered,pending" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_product_suppliers WHERE preferred')" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM restock_products WHERE external_id = '123' AND catalog_product_active AND catalog_category_id = 5")" = "1" ]
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM restock_catalog_sync WHERE watermark IS NOT NULL AND last_full_sync_at IS NOT NULL')" = "1" ]
@@ -110,7 +113,7 @@ fi
 [ "$(psql -d "$restore_db" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM supplier_price_downloads WHERE state = 'format_changed' AND batch_id IS NULL")" = "1" ]
 if psql -d "$restore_db" -v ON_ERROR_STOP=1 -c "INSERT INTO restock_needs
  (request_key,product_id,status,unit,notes,version,created_at,updated_at)
- SELECT md5('$sentinel-duplicate-need')::uuid::text,product_id,'pending','','',1,now(),now() FROM restock_needs" >/dev/null 2>&1; then
+ SELECT md5('$sentinel-duplicate-need')::uuid::text,product_id,'pending','','',1,now(),now() FROM restock_needs WHERE status = 'pending'" >/dev/null 2>&1; then
   printf 'Error: falta la restricción de faltantes activos en la restauración\n' >&2
   exit 1
 fi

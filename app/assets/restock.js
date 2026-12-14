@@ -98,16 +98,14 @@
         const label = document.createElement('strong');
         label.textContent = row.name;
         option.append(label);
-        if (row.status === 'ordered') {
-          const badge = document.createElement('span');
-          badge.className = 'restock-state restock-state-ordered';
-          badge.textContent = 'Ya pedido';
-          option.append(badge);
-        }
       },
       choose(row) {
         if (associated) {
           associated.add(row);
+          return;
+        }
+        if (mode === 'jump') {
+          location.assign(`/faltantes/productos/proveedores/${encodeURIComponent(row.id)}`);
           return;
         }
         input.value = row.name;
@@ -117,7 +115,7 @@
           choice.action = `/faltantes/registrar/${row.id}`;
           choice.elements.request_key.value = row.key || '';
           if (row.status) {
-            choiceStatus.textContent = row.status === 'ordered' ? 'Ya pedido' : 'Ya agregado a Faltantes';
+            choiceStatus.textContent = 'Ya agregado a Faltantes';
             choiceStatus.hidden = false;
           }
           return;
@@ -222,25 +220,22 @@
       form.removeAttribute('aria-busy');
       const stale = details?.hasAttribute('data-refresh-on-close');
       for (const button of dialogButtons) button.disabled = stale && !button.matches('[data-restock-details-close]');
-      if (submit) submit.disabled = stale || (form.matches('[data-restock-draft]') && !form.querySelector('[name=need_id]:checked'));
+      if (submit) submit.disabled = stale || (form.matches('[data-restock-draft]') && !form.querySelector('[data-draft-line]'));
     }
   });
 
   function updateDraft(form) {
     const lines = [...form.querySelectorAll('[data-draft-line]')];
-    const selected = lines.filter(row => row.querySelector('[name=need_id]').checked);
-    const all = form.querySelector('[data-restock-select-all]');
-    all.checked = selected.length === lines.length;
-    all.indeterminate = selected.length > 0 && selected.length < lines.length;
-    form.querySelector('[data-restock-selection]').textContent = `${selected.length} de ${lines.length} seleccionados`;
-    const products = selected.map(row => {
-      const id = row.querySelector('[name=need_id]').value;
+    form.closest('[data-report-results]').querySelector('[data-draft-count]').textContent = lines.length;
+    form.querySelector('[data-draft-table]').hidden = !lines.length;
+    const products = lines.map(row => {
+      const id = row.dataset.draftLine;
       const quantity = form.elements[`quantity_${id}`].value.trim();
       const notes = form.elements[`notes_${id}`].value.trim();
       return '- ' + [row.dataset.name, quantity, notes].filter(Boolean).join(' — ');
     });
     const note = form.elements.order_notes.value.trim();
-    const message = selected.length ? [
+    const message = lines.length ? [
       'Hola, buen día. Te paso el pedido:', products.join('\n'), note, 'Gracias.'
     ].filter(Boolean).join('\n\n') : '';
     form.querySelector('[data-restock-message]').value = message;
@@ -304,22 +299,37 @@
     }
     const copy = event.target.closest('[data-restock-copy]');
     if (copy) copyOrder(copy.form);
-    const receipt = event.target.closest('[data-receipt-set]');
-    if (receipt) {
-      receipt.form.dataset.dirty = 'true';
-      for (const select of receipt.form.querySelectorAll('[data-receipt-outcome]')) {
-        select.value = receipt.dataset.receiptSet;
-        displayLineField(select);
+    const remove = event.target.closest('[data-remove-draft-line]');
+    if (remove) {
+      const row = remove.closest('[data-draft-line]');
+      if (row.closest('form').dataset.saving) {
+        event.stopPropagation();
+        return;
       }
+      remove.form.dataset.needId = row.dataset.draftLine;
+      remove.form.dataset.confirm = `¿Quitar ${row.dataset.name} de este pedido? Seguirá en Faltantes.`;
     }
   });
 
   function displayLineField(field) {
-    const value = field.selectedOptions ? field.selectedOptions[0].textContent : field.value.trim();
+    const value = field.value.trim();
     field.closest('tr').querySelector(`[data-line-display="${field.dataset.lineField}"]`).textContent = value || '—';
   }
 
   page.addEventListener('submit', event => {
+    const removal = event.target.closest('form[data-remove-draft-form]');
+    if (removal?.dataset.confirmed === 'yes') {
+      event.preventDefault();
+      const draft = page.querySelector('[data-restock-draft]');
+      const row = draft?.querySelector(`[data-draft-line="${CSS.escape(removal.dataset.needId)}"]`);
+      if (!row || draft.dataset.saving) return;
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      draft.dataset.dirty = 'true';
+      updateDraft(draft);
+      (next?.querySelector('[data-remove-draft-line]') || draft.querySelector('[data-restock-message]')).focus();
+      return;
+    }
     const dialog = event.target.closest('dialog[data-line-editor]');
     if (!dialog) return;
     event.preventDefault();
@@ -340,7 +350,7 @@
     }
     const form = row.closest('form');
     form.dataset.dirty = 'true';
-    if (form.matches('[data-restock-draft]')) updateDraft(form);
+    updateDraft(form);
     dialog.close();
   });
 
@@ -364,20 +374,12 @@
     }
   }, true);
 
-  page.addEventListener('change', event => {
-    const input = event.target;
-    if (input.matches('[data-restock-select-all]')) {
-      for (const choice of input.form.querySelectorAll('[name=need_id]')) choice.checked = input.checked;
-      updateDraft(input.form);
-    }
-  });
-
   page.addEventListener('input', event => {
     if (event.target.matches('[data-line-editor] [name=quantity]')) event.target.setCustomValidity('');
     const form = event.target.closest('form[data-restock-write]');
     if (!form) return;
     form.dataset.dirty = 'true';
-    if (form.matches('[data-restock-draft]') && !event.target.matches('[data-restock-select-all]')) updateDraft(form);
+    if (form.matches('[data-restock-draft]')) updateDraft(form);
   });
 
   function initializeControls() {
@@ -387,7 +389,7 @@
   }
 
   function refreshOnReturn() {
-    if (document.visibilityState !== 'visible' || outstandingWrites) return;
+    if (document.visibilityState !== 'visible' || outstandingWrites || document.querySelector('#confirm-dialog[open]')) return;
     const region = page.querySelector('[data-restock-refresh]');
     if (region && !region.querySelector('form[data-dirty], dialog[open]')) refreshReport();
   }

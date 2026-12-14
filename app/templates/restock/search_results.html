@@ -4,7 +4,7 @@
   {% for product in matches %}
   <li class="restock-match restock-item-head">
     <strong>{{ product.name }}</strong>
-    {% if product.status %}<span>{{ 'Ya pedido' if product.status == 'ordered' else 'Ya agregado a Faltantes' }}</span>
+    {% if product.status %}<span>Ya agregado a Faltantes</span>
     {% else %}<form method="post" action="/faltantes/registrar/{{ product.id }}">
       {{ csrf() }}<input type="hidden" name="request_key" value="{{ keys[product.id] }}">
       <button type="submit">Registrar faltante</button>

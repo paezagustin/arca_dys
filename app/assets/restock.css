@@ -38,6 +38,7 @@
   gap: 12px;
 }
 .restock-order-filter > .field { max-width: 440px; }
+.restock-picker-anchor { display: grid; min-width: 0; }
 .restock-picker-status { color: var(--muted); margin-bottom: 0; }
 .restock-filters { background: #edf3f8; }
 .restock-fields {
@@ -101,17 +102,27 @@
   background: #edf3f8;
 }
 .restock-chip { font-weight: 550; }
-.restock-state-ordered, .restock-state-waiting { color: #07678e; background: #e6f4fc; }
-.restock-state-received { color: #1d6544; background: #e6f5eb; }
-.restock-state-cancelled { color: #774058; background: #f9eef4; }
-.restock-warning, .restock-state-undelivered, .restock-state-short, .restock-state-partial { color: #78491a; background: #fff2dc; }
+.restock-state-ordered { color: #07678e; background: #e6f4fc; }
+.restock-warning { color: #78491a; background: #fff2dc; }
 .restock-note { white-space: pre-wrap; }
 .restock-report th[scope=row] { white-space: normal; min-width: 9rem; max-width: 24rem; }
 .restock-report .restock-associations { justify-content: center; min-width: 9rem; }
 .restock-report .restock-chip { white-space: normal; }
 .restock-report small, .restock-report .restock-warning { display: block; margin: 4px auto; }
 .restock-report td > .button, .restock-report td button.quiet { min-height: 40px; padding: 8px 12px; }
-.restock-report .restock-check { justify-content: center; }
+.restock-draft-report {
+  --draft-action-padding: 10px;
+  --draft-action-width: calc(40px + var(--draft-action-padding) + var(--draft-action-padding));
+}
+.table-wrap .restock-draft-report :is(.draft-remove-cell, .draft-edit-cell) {
+  width: var(--draft-action-width);
+  padding: 6px var(--draft-action-padding);
+}
+.restock-draft-report .draft-edit-cell { position: sticky; left: var(--draft-action-width); z-index: 1; }
+.restock-draft-report td.draft-edit-cell { background: inherit; }
+.restock .restock-remove { display: none; }
+.restock[data-restock-ready] .restock-remove { display: inline-flex; color: #b42318; }
+.restock[data-restock-ready] .restock-remove:hover { background: #fff1f0; }
 .restock .restock-preview { margin-top: 18px; }
 .restock [data-line-display] { display: none; }
 .restock[data-restock-ready] [data-line-display] { display: inline; }
@@ -154,16 +165,37 @@
 .restock[data-restock-ready] [data-remove-supplier] { display: inline-flex; }
 .restock-check { display: flex; align-items: center; gap: 9px; min-height: 44px; cursor: pointer; }
 .restock-check input[type=checkbox] { width: 21px; height: 21px; flex: none; margin: 0; accent-color: var(--brand); }
-.restock-select-all { padding: 0 9px; }
-.restock-draft > .actions, .restock-receipt-actions { margin-bottom: 10px; }
 .restock-preview textarea[readonly] { background: #f8fafc; }
 .restock-confirm { border-top: 1px solid var(--line); padding-top: 12px; }
 .restock [data-report-results][aria-busy] { cursor: progress; }
+@media (min-width: 1000px) {
+  .restock .restock-products-filters[data-report-filter] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+    align-items: end;
+  }
+}
+@media (max-width: 680px) {
+  .restock-picker-anchor { position: relative; }
+  .restock-picker-anchor input { font-size: 16px; }
+  .restock-picker-anchor .suggestion-options {
+    --suggestion-limit: 134px;
+    position: absolute;
+    inset: calc(100% + 4px) 0 auto;
+    width: auto;
+    max-height: min(var(--suggestion-limit), var(--suggestion-space, var(--suggestion-limit)));
+    padding: 0;
+  }
+  .restock-picker-anchor .suggestion-options[data-above] { inset: auto 0 calc(100% + 4px); }
+  .restock-picker-anchor .suggestion-options[data-outside-viewport] { visibility: hidden; }
+  .restock-picker-anchor .suggestion-options li[role=option] { min-height: 44px; padding: 8px 12px; }
+}
 @media (max-width: 540px) {
   .restock-tabs { grid-template-columns: repeat(4, auto); font-size: .875rem; margin-bottom: 16px; }
   .restock-tabs a { padding-inline: 2px; white-space: nowrap; }
   .restock-register { grid-template-columns: minmax(0, 1fr); }
-  .restock-preview .actions > *, .restock-receipt-actions button { width: 100%; text-align: center; }
+  .restock-preview .actions > * { width: 100%; text-align: center; }
+  .restock-draft-report { --draft-action-padding: 5px; }
   .restock-purchase-fields { grid-template-columns: minmax(0, 1fr); }
   .restock-filter-fields > .field { flex: 1 1 8rem; }
   .restock-filter-fields > [data-restock-picker] { flex: 1 1 100%; }
