@@ -9,7 +9,7 @@ from sqlalchemy.orm import aliased
 
 from app.models.business import Supplier
 from app.models.restock import RestockProduct, RestockProductSupplier
-from app.models.supplier_prices import SupplierCostRevision, SupplierPriceBatch, SupplierPriceRow
+from app.models.supplier_prices import SupplierCostRevision, SupplierIgnoredCode, SupplierPriceBatch, SupplierPriceRow
 from app.services.dys_catalog import SALE_UNITS
 from app.services.restock import (
     Conflict, add_supplier_products, available_product, matching, positive_id, require_version,
@@ -180,10 +180,33 @@ def lock_code(db, supplier_id, code):
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
 
 
-def lock_candidate_code(db, batch, row):
+def ignored_codes(db, supplier_id, rows):
+    return set(db.scalars(select(SupplierIgnoredCode.code).where(
+        SupplierIgnoredCode.supplier_id == supplier_id, SupplierIgnoredCode.ignored,
+        SupplierIgnoredCode.code.in_([row.code for row in rows if row.state == "candidate"]),
+    )))
+
+
+def set_ignored(db, batch, row, actor_id, ignored):
+    lock_candidate_code(db, batch, row, allow_ignored=True)
+    preference = db.get(SupplierIgnoredCode, (batch.supplier_id, row.code), populate_existing=True)
+    if preference is None:
+        if not ignored:
+            return
+        preference = SupplierIgnoredCode(supplier_id=batch.supplier_id, code=row.code)
+        db.add(preference)
+    if preference.ignored != ignored:
+        preference.ignored = ignored
+        preference.updated_by = actor_id
+        preference.batch_id, preference.line_number = batch.id, row.line_number
+
+
+def lock_candidate_code(db, batch, row, *, allow_ignored=False):
     if row.state != "candidate":
         raise ValueError("Solo podés vincular filas candidatas.")
     lock_code(db, batch.supplier_id, row.code)
+    if not allow_ignored and ignored_codes(db, batch.supplier_id, [row]):
+        raise Conflict("El código está ignorado. Volvé a incluirlo antes de editar la equivalencia.")
     supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
     if supplier is None or not supplier.active:
         raise Conflict("El proveedor está archivado.")

@@ -12,7 +12,8 @@ from sqlalchemy.orm import aliased
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
-    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart, SupplierPriceRow,
+    SupplierIgnoredCode, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
+    SupplierPriceRow,
 )
 from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
 from app.services.listings import paginate
@@ -44,6 +45,7 @@ class ReviewRow:
     blocker: str | None
     suggestion: supplier_markups.PriceSuggestion | None
     version: str
+    ignored: bool
 
 
 @dataclass(frozen=True)
@@ -59,9 +61,13 @@ class Preview:
     direction: str = ""
 
 
-def undecided_candidate():
+def undecided_candidate(supplier_id):
     return (
         (SupplierPriceRow.state == "candidate")
+        & ~select(SupplierIgnoredCode.code).where(
+            SupplierIgnoredCode.supplier_id == supplier_id, SupplierIgnoredCode.code == SupplierPriceRow.code,
+            SupplierIgnoredCode.ignored,
+        ).correlate_except(SupplierIgnoredCode).exists()
         & ~select(SupplierPriceDecision.id).where(
             SupplierPriceDecision.batch_id == SupplierPriceRow.batch_id,
             SupplierPriceDecision.line_number == SupplierPriceRow.line_number,
@@ -90,7 +96,7 @@ def review_page(db, batch, state, query, page):
     row, decision = SupplierPriceRow, SupplierPriceDecision
     statement = select(row).where(row.batch_id == batch.id)
     if state == "pendientes":
-        statement = statement.where(undecided_candidate())
+        statement = statement.where(undecided_candidate(batch.supplier_id))
     elif state in {"aprobadas", "descartadas"}:
         statement = statement.join(decision, (decision.batch_id == row.batch_id)
                                    & (decision.line_number == row.line_number))
@@ -204,12 +210,14 @@ def review_rows(db, batch, supplier, rows):
         markup.product_id.in_(product_ids),
     ).distinct(markup.product_id).order_by(markup.product_id, markup.valid_from.desc(), markup.id.desc()))}
     prior = _prior_rows(db, batch, costs)
+    ignored = supplier_costs.ignored_codes(db, batch.supplier_id, rows)
     return [_review_row(db, batch, supplier, row, decisions.get(row.line_number),
-                        costs.get(row.code) if row.state == "candidate" else None, latest, markups, prior)
+                        costs.get(row.code) if row.state == "candidate" else None, latest, markups, prior,
+                        row.state == "candidate" and row.code in ignored)
             for row in rows]
 
 
-def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior):
+def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior, ignored):
     previous, previous_source = prior.get(row.code, (None, None))
     approved = latest.get(cost.product.id) if cost else None
     markup = markups.get(cost.product.id) if cost else None
@@ -219,6 +227,8 @@ def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior
     blocker = None
     if row.state != "candidate":
         blocker = row.error or "Revisá la observación del CSV."
+    elif ignored:
+        blocker = "Código ignorado"
     elif cost is None:
         blocker = "Pendiente de vincular"
     elif not cost.usable(row, supplier_active=supplier.active):
@@ -239,7 +249,7 @@ def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior
     ])
     return ReviewRow(row, decision, cost, amount, previous, previous_source, percent_change(previous, amount),
                      markup_pct, markup_id, blocker,
-                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version)
+                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version, ignored)
 
 
 def selected_rows(db, batch, supplier, selections):
@@ -252,7 +262,7 @@ def selected_rows(db, batch, supplier, selections):
         raise ValueError("Hay una línea que no pertenece a esta lista.")
     items = review_rows(db, batch, supplier, rows)
     for item in items:
-        if item.decision or item.version != selections[item.row.line_number]:
+        if item.ignored or item.decision or item.version != selections[item.row.line_number]:
             raise Conflict(f"Línea {item.row.line_number}. La fila cambió. Volvé a revisar la lista.")
     return items
 

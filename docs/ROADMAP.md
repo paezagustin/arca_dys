@@ -277,3 +277,5 @@ No automatizar despliegue, CRON ni rotación de claves.
 - ARCA-75 · Importación transaccional, XLS original e historial por partes.
 
 - ARCA-76 · IVA por proveedor, sugerencia a $100 y comparación con DYS.
+
+- ARCA-77 · Sugerencias por código, nombre y empaque con exclusión reversible.

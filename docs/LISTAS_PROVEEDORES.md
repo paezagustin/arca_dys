@@ -277,3 +277,27 @@ Propuesta de cron en hora de Buenos Aires, sin instalar. El ejemplo supone que e
 ```
 
 Las dos tareas comparten el bloqueo transaccional por proveedor con la descarga CSV. Un intento simultáneo sale con código 1 y estado `busy`. Una falla de sesión, formato, conexión o configuración también devuelve 1. Los errores previos a identificar un proveedor válido sólo se informan por consola. La importación no aprueba ni publica precios.
+
+### Sugerencias y códigos ignorados
+
+Desde **Revisar equivalencia** se busca el código de Alberto tal como llegó
+y, para 12 dígitos, la variante con verificador EAN-13. Para 14 dígitos se
+prueba además la base de los dígitos 2 a 13 con verificador recalculado.
+El contrato de lectura usa `DYS_ARCA_CATALOG_URL`, `DYS_ARCA_CATALOG_TOKEN`
+y el filtro `barcode`. Sólo se ofrecen fichas activas presentes en la copia
+local. Si el filtro no está disponible se identifica la coincidencia local.
+Un verificador calculado por sí solo no acredita identidad.
+
+RapidFuzz compara la descripción sin código final con nombre y marca de la
+copia mediante `token_set_ratio`. Se muestran hasta tres coincidencias desde
+75/100. Es un umbral orientativo. La presentación y el factor se eligen a
+mano. Por ejemplo, para vender por unidad, verificá si corresponde 1 para
+la unidad y 12 para el bulto de 12 envases de 500 g. El precio cargado sigue
+siendo por empaque. Un texto ambiguo como «20 x 50» no sugiere cantidad.
+
+**Ignorar este código** lo quita de las candidatas pendientes de este proveedor
+en las listas existentes y futuras. Se conserva en **Todas**, con la opción
+**Volver a incluir este código** dentro de la equivalencia. Esto no borra
+filas, vínculos ni aprobaciones. La revisión `0039_supplier_ignored_codes`
+guarda la preferencia con cuenta, fecha y fila de referencia. Las reversiones
+de 0039 y 0038 se bloquean si se perderían preferencias o evidencia de descarga.

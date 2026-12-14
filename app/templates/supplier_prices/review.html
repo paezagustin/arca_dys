@@ -28,7 +28,7 @@
       <dt>Factor de bulto</dt><dd>{{ display_percent(cost.revision.conversion) }}</dd>
       <dt>Costo por unidad de venta</dt><dd>{{ amount|exact_money }} / {{ cost.revision.sale_unit }}</dd>
     {% endif %}
-    {% if suggestion %}
+    {% if suggestion and not ignored %}
       <dt>Ganancia sobre costo</dt><dd>{{ display_percent(suggestion.markup_pct) }} %</dd>
       <dt>Precio sugerido</dt><dd><strong>{{ rounded|exact_money }}</strong></dd>
       <dt>Precio actual en DYS</dt><dd>{{ current|exact_money }}</dd>
@@ -47,14 +47,21 @@
   {% elif cost and not cost.usable(row, supplier_active=supplier.active) %}
     <p class="notice">Revisá la equivalencia. La descripción, la unidad, la disponibilidad o la asociación con el proveedor requiere confirmación.</p>
   {% endif %}
-  {% if cost and cost.usable(row, supplier_active=supplier.active) and cost.chosen_supplier_id != supplier.id %}
+  {% if ignored %}<p class="notice" role="status">Código ignorado para este proveedor. No aparece en pendientes.</p>{% endif %}
+  {% if supplier.active %}
+    <form method="post" class="actions" action="{{ row_url }}/ignorar">
+      {{ csrf() }}
+      <button type="submit" class="quiet" name="ignorar" value="{{ '0' if ignored else '1' }}">{{ 'Volver a incluir este código' if ignored else 'Ignorar este código' }}</button>
+    </form>
+  {% endif %}
+  {% if not ignored and cost and cost.usable(row, supplier_active=supplier.active) and cost.chosen_supplier_id != supplier.id %}
     <form class="actions" method="post" action="{{ row_url }}/preferir">
       {{ csrf() }}<input type="hidden" name="revision" value="{{ cost.revision.id }}"><input type="hidden" name="version" value="{{ cost.product.version }}">
       <button class="quiet" type="submit">Elegir este proveedor en Faltantes</button>
     </form>
   {% endif %}
 </section>
-{% if markup_error or (cost and cost.usable(row, supplier_active=supplier.active)) %}
+{% if not ignored and (markup_error or (cost and cost.usable(row, supplier_active=supplier.active))) %}
 <section class="card" id="recargo" aria-labelledby="markup-heading">
   <h2 id="markup-heading">Precio sugerido</h2>
   {% if markup_error %}<p class="notice error" role="alert">{{ markup_error }}</p>{% endif %}
@@ -104,7 +111,7 @@
   {% endif %}
 </section>
 {% endif %}
-{% if supplier.active and (not cost or not cost.superseded) %}
+{% if not ignored and supplier.active and (not cost or not cost.superseded) %}
 <section class="card" aria-labelledby="price-equivalence-heading">
   <h2 id="price-equivalence-heading">Equivalencia y condiciones de compra</h2>
   {% if suggestions %}
@@ -112,7 +119,8 @@
     <ul>
     {% for product in suggestions %}
       <li>{% if product.catalog_sale_unit %}<a href="{{ row_url }}?presentacion={{ product.id }}#price-equivalence-heading">{{ presentation_label(product) }}</a>
-        {% else %}{{ presentation_label(product) }}{% endif %}</li>
+        {% else %}{{ presentation_label(product) }}{% endif %}
+        {% if reasons.get(product.id) %}<small class="match-reason">{{ reasons[product.id] }}</small>{% endif %}</li>
     {% endfor %}
     </ul>
     {% if more_suggestions %}<p>Buscá por nombre o código de barras para acotar los resultados.</p>{% endif %}
@@ -133,6 +141,7 @@
         <label for="cost-conversion">Bases de venta en un empaque</label>
         <input id="cost-conversion" name="conversion" value="{{ values.get('conversion', '') }}" inputmode="decimal" maxlength="16"
                placeholder="Ej. 12" aria-describedby="cost-conversion-help" required>
+        {% if factor %}<small class="factor-hint">Factor sugerido por el texto <strong>{{ factor }}</strong>. Verificá el empaque e ingresá el factor para confirmar.</small>{% endif %}
         <small id="cost-conversion-help" data-cost-sale-unit>Base de venta{% if selected and selected.catalog_sale_unit %} · {{ selected.catalog_sale_unit }}{% endif %}. Ejemplo para granel por 100 gr, un empaque de 1 kg equivale a 10 bases.</small>
       </div>
       <div class="field">

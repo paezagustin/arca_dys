@@ -48,7 +48,8 @@
           <td class="report-note">
             {% if row.state == 'candidate' %}
               <a href="/listas-de-proveedores/{{ batch.id }}/filas/{{ row.line_number }}" aria-label="Revisar código {{ row.code }}, línea {{ row.line_number }}">Revisar equivalencia</a>
-              {% if not cost %}<small>Pendiente de vincular</small>
+              {% if row.code in ignored_codes %}<small>Código ignorado</small>
+              {% elif not cost %}<small>Pendiente de vincular</small>
               {% elif cost.superseded %}<small>Equivalencia histórica</small>
               {% elif not cost.usable(row, supplier_active=supplier_active) %}<small>Requiere revisión</small>{% endif %}
             {% else %}{{ row.error or '—' }}{% endif %}

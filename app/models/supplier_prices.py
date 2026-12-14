@@ -226,3 +226,20 @@ class SupplierPriceOperation(Base):
     expected_price = Column(BigInteger, nullable=False)
     expected_revision = Column(String(64), nullable=False)
     new_price = Column(BigInteger, nullable=False)
+
+class SupplierIgnoredCode(Base):
+    __tablename__ = "supplier_ignored_codes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("batch_id", "line_number"), ("supplier_price_rows.batch_id", "supplier_price_rows.line_number"),
+            name="fk_ignored_code_row",
+        ),
+    )
+
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), primary_key=True)
+    code = Column(String(120), primary_key=True)
+    ignored = Column(Boolean, nullable=False)
+    batch_id = Column(Uuid, nullable=False)
+    line_number = Column(Integer, nullable=False)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

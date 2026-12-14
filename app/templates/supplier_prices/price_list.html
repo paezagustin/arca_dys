@@ -35,7 +35,7 @@
     <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
     <div class="actions price-review-actions">
       <label class="price-checkbox" data-price-select-all hidden><input type="checkbox"> Seleccionar página</label>
-      <button{% if not items|rejectattr('decision')|list %} disabled{% endif %}>Revisar selección</button>
+      <button{% if not items|rejectattr('decision')|rejectattr('ignored')|list %} disabled{% endif %}>Revisar selección</button>
     </div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Filas de precios">
       <table class="price-review-table">
@@ -51,8 +51,8 @@
           {% set approved = decision and decision.state == 'approved' %}
           {% set job = jobs.get(decision.id) if approved else none %}
           <tr>
-            <td class="edit-column">{% if not decision %}{{ edit_icon(review_url ~ '/editar?fila=' ~ selection, 'Editar línea ' ~ row.line_number) }}{% endif %}</td>
-            <td>{% if not decision %}<input type="checkbox" name="filas" value="{{ selection }}" aria-label="Seleccionar línea {{ row.line_number }}">{% endif %}</td>
+            <td class="edit-column">{% if not decision and not item.ignored %}{{ edit_icon(review_url ~ '/editar?fila=' ~ selection, 'Editar línea ' ~ row.line_number) }}{% endif %}</td>
+            <td>{% if not decision and not item.ignored %}<input type="checkbox" name="filas" value="{{ selection }}" aria-label="Seleccionar línea {{ row.line_number }}">{% endif %}</td>
             <th scope="row" class="wrap price-reference">{{ row.description or 'Sin descripción' }}
               <small>{{ row.code or 'Sin código' }} · Línea {{ row.line_number }}{% if item.cost %} · {{ item.cost.revision.sale_unit }}{% endif %}</small>
               {% if not decision and row.state == 'candidate' %}
@@ -95,8 +95,8 @@
                 {% if decision.reason %}<small>{{ decision.reason }}</small>{% endif %}
                 {% if approved %}<a href="{{ review_url }}/{{ row.line_number }}/publicaciones">Ver publicaciones</a>{% endif %}
               {% else %}
-                <span class="badge">{{ 'Pendiente' if not item.blocker else 'Requiere revisión' }}</span>
-                {% if item.blocker %}<small>{{ item.blocker }}</small>{% endif %}
+                <span class="badge">{{ 'Ignorado' if item.ignored else 'Pendiente' if not item.blocker else 'Requiere revisión' }}</span>
+                {% if item.blocker and not item.ignored %}<small>{{ item.blocker }}</small>{% endif %}
               {% endif %}
             </td>
           </tr>

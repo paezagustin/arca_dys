@@ -19,7 +19,7 @@ from app.models.supplier_prices import (
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import supplier_costs, supplier_markups, supplier_price_review
+from app.services import supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
@@ -63,7 +63,8 @@ def _last_downloads(db):
 @router.get("")
 def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
     pending = select(func.count()).select_from(SupplierPriceRow).where(
-        SupplierPriceRow.batch_id == SupplierPriceBatch.id, supplier_price_review.undecided_candidate(),
+        SupplierPriceRow.batch_id == SupplierPriceBatch.id,
+        supplier_price_review.undecided_candidate(SupplierPriceBatch.supplier_id),
     ).correlate(SupplierPriceBatch).scalar_subquery()
     statement = (select(SupplierPriceBatch, Supplier.name, Supplier.active, pending)
                  .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
@@ -153,6 +154,7 @@ def batch_detail(
         request=request, name="supplier_prices/detail.html",
         context={"batch": batch, "supplier": supplier.name, "supplier_active": supplier.active,
                  "username": username, "rows": rows, "costs": costs, "cost_cents": supplier_costs.cost_cents,
+                 "ignored_codes": supplier_costs.ignored_codes(db, batch.supplier_id, rows.items),
                  "only_issues": observaciones, "duplicate": repetido},
     )
 
@@ -216,7 +218,14 @@ def review_form(
             values["presentation"] = f"{selected.id}:{selected.version}"
             if revision and (selected.id != revision.product_id or selected.catalog_sale_unit != revision.sale_unit):
                 values["conversion"] = ""
-    suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
+    ignored = bool(supplier_costs.ignored_codes(db, supplier.id, [row]))
+    suggestions, reasons, factor = [], {}, None
+    if not ignored and supplier.active and not (cost and cost.superseded):
+        if supplier_costs.is_alberto(supplier):
+            suggestions, reasons = supplier_suggestions.suggest(db, row)
+            factor = supplier_suggestions.pack_factor(row.description)
+        else:
+            suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
     previous = []
     for past_batch, past_row in supplier_costs.previous_rows(db, batch, row):
         past_cost = supplier_costs.costs_for_rows(db, past_batch, [past_row]).get(row.code)
@@ -242,6 +251,7 @@ def review_form(
                  "difference": supplier_price_review.percent_change(current, rounded),
                  "display_change": supplier_price_review.display_change,
                  "amount": supplier_costs.cost_cents(amount), "suggestions": suggestions[:20],
+                 "ignored": ignored, "reasons": reasons, "factor": factor,
                  "more_suggestions": len(suggestions) > 20, "selected": selected,
                  "presentation_label": presentation_label, "vat_modes": supplier_costs.VAT_MODES, "values": values,
                  "error": error, "supplier_matches": supplier_matches, "suggestion": suggestion,
@@ -278,6 +288,21 @@ def approve_row(
         return review_form(request, db, batch, row, supplier, candidate_id=candidate_id,
                            values=values, error=str(error), status=409 if isinstance(error, Conflict) else 422)
     return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=vinculado", status_code=303)
+
+
+@router.post("/{batch_id}/filas/{line}/ignorar")
+def ignore_code(
+    request: Request, batch_id: UUID, line: LineNumber, ignorar: Annotated[Literal["0", "1"], Form()],
+    db: Session = Depends(get_db),
+):
+    batch, row, _ = row_context(db, batch_id, line)
+    try:
+        supplier_costs.set_ignored(db, batch, row, request.state.user.id, ignorar == "1")
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(409, str(error)) from None
+    return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}", status_code=303)
 
 
 @router.post("/{batch_id}/filas/{line}/preferir")

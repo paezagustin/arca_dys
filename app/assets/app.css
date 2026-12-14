@@ -1130,3 +1130,5 @@ form[data-report-filter] > .actions { margin:0; flex-wrap:nowrap; }
   .operational form.card.price-filters[data-report-filter]{display:grid;grid-template-columns:1fr 1.25fr 1fr auto;align-items:end}
   .price-filters label,.price-filters :is(input,select){min-width:0;width:100%}
 }
+
+.match-reason,.factor-hint{display:block;color:var(--brand);margin:.25rem 0 .65rem;overflow-wrap:anywhere}
