@@ -21,13 +21,15 @@
 {%- endmacro %}
 
 {% macro picker(id, label, endpoint, mode, placeholder, value='', name='', key='', selected='', max_length=180) -%}
-<div class="field" data-restock-picker="{{ mode }}" data-endpoint="{{ endpoint }}"{% if mode == 'associate' %} data-manual-choice{% endif %}>
+<div class="field" data-restock-picker="{{ mode }}" data-endpoint="{{ endpoint }}"{% if mode in ('associate', 'jump') %} data-manual-choice{% endif %}>
   <label for="{{ id }}">{{ label }}</label>
   {% if key %}<input type="hidden" name="{{ key }}" value="{{ selected }}" data-picker-key>{% endif %}
-  <input type="search" id="{{ id }}"{% if name %} name="{{ name }}"{% endif %} value="{{ value }}" maxlength="{{ max_length }}"
-         placeholder="{{ placeholder }}" autocomplete="off" role="combobox" aria-autocomplete="list"
-         aria-expanded="false" aria-controls="{{ id }}-options"{% if mode == 'supplier' %} data-report-value{% endif %}>
-  <ul id="{{ id }}-options" class="suggestion-options" role="listbox" aria-label="Sugerencias" hidden></ul>
+  <div class="restock-picker-anchor">
+    <input type="search" id="{{ id }}"{% if name %} name="{{ name }}"{% endif %} value="{{ value }}" maxlength="{{ max_length }}"
+           placeholder="{{ placeholder }}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="{{ id }}-options"{% if mode in ('supplier', 'jump') %} data-report-value{% endif %}>
+    <ul id="{{ id }}-options" class="suggestion-options" role="listbox" aria-label="Sugerencias" hidden></ul>
+  </div>
   <span class="sr-only" role="status" data-suggestions-status></span>
 </div>
 {%- endmacro %}
@@ -77,21 +79,11 @@
 <span class="restock-state restock-state-{{ key }}">{{ label }}</span>
 {%- endmacro %}
 
-{% macro outcome_options() -%}
-<option value="waiting">Mantener pendiente de entrega</option>
-<option value="received">Recibido</option>
-<option value="undelivered">No entregado · volver a faltantes</option>
-<option value="cancelled">Cancelar · volver a faltantes</option>
-{%- endmacro %}
-
-{% macro line_editor(id, receipt=false) -%}
+{% macro line_editor(id) -%}
 <dialog id="{{ id }}" class="restock-details-dialog" aria-labelledby="{{ id }}-title" data-line-editor>
   <h2 id="{{ id }}-title" data-line-title></h2>
   <form method="dialog">
-    {% if receipt %}
-    <div class="field"><label for="{{ id }}-outcome">Resultado</label><select id="{{ id }}-outcome" name="outcome" autofocus>{{ outcome_options() }}</select></div>
-    <div class="field"><label for="{{ id }}-receipt">Observaciones de recepción</label><textarea id="{{ id }}-receipt" name="receipt" maxlength="1000" rows="3"></textarea></div>
-    {% else %}{{ purchase_fields(id, autofocus=true) }}{% endif %}
+    {{ purchase_fields(id, autofocus=true) }}
     <div class="actions crud-actions"><button type="button" class="quiet crud-cancel" data-restock-details-close>Cancelar</button><button type="submit">Guardar</button></div>
   </form>
 </dialog>

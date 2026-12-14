@@ -8,22 +8,16 @@ import re
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.models.billing import utcnow
 from app.models.business import Supplier
 from app.models.restock import RestockNeed, RestockProduct, RestockProductSupplier, SupplierOrder, SupplierOrderLine
 from app.services.business import check_version, clean_text, record_date
 from app.utils.text import normalized
 
-NEED_STATES = {"pending": "Pendiente", "ordered": "Pedido", "received": "Recibido", "cancelled": "Cancelado"}
-ORDER_STATES = {"waiting": "Pendiente de recepción", "partial": "Recibido parcialmente",
-                "received": "Recibido completamente", "short": "Cerrado con faltantes", "cancelled": "Cancelado"}
-LINE_STATES = {"waiting": "Pendiente de entrega", "received": "Recibido",
-               "undelivered": "No entregado", "cancelled": "Cancelado"}
-ACTIVE_NEEDS = ("pending", "ordered")
-FINAL_OUTCOMES = ("received", "undelivered", "cancelled")
+NEED_STATES = {"pending": "Pendiente", "ordered": "Pedido"}
+ORDERED_NEEDS = ("ordered", "received")
 LOCAL_ZONE = ZoneInfo("America/Argentina/Buenos_Aires")
 
 
@@ -190,7 +184,7 @@ def product_search(db, q, *, include_archived=False):
     if not normalized(q):
         return []
     query = select(RestockProduct.id, RestockProduct.name, RestockNeed.status).outerjoin(
-        RestockNeed, (RestockNeed.product_id == RestockProduct.id) & RestockNeed.status.in_(ACTIVE_NEEDS)
+        RestockNeed, (RestockNeed.product_id == RestockProduct.id) & (RestockNeed.status == "pending")
     ).where(*matching(RestockProduct.search_text, q)).order_by(RestockProduct.name_key, RestockProduct.id).limit(20)
     if not include_archived:
         query = query.where(available_product())
@@ -325,12 +319,17 @@ def set_supplier_preference(db, supplier_id, product_id, values):
 
 
 def need_orders(db, needs):
-    ids = [row.id for row in needs if row.status in {"ordered", "received"}]
+    ids = [row.id for row in needs if row.status in ORDERED_NEEDS]
     if not ids:
         return {}
     return {identifier: order for identifier, order in db.execute(
         select(SupplierOrderLine.need_id, SupplierOrder).join(SupplierOrder).where(
-            SupplierOrderLine.need_id.in_(ids), SupplierOrderLine.outcome.in_(("waiting", "received"))))}
+            SupplierOrderLine.need_id.in_(ids), ordered_line()))}
+
+
+def ordered_line():
+    outcome = SupplierOrderLine.outcome
+    return or_(outcome.is_(None), outcome.in_(("waiting", "received")))
 
 
 def register_need(db, product_id, values):
@@ -340,14 +339,11 @@ def register_need(db, product_id, values):
     if product is None:
         raise LookupError("Producto no encontrado")
     previous = db.scalar(select(RestockNeed).where(RestockNeed.request_key == key))
-    if previous and (previous.product_id != product_id or previous.status not in ACTIVE_NEEDS):
+    if previous and (previous.product_id != product_id or previous.status != "pending"):
         raise Conflict("Este formulario ya se usó. Actualizá la lista para registrar un nuevo faltante")
     existing = previous or db.scalar(select(RestockNeed).where(RestockNeed.product_id == product_id,
-                                                                RestockNeed.status.in_(ACTIVE_NEEDS)))
+                                                                RestockNeed.status == "pending"))
     if existing:
-        order = need_orders(db, [existing]).get(existing.id)
-        if order:
-            raise Conflict(f"{product.name} ya fue pedido a {order.supplier_name} (pedido #{order.id}).")
         day = existing.created_at.astimezone(LOCAL_ZONE).strftime("%d/%m/%Y")
         raise Conflict(f"{product.name} ya está pendiente desde el {day}.")
     if not product.available:
@@ -373,22 +369,20 @@ def change_need(db, need_id, values, *, cancel=False):
 
 
 def need_statement(q="", supplier="", status="pending", starts="", ends="", sort="oldest", *, product_id=None):
-    if status not in {"all", *NEED_STATES} or sort not in {"oldest", "newest", "name"}:
+    if status not in NEED_STATES or sort not in {"oldest", "newest", "name"}:
         raise ValueError("Elegí filtros y orden válidos")
+    states = ORDERED_NEEDS if status == "ordered" else ("pending",)
     query = select(RestockNeed).join(RestockProduct).options(joinedload(RestockNeed.product).options(association_options())).where(
-        *product_conditions(q, product_id), *date_conditions(RestockNeed.created_at, starts, ends))
-    if status != "all":
-        query = query.where(RestockNeed.status == status)
+        RestockNeed.status.in_(states), *product_conditions(q, product_id), *date_conditions(RestockNeed.created_at, starts, ends))
     if supplier == "none":
         query = query.where(~has_active_supplier())
     elif supplier:
         identifier = positive_id(supplier)
-        associated = supplier_link(identifier)
-        ordered_by_supplier = select(SupplierOrderLine.id).join(SupplierOrder).where(
-            SupplierOrderLine.need_id == RestockNeed.id, SupplierOrderLine.outcome.in_(("waiting", "received")),
-            SupplierOrder.supplier_id == identifier).exists()
-        query = query.where(or_(RestockNeed.status.in_(("pending", "cancelled")) & associated,
-                                RestockNeed.status.in_(("ordered", "received")) & ordered_by_supplier))
+        if status == "ordered":
+            query = query.where(select(SupplierOrderLine.id).join(SupplierOrder).where(
+                SupplierOrderLine.need_id == RestockNeed.id, ordered_line(), SupplierOrder.supplier_id == identifier).exists())
+        else:
+            query = query.where(supplier_link(identifier))
     if sort == "name":
         return query.order_by(RestockProduct.name_key, RestockNeed.id)
     if sort == "newest":
@@ -414,7 +408,7 @@ class Selection:
 
 def register_order(db, supplier_id, values, selections):
     if not selections:
-        raise ValueError("Seleccioná al menos un faltante para registrar el pedido")
+        raise ValueError("Incluí al menos un faltante para registrar el pedido")
     selections = sorted(selections, key=lambda row: row.need_id)
     if len({row.need_id for row in selections}) != len(selections):
         raise ValueError("Seleccioná cada faltante una sola vez")
@@ -443,7 +437,7 @@ def register_order(db, supplier_id, values, selections):
     for selection in selections:
         need = needs.get(selection.need_id)
         if not need or need.status != "pending" or need.product_id not in linked:
-            raise Conflict("Uno o más faltantes ya fueron pedidos, cancelados o desvinculados. Revisá la lista actualizada antes de registrar")
+            raise Conflict("Uno o más faltantes ya fueron pedidos, eliminados o desvinculados. Revisá la lista antes de registrar")
         if need.version != selection.version or products[need.product_id].version != selection.product_version:
             raise Conflict("Uno o más productos cambiaron mientras preparabas el pedido. Revisá la lista actualizada")
 
@@ -463,64 +457,7 @@ def register_order(db, supplier_id, values, selections):
     return order
 
 
-def receive_order(db, order_id, values):
-    order = db.get(SupplierOrder, order_id, with_for_update=True)
-    if order is None:
-        raise LookupError("Pedido no encontrado")
-    if order.closed_at:
-        raise Conflict("El pedido ya está cerrado. Consultá el historial")
-    require_version(order, values.get("version"))
-    waiting = {row.id: row for row in order.lines if row.outcome == "waiting"}
-    actions = {}
-    for key, action in values.items():
-        if not key.startswith("outcome_"):
-            continue
-        line_id = positive_id(key.removeprefix("outcome_"))
-        if line_id not in waiting or action not in {"waiting", *FINAL_OUTCOMES}:
-            raise ValueError("Revisá los resultados de recepción")
-        notes = checked_text(values.get(f"receipt_{line_id}"), "las observaciones de recepción", 1000)
-        if action != "waiting" or notes != waiting[line_id].receipt_notes:
-            actions[line_id] = action, notes
-    if not actions:
-        raise ValueError("Elegí un resultado o agregá una observación para guardar la recepción")
-    ids = [waiting[identifier].need_id for identifier, (action, _) in actions.items() if action != "waiting"]
-    needs = {row.id: row for row in db.scalars(select(RestockNeed).where(RestockNeed.id.in_(ids))
-                                              .order_by(RestockNeed.id).with_for_update())}
-    if len(needs) != len(ids) or any(need.status != "ordered" for need in needs.values()):
-        raise Conflict("Algún faltante cambió de estado. Volvé a abrir el pedido")
-    now = utcnow()
-    for identifier, (action, notes) in actions.items():
-        line = waiting[identifier]
-        line.receipt_notes = notes
-        if action != "waiting":
-            line.outcome = action
-            line.resolved_at = now
-            need = needs[line.need_id]
-            need.status = "received" if action == "received" else "pending"
-            need.version += 1
-    if all(line.outcome != "waiting" for line in order.lines):
-        order.closed_at = now
-    order.version += 1
-    return order
-
-
-def order_status(waiting, received, cancelled, total):
-    return case((waiting > 0, case((received > 0, "partial"), else_="waiting")),
-                (received == total, "received"), (cancelled == total, "cancelled"), else_="short")
-
-
-def order_counts():
-    line = SupplierOrderLine
-    total = func.count(line.id)
-    status = order_status(func.count().filter(line.outcome == "waiting"),
-                          func.count().filter(line.outcome == "received"),
-                          func.count().filter(line.outcome == "cancelled"), total)
-    return total.label("line_count"), status.label("status")
-
-
-def order_history(q, supplier, status, starts, ends, *, product_id=None):
-    if status and status not in ORDER_STATES:
-        raise ValueError("Elegí un estado de pedido válido")
+def order_history(q, supplier, starts, ends, *, product_id=None):
     query = select(SupplierOrder).where(*date_conditions(SupplierOrder.created_at, starts, ends))
     if supplier:
         query = query.where(SupplierOrder.supplier_id == positive_id(supplier))
@@ -530,10 +467,8 @@ def order_history(q, supplier, status, starts, ends, *, product_id=None):
             line.order_id == SupplierOrder.id, RestockNeed.product_id == product_id).exists())
     elif terms := matching(line.search_text, q):
         query = query.where(select(line.id).where(line.order_id == SupplierOrder.id, *terms).exists())
-    stats = select(line.order_id, *order_counts()).group_by(line.order_id).subquery()
-    query = query.add_columns(stats.c.line_count, stats.c.status).join(stats, stats.c.order_id == SupplierOrder.id)
-    if status:
-        query = query.where(stats.c.status == status)
+    stats = select(line.order_id, func.count(line.id).label("line_count")).group_by(line.order_id).subquery()
+    query = query.add_columns(stats.c.line_count).join(stats, stats.c.order_id == SupplierOrder.id)
     return query.order_by(SupplierOrder.created_at.desc(), SupplierOrder.id.desc())
 
 

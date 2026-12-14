@@ -69,7 +69,7 @@ class RestockNeed(Base):
         CheckConstraint("status IN ('pending','ordered','received','cancelled')", name="ck_restock_need_status"),
         CheckConstraint("quantity > 0", name="ck_restock_need_quantity"),
         Index("uq_restock_active_need", "product_id", unique=True,
-              postgresql_where=text("status IN ('pending','ordered')")),
+              postgresql_where=text("status = 'pending'")),
         Index("ix_restock_need_status_date", "status", "created_at", "id"),
         Index("ix_restock_need_product", "product_id"),
     )
@@ -112,8 +112,9 @@ class SupplierOrderLine(Base):
         UniqueConstraint("order_id", "need_id", name="uq_restock_order_need"),
         CheckConstraint("quantity > 0", name="ck_restock_line_quantity"),
         CheckConstraint(
-            "(outcome = 'waiting' AND resolved_at IS NULL) OR "
-            "(outcome IN ('received','undelivered','cancelled') AND resolved_at IS NOT NULL)",
+            "(outcome IS NULL AND resolved_at IS NULL) OR "
+            "(outcome IS NOT NULL AND ((outcome = 'waiting' AND resolved_at IS NULL) OR "
+            "(outcome IN ('received','undelivered','cancelled') AND resolved_at IS NOT NULL)))",
             name="ck_restock_line_resolution",
         ),
         Index("uq_restock_waiting_line", "need_id", unique=True, postgresql_where=text("outcome = 'waiting'")),
@@ -131,7 +132,7 @@ class SupplierOrderLine(Base):
     quantity = Column(Numeric(12, 3))
     unit = Column(String(160), nullable=False, default="")
     notes = Column(Text, nullable=False, default="")
-    outcome = Column(String(11), nullable=False, default="waiting")
+    outcome = Column(String(11))
     receipt_notes = Column(Text, nullable=False, default="")
     resolved_at = Column(DateTime(timezone=True))
     order = relationship("SupplierOrder", back_populates="lines")
