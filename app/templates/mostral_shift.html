@@ -19,7 +19,11 @@
 {{ breadcrumb([('Caja Mostral', '/caja-mostral'), (register.name, none)]) }}
 <div class="page-head">
   <h1>{{ register.name }} · {{ shift.business_date|local_date }}</h1>
-  <a class="button quiet" href="/caja-mostral/ventas?desde={{ shift.business_date }}&amp;hasta={{ shift.business_date }}">Ventas del día comercial</a>
+  <div class="actions">
+    {% if daily_sale %}<a class="button quiet" href="/business/entries/{{ daily_sale }}">Ver ventas del día en Gestión</a>
+    {% elif report.closed_at %}<a class="button" href="/business/entries/new?kind=sale&amp;entry_date={{ shift.business_date }}">Registrar ventas del día</a>{% endif %}
+    <a class="button quiet" href="/caja-mostral/ventas?desde={{ shift.business_date }}&amp;hasta={{ shift.business_date }}">Ventas del día comercial</a>
+  </div>
 </div>
 <p>Abierto {{ shift.opened_at|local_date }}{% if report.closed_at %} · Cerrado {{ report.closed_at|local_date }}{% if report.closed_by %} por {{ report.closed_by }}{% endif %}{% endif %}</p>
 <div class="grid">

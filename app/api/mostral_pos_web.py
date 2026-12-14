@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.access import require_admin
 from app.core.database import engine, get_db
+from app.models.business import BusinessEntry
 from app.models.mostral_pos import PosCashRegister, PosCashShift, PosLateSale, PosOperator, PosStation
 from app.services.listings import paginate, parse_filters
 from app.services.mostral_pos_cash import PosCashError
@@ -92,10 +93,14 @@ def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, n
                  .order_by(PosLateSale.resolved_at.is_not(None), PosLateSale.received_at.desc(), PosLateSale.id))
     late = paginate(db, statement, page, scalars=False)
     sales = {row.id: SaleCommand.model_validate(row.snapshot, strict=False) for row, _, _ in late.items}
+    # MOST-37: el turno cerrado lleva a Ventas del día de su fecha comercial, nueva o ya registrada.
+    daily_sale = db.scalar(select(BusinessEntry.id).where(
+        BusinessEntry.kind == "sale", BusinessEntry.active.is_(True),
+        BusinessEntry.entry_date == report.shift.business_date)) if report.closed_at else None
     return templates.TemplateResponse(request=request, name="mostral_shift.html", status_code=error.status if error else 200,
                                       context={"report": report, "register": register, "late": late, "sales": sales,
                                                "error": str(error) if error else None, "failed_sale": failed_sale,
-                                               "note": note})
+                                               "note": note, "daily_sale": daily_sale})
 
 
 @router.get("/{shift_id}")
