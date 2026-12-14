@@ -29,6 +29,7 @@ CatalogPresentationId = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0
 CatalogRevision = Annotated[str, StringConstraints(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")]
 RestockQuantity = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,8})(\.[0-9]{1,3})?$")]
 CENT = Decimal("0.01")
+PESO = Decimal("1")
 
 
 class ContractModel(BaseModel):
@@ -74,7 +75,9 @@ class WeightLine(Line):
     @model_validator(mode="after")
     def check_amount(self):
         amount = Decimal(self.reference_price) * self.net_grams / self.price_basis_grams
-        if Decimal(self.amount) != amount.quantize(CENT, rounding=ROUND_HALF_UP):
+        # Mostral cobra las pesadas al peso entero; las ventas anteriores conservan el centavo.
+        if Decimal(self.amount) not in {amount.quantize(CENT, rounding=ROUND_HALF_UP),
+                                        amount.quantize(PESO, rounding=ROUND_HALF_UP)}:
             raise ValueError("line_amount_mismatch")
         return self
 

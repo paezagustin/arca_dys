@@ -149,8 +149,10 @@ El servidor conserva la secuencia y la procedencia de cada operación.
 - Una línea `unit` usa unidades enteras positivas por el precio de una
   presentación cerrada. Una línea `weight` usa gramos netos enteros positivos
   por el precio de referencia dividido por su base en gramos. Se redondea cada
-  línea al centavo, mitad hacia arriba. Con 150 g a `"100.01"` por 100 g la línea
-  resulta `"150.02"`. Una línea `open` usa rubro, descripción e importe directo.
+  línea al peso entero o al centavo, mitad hacia arriba. Con 150 g a `"100.01"`
+  por 100 g la línea resulta `"150.00"` en pesos enteros o `"150.02"` al centavo.
+  Mostral cobra en pesos enteros; el centavo queda para ventas anteriores.
+  Una línea `open` usa rubro, descripción e importe directo.
   Descripción, precio, cantidad y revisión quedan como se usaron en la venta.
 - El total positivo debe ser idéntico a la suma de líneas y al reparto. El
   componente `cash` usa `tendered - change = amount`. Sólo `amount` entra al
@@ -241,8 +243,11 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
   saldo. `line_no` y `payment_no` empiezan en uno según el orden del snapshot.
   `quantity` se expresa en unidades, gramos netos o 1 para una línea abierta.
   ARCA calcula el importe con el precio original. En un pesable descuenta la
-  diferencia del valor acumulado redondeado antes y después de la devolución.
-  Con 150 g a $100,01 por 100 g, tres devoluciones de 50 g suman $150,02.
+  diferencia del valor acumulado redondeado antes y después de la devolución,
+  con el mismo redondeo de la línea: al peso si su importe es entero y al
+  centavo si no. La devolución que completa la línea usa su importe original.
+  Con 150 g a $100,01 por 100 g cobrados $150,02, tres devoluciones de 50 g
+  suman $150,02.
 - El reparto de `allocations` suma el importe calculado. El saldo disponible
   se valida por línea y por componente de cobro, bajo bloqueo de la venta. Una
   asignación de efectivo registra la salida en el turno actual. Mercado Pago

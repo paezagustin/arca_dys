@@ -66,7 +66,11 @@ def _quantity(line):
 
 def _value(line, quantity):
     if isinstance(line, WeightLine):
-        return (Decimal(line.reference_price) * quantity / line.price_basis_grams).quantize(CENT, ROUND_HALF_UP)
+        if quantity == line.net_grams:
+            return Decimal(line.amount)
+        # Una pesada cobrada en pesos enteros se devuelve en pesos enteros.
+        step = Decimal(1) if Decimal(line.amount) == Decimal(line.amount).to_integral_value() else CENT
+        return (Decimal(line.reference_price) * quantity / line.price_basis_grams).quantize(step, ROUND_HALF_UP)
     return Decimal(line.amount) * quantity / _quantity(line)
 
 
