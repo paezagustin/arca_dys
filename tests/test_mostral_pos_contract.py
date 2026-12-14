@@ -144,6 +144,16 @@ class MostralPosContractTests(TestCase):
         with self.assertRaisesRegex(ValidationError, "line_amount_mismatch"):
             parse(WeightLine, line)
 
+    def test_weight_line_also_accepts_the_nearest_whole_peso(self):
+        line, _ = deepcopy(EXAMPLES["commands"]["sale_combined"]["lines"])
+        line.update(net_grams=150, reference_price="100.01", amount="150.00")
+        self.assertEqual(parse(WeightLine, line).amount, "150.00")
+        line.update(net_grams=155, amount="155.00")
+        self.assertEqual(parse(WeightLine, line).amount, "155.00")
+        line["amount"] = "156.00"
+        with self.assertRaisesRegex(ValidationError, "line_amount_mismatch"):
+            parse(WeightLine, line)
+
     def test_invalid_payment_sum(self):
         sale = deepcopy(EXAMPLES["commands"]["sale_combined"])
         sale["payments"][0].update(amount="9999.00", tendered="9999.00")
