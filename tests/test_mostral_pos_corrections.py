@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -6,9 +8,10 @@ from app.core.database import SessionLocal
 from app.models.billing import BillingRequest, SimulatedVoucher, utcnow
 from app.models.credits import CreditMovement
 from app.models.invoice import Invoice
-from app.models.mostral_pos import PosOperation, PosSale, PosSaleCorrection, PosSaleCreditRefund
+from app.models.mostral_pos import PosCashShift, PosOperation, PosSale, PosSaleCorrection, PosSaleCreditRefund
 from app.models.payment import Payment
 from app.services.billing import BillingService
+from app.services.day_closing import mostral_day
 from test_credit_accounts import balance, person
 from test_mostral_pos_access import identities, pos
 from test_mostral_pos_billing import SimulatedMP, counter, counts, mixed_sale
@@ -73,6 +76,21 @@ def test_weighted_return_rounding_concurrency_and_closed_turn(pos, desks, identi
     assert pos.get(path + "/options", headers=side.headers).json()["remaining_lines"] == [
         {"line_no": 2, "quantity": 2}, {"line_no": 3, "quantity": 1}]
     assert len(pos.get(path, headers=seller.headers).json()["items"]) == 3
+
+    # MOST-37: Ventas del día suma los turnos cerrados de la fecha comercial, netos de reintegros.
+    day = date.fromisoformat(frozen["shift"]["business_date"])
+    with SessionLocal() as db:
+        summary = mostral_day(db, day)
+        assert (summary.closed_shifts, summary.open_shifts) == (1, 1)
+        assert summary.cash == Decimal(frozen["totals"]["cash_sales"]) and summary.cash_refunds == 0
+    with SessionLocal.begin() as db:
+        closing = db.get(PosCashShift, UUID(new_shift))
+        closing.closed_at, closing.counted_cash = utcnow(), Decimal("849.98")
+    with SessionLocal() as db:
+        summary = mostral_day(db, day)
+        assert (summary.closed_shifts, summary.open_shifts) == (2, 0)
+        assert summary.cash == Decimal(frozen["totals"]["cash_sales"]) - Decimal("150.02")
+        assert mostral_day(db, day + timedelta(days=1)).closed_shifts == 0
     assert pos.get(f"{SALES}/{original['operation_id']}", headers=seller.headers).json()["sale"]["lines"] == original["lines"]
 
 

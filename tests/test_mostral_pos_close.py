@@ -107,6 +107,24 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
     assert client.get("/caja-mostral").status_code == 200
     view = client.get(f"/caja-mostral/{shift}")
     assert view.status_code == 200 and "−$ 500,00" in view.text and "Por operador" in view.text
+    # MOST-37: el turno cerrado sugiere el efectivo vendido y deja el fiado y el contado aparte.
+    day = report["shift"]["business_date"]
+    assert f"/business/entries/new?kind=sale&amp;entry_date={day}" in view.text
+    suggestion = client.get(f"/business/sales/suggestion?date={day}").json()
+    assert suggestion["mostral"] == {"closed_shifts": 1, "open_shifts": 1, "cash": "250000", "net_cash": "250000",
+                                     "cash_sales": "250000", "cash_refunds": "0", "new_debt": "8000",
+                                     "counted_cash": "234500"}
+    form = client.get(f"/business/entries/new?kind=sale&entry_date={day}")
+    assert 'name="cash_amount" type="number" inputmode="numeric" step="1" min="0" value="250000"' in form.text
+    assert f'value="{day}"' in form.text and "Fiado nuevo $ 8.000" in form.text and "1 turno abierto" in form.text
+    stored = client.post("/business/entries/new", data={
+        "csrf_token": client.headers["x-csrf-token"], "kind": "sale", "entry_date": day, "entry_key": str(uuid4()),
+        "cash_amount": "250000", "mp_amount": "0"}, follow_redirects=False)
+    assert stored.status_code == 303
+    with SessionLocal() as db:
+        entry = db.scalar(select(BusinessEntry).where(BusinessEntry.kind == "sale"))
+        assert (entry.cash_amount, entry.amount) == (Decimal("250000.00"), Decimal("250000.00"))
+    assert f"/business/entries/{entry.id}" in client.get(f"/caja-mostral/{shift}").text
     with TestClient(app) as anonymous:
         assert anonymous.get(f"/caja-mostral/{shift}", follow_redirects=False).status_code == 303
 

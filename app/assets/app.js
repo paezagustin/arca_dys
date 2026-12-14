@@ -272,7 +272,34 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
     const a = pesos(cash), b = pesos(mp);
     total.value = a === null || b === null ? '' : format.format(a + b);
   }
-  cash.addEventListener('input', update);
+  // Caja Mostral (MOST-37): el efectivo sugerido sigue a la fecha mientras no se escriba a mano.
+  const mostral = form.parentElement.querySelector('[data-mostral-day]');
+  let cashTouched = form.hasAttribute('data-editing');
+  function showMostral(day) {
+    if (!mostral) return;
+    const peso = value => format.format(BigInt(value || '0'));
+    const lines = [];
+    if (day.closed_shifts) {
+      const shifts = day.closed_shifts + (day.closed_shifts === 1 ? ' turno cerrado' : ' turnos cerrados');
+      let first = 'efectivo vendido ' + peso(day.net_cash) + ' (' + shifts +
+        ': ventas en efectivo ' + peso(day.cash_sales) + ' menos reintegros ' + peso(day.cash_refunds) + ').';
+      if (!day.cash) first += ' Los reintegros superan lo vendido: cargá el efectivo a mano.';
+      lines.push(['Caja Mostral:', first]);
+      lines.push([null, 'Fiado nuevo ' + peso(day.new_debt) + ': no entra en efectivo ni en Mercado Pago. Efectivo contado ' +
+        peso(day.counted_cash) + ': solo como control del arqueo.']);
+    } else {
+      lines.push(['Caja Mostral:', 'no hay turnos cerrados con esta fecha. Cargá el efectivo a mano.']);
+    }
+    if (day.open_shifts) lines.push([null, day.open_shifts + (day.open_shifts === 1 ? ' turno abierto' : ' turnos abiertos') +
+      ' con esta fecha: se suman al cerrarse.']);
+    mostral.replaceChildren(...lines.map(([label, text]) => {
+      const p = document.createElement('p');
+      if (label) { const strong = document.createElement('strong'); strong.textContent = label; p.append(strong, ' '); }
+      p.append(text);
+      return p;
+    }));
+  }
+  cash.addEventListener('input', () => { cashTouched = true; update(); });
   mp.addEventListener('input', () => { ++version; controller?.abort(); status.textContent = ''; update(); });
   date.addEventListener('change', async () => {
     const current = ++version;
@@ -280,12 +307,14 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
     if (!date.value || !date.validity.valid) return;
     status.textContent = ''; status.classList.add('sr-only'); status.setAttribute('role', 'status');
     try {
-      const response = await fetch('/business/sales/mp-total?date=' + encodeURIComponent(date.value), {signal: controller.signal});
+      const response = await fetch('/business/sales/suggestion?date=' + encodeURIComponent(date.value), {signal: controller.signal});
       if (!response.ok) throw new Error('total');
       const data = await response.json();
       if (current !== version) return;
       mp.value = data.total;
-      status.textContent = 'Monto de Mercado Pago actualizado para la fecha elegida.'; update();
+      if (!cashTouched) cash.value = data.mostral.cash;
+      showMostral(data.mostral);
+      status.textContent = 'Montos de Mercado Pago y Caja Mostral actualizados para la fecha elegida.'; update();
     } catch (error) {
       if (current === version && error.name !== 'AbortError') {
         status.classList.remove('sr-only'); status.setAttribute('role', 'alert');

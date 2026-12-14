@@ -50,7 +50,14 @@ permite volver al resultado. No se cargan ventas ni egresos al facturar.
 
 ## Registrar ventas del día
 En Gestión pulsar Registrar ventas del día. La fecha empieza en hoy y se puede
-cambiar. Ingresar el monto en efectivo. Mercado Pago propone la parte entera del
+cambiar. Si hay turnos cerrados de Caja Mostral con esa fecha, el monto en efectivo
+propone lo vendido en efectivo según el sistema: ventas en efectivo de todos los
+puestos menos los reintegros en efectivo. Debajo se ven el fiado nuevo, que no
+entra en ningún importe, y el efectivo contado, solo como control. Los turnos
+abiertos no se suman hasta cerrarse. Desde un turno cerrado en Caja Mostral,
+Registrar ventas del día abre el formulario con su fecha comercial, o Ver ventas
+del día en Gestión si ya está registrado. Sin turnos cerrados, ingresar el efectivo
+a mano. Mercado Pago propone la parte entera del
 total aprobado de esa fecha, incluidos los cobros facturados. Podés editarla.
 Total vendido muestra la suma. Para modificar un cierre, pulsar el lápiz.
 Los cierres anteriores sin desglose requieren

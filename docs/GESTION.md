@@ -5,6 +5,13 @@ las facturas. No se crean ventas al emitir un comprobante ni al recibir un pago.
 
 ## Ventas del día
 Fecha (hoy en Buenos Aires, editable), monto en efectivo y monto de Mercado Pago.
+El efectivo se sugiere desde los turnos cerrados de Caja Mostral con esa fecha
+comercial (MOST-37): ventas en efectivo de todos los puestos menos reintegros en
+efectivo, del mismo diario del cierre. No suma abonos de fiados ni el efectivo
+contado; el fiado nuevo y el contado se muestran aparte como referencia. Los turnos
+abiertos se informan y no se suman. Si los reintegros superan lo vendido, el
+efectivo queda vacío. Al editar no se recalcula. El turno cerrado enlaza al alta
+con su fecha, o a la venta ya registrada.
 MP se sugiere desde los cobros locales aprobados de esa fecha, incluidos los
 facturados. Los cobros históricos repetidos pendientes de conciliación se excluyen.
 El importe sugerido se puede modificar. El servidor suma ambos importes y el
