@@ -273,3 +273,5 @@ No automatizar despliegue, CRON ni rotación de claves.
 - ARCA-73 · Conector de sesión y descarga de XLS de Casa Alberto.
 
 - ARCA-74 · Normalización BIFF8 y partición de CSV por filas y tamaño.
+
+- ARCA-75 · Importación transaccional, XLS original e historial por partes.

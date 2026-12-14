@@ -53,15 +53,8 @@ figura sin novedades y lleva al lote existente. Los errores conservan el
 último éxito. El importador conserva los CSV rechazados que cumplen el límite
 de bytes y traen fecha de lista. Sigue disponible **Importar CSV**.
 
-La cuenta pública de Casa Alberto lleva a un [formulario de acceso][acceso].
-La lista histórica `Precios` observada en PREC era un XLS. Los CSV de tres
-columnas son la muestra de prueba. Para habilitar la descarga hay que
-confirmar en [PREC-8][cotejo] que el proveedor admite una URL directa de sólo
-lectura y un CSV compatible. Si la descarga requiere entrar al portal o el
-archivo disponible es XLS, descargalo por el canal autorizado, prepará el
-CSV plano con los encabezados de arriba e informá la fecha original en la
-carga manual. La lista completa histórica superaba las 10.000 filas del
-importador. Verificá su tamaño en PREC-8 antes de habilitar la descarga.
+Para los XLS de [Casa Alberto][acceso] usá el conector específico al final de esta guía.
+El comando genérico de CSV directo se mantiene para proveedores compatibles.
 
 El comando ejecuta un GET sin seguir redirecciones y acepta una respuesta
 `200` con CSV plano y encabezado `X-List-Date: AAAA-MM-DD`. La fecha debe
@@ -262,3 +255,18 @@ El conector usa `CASA_ALBERTO_USER` y `CASA_ALBERTO_PASSWORD` del entorno privad
 ### Formatos de Alberto
 
 `xlrd==2.0.2` lee el formato binario BIFF8 que openpyxl no admite. `xlwt` se usa sólo en desarrollo para generar libros ficticios en memoria. La conversión busca los títulos en la hoja correspondiente, omite separadores y secciones y rechaza estructuras inesperadas. Conserva los códigos de texto y el precio sin IVA por empaque. En Cambios conserva la última fecha por código, elimina repeticiones idénticas y separa los valores contradictorios. Las variantes viajan en la misma parte para que queden como conflictos en Observaciones. Cada parte lleva encabezado y respeta ambos límites del CSV.
+
+### Importación programada de Alberto
+
+La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y las partes CSV de cada intento. El historial privado **Descargas** permite bajar el XLS y abrir cada lote, incluso si ya existía por SHA-256. El intento conserva la fecha del XLS aunque un CSV repetido conserve su primera fecha de carga. Los informes de Cambios y los CSV fraccionados quedan fuera del cálculo de ausentes, tanto al consultar la lista como al buscar una referencia anterior.
+
+En el entorno privado de ejecución configurá las dos credenciales del conector, `CASA_ALBERTO_SUPPLIER_ID` con el ID activo de Cotillón Alberto (25 en producción) y `SUPPLIER_CSV_USER_ID` con el ID de la cuenta administradora responsable. Verificá ambos IDs en la instalación de destino. El comando se ejecuta desde la raíz de la aplicación, dentro del entorno del backend. Sin credenciales o en modo de simulación no inicia sesión real. La autorización, los campos del formulario y la disponibilidad a esos horarios requieren cotejo antes de habilitarlo.
+
+Propuesta de cron en hora de Buenos Aires, sin instalar. El ejemplo supone que el programador ya tiene el entorno del backend y Python en PATH.
+
+```cron
+15 2 * * * cd /app && python -m scripts.import_casa_alberto --kind cambios
+15 3 * * 0 cd /app && python -m scripts.import_casa_alberto --kind precios
+```
+
+Las dos tareas comparten el bloqueo transaccional por proveedor con la descarga CSV. Un intento simultáneo sale con código 1 y estado `busy`. Una falla de sesión, formato, conexión o configuración también devuelve 1. Los errores previos a identificar un proveedor válido sólo se informan por consola. La importación no aprueba ni publica precios.

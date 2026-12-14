@@ -101,6 +101,7 @@ def prices(request: Request, batch_id: UUID, estado: State = "todas", page: Anno
         db, [item.decision.id for item in items if item.decision and item.decision.state == "approved"], latest=True,
     )}
     return _render(request, "price_list", batch, supplier, rows=rows, items=items, users=users,
+                   partial=estado == "ausentes" and db.scalar(select(review.partial_list(batch.id))),
                    states=review.STATES, state=estado, query=query, threshold=threshold, raw_threshold=umbral,
                    error=error, saved=guardado, jobs=jobs, status=422 if error else 200)
 

@@ -880,3 +880,7 @@ Cada directorio de respaldo contiene `database.at-cut.sha256`, la imagen anterio
 ### ARCA-74 · Normalización BIFF8 y partición de CSV por filas y tamaño.
 
 11 pruebas de libros sintéticos aprobadas en Windows, incluido el recorrido por parse_price_list. pip check aprobado y pip-audit sin hallazgos en requirements.txt. Sin archivos reales.
+
+### ARCA-75 · Importación transaccional, XLS original e historial por partes.
+
+22 pruebas aprobadas en PostgreSQL 18.1 descartable, con conector simulado y comunicaciones Python limitadas a loopback para asyncio en Windows. Migración 0038 desde 0037. Cron sólo propuesto.

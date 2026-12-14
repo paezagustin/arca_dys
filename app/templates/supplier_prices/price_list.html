@@ -19,6 +19,7 @@
 </form>
 <section class="card" data-report-results="page" aria-label="Revisión del lote">
 {% if state == 'ausentes' %}
+  {% if partial %}<p>Esta lista es parcial. No se calculan ausentes.</p>{% else %}
   <p>Referencias de la lista anterior que no aparecen en este CSV. Se conserva su costo aprobado.</p>
   <div class="table-wrap" tabindex="0" role="region" aria-label="Referencias ausentes">
     <table><thead><tr><th>Código</th><th>Descripción</th><th>Lista de origen</th></tr></thead><tbody>
@@ -28,6 +29,7 @@
       {% else %}<tr><td colspan="3" class="empty">No hay referencias ausentes para este filtro.</td></tr>{% endfor %}
     </tbody></table>
   </div>
+  {% endif %}
 {% else %}
   <form method="post" action="{{ review_url }}/seleccionar" data-price-selection>
     <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">

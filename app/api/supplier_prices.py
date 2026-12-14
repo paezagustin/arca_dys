@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, 
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.api.access import require_admin
 from app.core.database import get_db
@@ -14,7 +14,7 @@ from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.settings import User
 from app.models.supplier_prices import (
-    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload, SupplierPriceOriginal, SupplierPriceRow,
+    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload, SupplierPriceOriginal, SupplierPriceRow, SupplierPriceWorkbook,
 )
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
@@ -47,6 +47,19 @@ class MarkupForm(BaseModel):
     markup_id: int = Field(default=0, ge=0, le=9223372036854775807)
 
 
+def _last_downloads(db):
+    completed = aliased(SupplierPriceDownload)
+    last_success = (select(completed.finished_at)
+                    .where(completed.supplier_id == SupplierPriceDownload.supplier_id, completed.state.in_(SUCCESS))
+                    .order_by(completed.id.desc()).limit(1).scalar_subquery())
+    return db.execute(
+        select(SupplierPriceDownload, Supplier.name, last_success)
+        .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
+        .distinct(SupplierPriceDownload.supplier_id)
+        .order_by(SupplierPriceDownload.supplier_id, SupplierPriceDownload.id.desc())
+    ).all()
+
+
 @router.get("")
 def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
     pending = select(func.count()).select_from(SupplierPriceRow).where(
@@ -55,28 +68,30 @@ def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session
     statement = (select(SupplierPriceBatch, Supplier.name, Supplier.active, pending)
                  .join(Supplier, Supplier.id == SupplierPriceBatch.supplier_id)
                  .order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()))
-    completed = aliased(SupplierPriceDownload)
-    last_success = (select(completed.finished_at)
-                    .where(completed.supplier_id == SupplierPriceDownload.supplier_id, completed.state.in_(SUCCESS))
-                    .order_by(completed.id.desc()).limit(1).scalar_subquery())
-    downloads = db.execute(
-        select(SupplierPriceDownload, Supplier.name, last_success)
-        .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
-        .distinct(SupplierPriceDownload.supplier_id)
-        .order_by(SupplierPriceDownload.supplier_id, SupplierPriceDownload.id.desc())
-    ).all()
     return templates.TemplateResponse(request=request, name="supplier_prices/history.html",
                                       context={"batches": paginate(db, statement, page, scalars=False),
-                                               "downloads": downloads, "successful_states": SUCCESS})
+                                               "latest": _last_downloads(db), "successful_states": SUCCESS})
 
 
 @router.get("/descargas")
 def downloads_history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
-    statement = (select(SupplierPriceDownload, Supplier.name)
+    statement = (select(SupplierPriceDownload, Supplier.name).options(selectinload(SupplierPriceDownload.parts))
                  .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
                  .order_by(SupplierPriceDownload.id.desc()))
     return templates.TemplateResponse(request=request, name="supplier_prices/downloads.html",
-                                      context={"downloads": paginate(db, statement, page, scalars=False)})
+                                      context={"downloads": paginate(db, statement, page, scalars=False),
+                                               "latest": _last_downloads(db), "successful_states": SUCCESS})
+
+
+@router.get("/descargas/{attempt_id}/xls")
+def original_xls(attempt_id: int, db: Session = Depends(get_db)):
+    attempt = db.get(SupplierPriceDownload, attempt_id)
+    if not attempt or not attempt.xls_sha256:
+        raise HTTPException(404, "No encontramos el XLS original.")
+    return Response(db.get(SupplierPriceWorkbook, attempt.xls_sha256).content,
+                    media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{attempt.xls_filename}"',
+                             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def upload_form(request, list_date, origin="", supplier=None, error=None, status_code=200):

@@ -11,7 +11,7 @@ from sqlalchemy.orm import aliased
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
-    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceRow,
+    SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart, SupplierPriceRow,
 )
 from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
 from app.services.listings import paginate
@@ -66,11 +66,19 @@ def undecided_candidate():
     )
 
 
+def partial_list(batch_id):
+    return select(SupplierPricePart.number).where(
+        SupplierPricePart.batch_id == batch_id, SupplierPricePart.partial,
+    ).exists()
+
+
 def last_list(db, batch):
+    if db.scalar(select(partial_list(batch.id))):
+        return None
     return db.scalar(select(SupplierPriceBatch).where(
         SupplierPriceBatch.supplier_id == batch.supplier_id,
         SupplierPriceBatch.list_date < batch.list_date,
-        SupplierPriceBatch.state != "rejected",
+        SupplierPriceBatch.state != "rejected", ~partial_list(SupplierPriceBatch.id),
     ).order_by(SupplierPriceBatch.list_date.desc(), SupplierPriceBatch.uploaded_at.desc(),
                SupplierPriceBatch.id.desc()).limit(1))
 

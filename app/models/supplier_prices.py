@@ -4,6 +4,8 @@ from sqlalchemy import (
     Numeric, String, UniqueConstraint, Uuid, text,
 )
 
+from sqlalchemy.orm import relationship
+
 from app.core.database import Base
 from app.models.billing import utcnow
 
@@ -57,6 +59,22 @@ class SupplierPriceRow(Base):
     error = Column(String(360))
 
 
+class SupplierPriceWorkbook(Base):
+    __tablename__ = "supplier_price_workbooks"
+
+    sha256 = Column(String(64), primary_key=True)
+    content = Column(LargeBinary, nullable=False)
+
+
+class SupplierPricePart(Base):
+    __tablename__ = "supplier_price_parts"
+
+    download_id = Column(BigInteger, ForeignKey("supplier_price_downloads.id"), primary_key=True)
+    number = Column(Integer, primary_key=True)
+    partial = Column(Boolean, nullable=False)
+    batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"), nullable=False)
+
+
 class SupplierPriceDownload(Base):
     __tablename__ = "supplier_price_downloads"
     __table_args__ = (
@@ -70,6 +88,10 @@ class SupplierPriceDownload(Base):
     id = Column(BigInteger, primary_key=True)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"))
+    xls_sha256 = Column(String(64), ForeignKey("supplier_price_workbooks.sha256"))
+    xls_filename = Column(String(200))
+    list_date = Column(Date)
+    parts = relationship(SupplierPricePart, order_by=SupplierPricePart.number)
     attempted_at = Column(DateTime(timezone=True), nullable=False)
     finished_at = Column(DateTime(timezone=True), nullable=False)
     state = Column(String(24), nullable=False)

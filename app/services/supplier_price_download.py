@@ -119,7 +119,7 @@ def _read_response(response):
     return list_date, bytes(content)
 
 
-def run_download(settings, *, fetch=fetch_csv):
+def run_download(settings, *, fetch=fetch_csv, register=None):
     with SessionLocal.begin() as db:
         locked = db.scalar(select(func.pg_try_advisory_xact_lock(
             func.hashtextextended(f"supplier-price-download:{settings.supplier_id}", 0),
@@ -134,7 +134,7 @@ def run_download(settings, *, fetch=fetch_csv):
             user = db.get(User, settings.user_id)
             if not supplier.active or user is None or user.role != "admin":
                 raise DownloadProblem("configuration_error", "Verificá que el proveedor esté activo y la cuenta sea administradora.")
-            _import_download(db, settings, attempt, fetch(settings))
+            (register or _import_download)(db, settings, attempt, fetch(settings))
         except DownloadProblem as error:
             attempt.state, attempt.message = error.state, str(error)
         attempt.finished_at = utcnow()
