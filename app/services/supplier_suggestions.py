@@ -41,7 +41,7 @@ def pack_factor(description):
     return 1
 
 
-def _tokens(text):
+def name_tokens(text):
     text = SUFFIX.sub("", normalized(text))
     text = PACK.sub("", text)
     text = UNITS.sub("", text)
@@ -52,7 +52,16 @@ def _tokens(text):
 
 def similar_name(description, product):
     brand = product.presentation.partition(" · ")[2]
-    return fuzz.token_set_ratio(_tokens(description), _tokens(f"{product.name} {brand}")) >= MIN_SCORE
+    return fuzz.token_set_ratio(name_tokens(description), name_tokens(f"{product.name} {brand}")) >= MIN_SCORE
+
+
+def name_matches(description, names):
+    query = name_tokens(description)
+    if not query:
+        return {}
+    return {key: score for _, score, key in process.extract(
+        query, names, scorer=fuzz.token_set_ratio, limit=3, score_cutoff=MIN_SCORE,
+    )}
 
 
 def suggest(db, row):
@@ -78,13 +87,11 @@ def suggest(db, row):
         elif remote is None and barcode in codes:
             strong[key] = f"Código de barras en la copia local · {barcode}"
         brand = presentation.partition(" · ")[2]
-        names[key] = _tokens(f"{name} {brand}")
-    query = _tokens(row.description)
+        names[key] = name_tokens(f"{name} {brand}")
     reasons = dict(strong)
-    if query:
-        for _, score, key in process.extract(query, names, scorer=fuzz.token_set_ratio, limit=3, score_cutoff=MIN_SCORE):
-            label = f"Nombre · {score:.0f}/100"
-            reasons[key] = f"{strong[key]} · {label}" if key in strong else label
+    for key, score in name_matches(row.description, names).items():
+        label = f"Nombre · {score:.0f}/100"
+        reasons[key] = f"{strong[key]} · {label}" if key in strong else label
     if not reasons:
         return [], {}
     selected = {p.id: p for p in db.scalars(products.where(RestockProduct.id.in_(reasons)))}

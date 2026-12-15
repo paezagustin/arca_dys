@@ -944,3 +944,19 @@ cambio entre vista y envío, rollback y cero publicaciones. También pasaron dos
 casos del puente MP (0039 y 0040). Chrome a 360 y 1366 px, con datos ficticios,
 permitió comprobar la selección, cambio de factor, guardado y acceso a la bandeja.
 Pendientes las suites Docker. No se accedió a producción.
+
+## Pedidos y borradores DYS · 15/12/2026
+
+Implementación local sin publicar ni desplegar. El detalle permite cruzar JSON
+o tabla con la lista y guardar intenciones antes de enviar altas privadas.
+0042_supplier_drafts sigue a 0041 y el puente MP admite ambas revisiones.
+La ficha requiere activación en DYS, sincronización y confirmación del vínculo.
+Orden de despliegue y configuración en [Listas](LISTAS_PROVEEDORES.md).
+
+Python 3.14 y PostgreSQL 18 descartable en Windows, ENV=test y modo mock.
+Pasaron 78 casos seleccionados de pedidos, listas, revisión de precios, catálogo
+HTTP y transición MP, incluido el reintento sobre 0041. Alembic sin diferencias.
+Chrome local a 375 y 1366 px con datos ficticios y transporte de prueba.
+En DYS, 388 de 408 pruebas pasaron, 16 omitidas y 4 fallos de archivos en
+Windows (bloqueos, enlaces simbólicos y separadores de ruta). Pendientes las
+suites Docker y la comprobación del proxy en contenedores.

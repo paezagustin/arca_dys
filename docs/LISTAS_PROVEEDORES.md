@@ -339,7 +339,7 @@ de 0039 y 0038 se bloquean si se perderían preferencias o evidencia de descarga
 ## Vincular en lote por código de fábrica
 
 Para habilitar el cruce, actualizá la API privada de DYS y aplicá en ARCA
-`python -m alembic upgrade head` (0041). Con la conexión privada habitual
+`python -m alembic upgrade head` (0041 o posterior). Con la conexión privada habitual
 configurada, ejecutá una vez en el entorno de ARCA
 `python -m app.manage sync-restock-catalog --full`. Así se recuperan también
 las fichas sin cambios recientes. Después alcanza la sincronización habitual.
@@ -367,3 +367,63 @@ transforman códigos de barras ni se sube otro archivo.
 transacción. Informa las líneas que cambiaron o ya se procesaron y las omite.
 Un factor inválido cancela la operación completa. No cambia preferencias.
 Para aprobar o publicar precios, continuá por **Revisar precios**.
+
+## Cargar pedido y crear borradores
+
+En el detalle de la lista vigente, abrí **Cargar pedido** con cuenta administradora.
+Elegí una sola entrada (hasta 1000 renglones por pedido).
+
+- Subí el JSON de pedidos (hasta 4 MiB, UTF-8) y elegí número y fecha. Se espera
+  una lista de objetos con `numero` y `renglones`, cada uno con `codigo_alberto`.
+  Se muestran avisos, conteo real y cantidad indicada si existe.
+- Pegá una tabla con encabezados en cualquier orden, por ejemplo
+  `Descripción;Código;Cantidad;Precio`. Se reconocen tabulaciones, punto y coma
+  o coma. Sin encabezados poné primero el código o pegá solo un código por línea.
+  Conservá los códigos como texto para no perder ceros en la planilla.
+
+El cruce es temporal. ARCA ignora enlaces y archivos referenciados. Agrupa los
+repetidos sin sumar cantidades, identifica renglones sin código y compara los
+datos opcionales con la lista. Comprobá qué recibiste. Los códigos ausentes o
+con precio inválido quedan pendientes hasta contar con una lista válida.
+Se conservan los vínculos vigentes. Para coincidencias de fábrica, incluso
+inactivas o múltiples, revisá la línea o entrá a **Vincular en lote**.
+
+En **Nuevos**, revisá las coincidencias por barras y nombre en la copia local.
+Corregí el nombre y elegí categoría y unidad. Podés aplicarlas a las filas
+marcadas. Verificá cuántas bases de venta rinde el empaque. El factor sugerido
+sale de la descripción y comienza en 1 si es dudoso. Para un empaque completo
+usá 1. Con Alberto, $774,66 × 1,21 × 1,40 da $1.400 por pack o $200 por unidad
+con factor 10. Se aplican el IVA predeterminado del proveedor, el recargo
+inicial del 40 % y el redondeo superior a $100. El precio del pedido y la
+cantidad pedida nunca reemplazan el costo ni el factor.
+
+**Crear borradores** guarda primero la selección completa en ARCA. Cada línea
+del lote tiene un único UUID, actor, factor y contenido. DYS recibe una alta por
+vez y devuelve el ID. Si falla la conexión, reabrí **Cargar pedido** en el mismo
+lote y usá **Reintentar** en cada pendiente, sin subir el archivo de nuevo.
+Se reenvía el mismo contenido. Ante un código existente, revisá el ID informado.
+Un UUID con contenido diferente exige revisar el recibo. No cambies el emisor
+mientras haya pendientes. Si falla la lectura de categorías se ofrece la última
+copia local. DYS vuelve a validar la categoría activa al crear.
+
+En el admin de DYS revisá foto, precio, presentación y categoría. Activá la
+ficha cuando corresponda y decidí por separado si se verá en la web.
+Sincronizá el catálogo y confirmá la equivalencia en **Vincular en lote**.
+La creación no aprueba vínculos ni encola publicaciones de precios.
+
+### Habilitación
+
+1. Con respaldo y ensayo previo, primero DYS. Aplicá `python manage.py migrate`
+   (catalog 0031), actualizá web y el nginx interno. GET y POST de
+   `/api/internal/v1/product-drafts/` usan el host privado y la credencial de
+   publicación de precios. GET lista categorías activas. El token de lectura
+   no sirve. Para deshabilitar solo altas y categorías, retirá la ubicación
+   exacta del nginx interno y recargalo. El proxy público bloquea /api/internal/.
+2. Después ARCA. Aplicá `python -m alembic upgrade head` (0042). Reutilizá
+   `DYS_ARCA_CATALOG_URL`, `DYS_ARCA_PRICE_TOKEN` y el token habitual de lectura
+   para sincronización. En el archivo privado del servicio configurá
+   `DYS_ADMIN_URL=https://dominio-del-catalogo/admin/` para los enlaces.
+   Sin esa variable se muestra el ID. En test/mock no se consulta ni escribe
+   por el canal de borradores. Las intenciones locales quedan pendientes.
+3. Reiniciá ARCA y ejecutá `python -m app.manage sync-restock-catalog --full`
+   si la copia aún no tiene códigos de fábrica. Mantené la sincronización habitual.

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb with context %}
+{% from "restock/components.html" import csrf with context %}
+{% set base = '/listas-de-proveedores/' ~ batch.id %}
+{% block title %}Cargar pedido{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_url('bulk-links.css') }}">
+<script src="{{ asset_url('bulk-links.js') }}" defer></script>
+<script src="{{ asset_url('supplier-order.js') }}" defer></script>
+{% endblock %}
+{% macro selectors() %}
+<label>Categoría
+  <select name="category"><option value="">Elegir categoría</option>
+  {% for id, label in categories.items() %}<option value="{{ id }}">{{ label }}</option>{% endfor %}</select>
+</label>
+<label>Unidad
+  <select name="unit"><option value="">Elegir unidad</option>
+  {% for unit in units %}<option>{{ unit }}</option>{% endfor %}</select>
+</label>
+{% endmacro %}
+{% macro reference(item) %}
+<strong>{{ item.code }}</strong>
+{% if item.references|length > 1 %} · Repetido × {{ item.references|length }}{% endif %}
+{% for ref in item.references if ref %}<small class="wrap">{{ ref }}</small>{% endfor %}
+{% endmacro %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Lote',base),('Cargar pedido',none)]) }}
+<div class="page-head business-heading">
+  <h1>Cargar pedido</h1>
+  <a class="button quiet" href="{{ base }}/vincular">Vincular en lote</a>
+</div>
+<p class="wrap">{{ supplier.name }} · Lista del {{ batch.list_date|local_date }}</p>
+<div id="order" data-url="{{ base }}/borradores" data-admin="{{ admin_base }}">
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+<details class="card" {% if not order %}open{% endif %}>
+  <summary>{{ 'Cambiar pedido' if order else 'JSON o tabla copiada' }}</summary>
+  <form method="post" enctype="multipart/form-data" action="{{ base }}/pedido">
+    {{ csrf() }}
+    <label>Archivo de pedidos (hasta 4 MB)<input type="file" name="file" accept=".json,application/json"></label>
+    <label hidden>Número y fecha<select name="number"></select></label>
+    <label>O pegá una tabla con encabezado Código, o solo los códigos
+      <textarea rows="5" name="pasted" placeholder="Código&#9;Descripción&#9;Cantidad&#9;Precio"></textarea>
+    </label>
+    <p role="alert"></p>
+    <div class="actions crud-actions"><a class="button quiet crud-cancel" href="{{ base }}">Cancelar</a><button>Comparar con la lista</button></div>
+  </form>
+</details>
+{% if drafts %}
+<section class="card">
+  <h2>Borradores del lote</h2>
+  <p>Revisá y activá las fichas en DYS. Después sincronizá el catálogo y usá Vincular en lote.</p>
+  {% for line, draft in drafts.items() %}
+  <p class="wrap">{{ draft.payload.manufacturer_code }} · {{ draft.payload.name }} · {{ draft.payload.sale_unit }} · {{ draft.payload.price_ars|money }}
+    <span data-result aria-live="polite">
+    {% if draft.state == 'pending' %}Pendiente <button type="button" data-retry="{{ draft.id }}">Reintentar</button>
+    {% elif draft.state == 'conflict' %}Conflicto de UUID. Revisá el recibo en DYS.
+    {% else %}{{ 'Borrador creado' if draft.state == 'created' else 'Código existente' }}
+      {% if admin_base %}<a href="{{ admin_base }}{{ draft.dys_id }}/change/" target="_blank" rel="noopener">DYS {{ draft.dys_id }}</a>
+      {% else %}DYS {{ draft.dys_id }}{% endif %}
+    {% endif %}
+    </span>
+  </p>
+  {% endfor %}
+</section>
+{% endif %}
+{% if order %}
+<h2>{{ order.title }}</h2>
+<p>{{ order.count }} renglones · {{ order.rows|length }} códigos distintos
+{% if order.indicated %} · Cantidad indicada {{ order.indicated }}{% if order.indicated != order.count|string %} (difiere del conteo){% endif %}{% endif %}</p>
+{% if order.notice %}<p class="notice">{{ order.notice }}</p>{% endif %}
+{% if order.missing %}<p class="notice error wrap">Sin código válido · renglones {{ order.missing|join(', ') }}</p>{% endif %}
+{% for key, title in [('linked','Ya vinculados'),('review','Fichas DYS y revisión'),('pending','Pendientes sin precio válido en la lista')] %}
+<details class="card bulk-links" {% if key == 'pending' and groups[key] %}open{% endif %}>
+  <summary>{{ title }} ({{ groups[key]|length }})</summary>
+  {% for item in groups[key] %}
+  {% set m = item.match %}
+  <p class="wrap">{{ reference(item) }}
+    {% if m %}{{ m.row.description }} · {{ m.row.list_cost|exact_money }}
+      {% if m.product %} · DYS {{ m.product.external_id }} · {{ m.product.name }} · {{ m.product.catalog_sale_unit or '' }}{% endif %}
+      {% if m.row.line_number in drafts %} · Ver borradores del lote{% elif m.reason %} · {{ m.reason }}{% endif %}
+      {% if m.row.state == 'candidate' %}<a href="{{ base }}/filas/{{ m.row.line_number }}">Revisar línea {{ m.row.line_number }}</a>{% endif %}
+    {% else %}No figura en esta lista{% endif %}
+  </p>
+  {% endfor %}
+</details>
+{% endfor %}
+<h2>Nuevos ({{ groups.new|length }})</h2>
+{% if groups.new %}
+{% if warning %}<p class="notice error">{{ warning }}</p>{% endif %}
+{% if not categories %}<p class="notice error">Sin categorías disponibles. Sincronizá DYS y volvé a comparar.</p>{% endif %}
+{% if not admin_base %}<p class="notice">Configurá DYS_ADMIN_URL para abrir las fichas desde los resultados.</p>{% endif %}
+<form class="card bulk-links" id="drafts">
+  <p>Verificá lo recibido y el factor de venta por empaque. Se usa el costo de lista con el IVA del proveedor y {{ markup }}% de recargo, redondeado hacia arriba a $100.</p>
+  <label><input type="checkbox" data-all> Seleccionar todos</label>
+  <div class="actions" id="common">{{ selectors() }}<button type="button" class="quiet">Aplicar a seleccionados</button></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Pedido</th><th>Lista y fichas similares</th><th>Nombre y presentación</th><th>Factor y sugerido</th></tr></thead>
+    <tbody>
+    {% for item in groups.new %}
+    {% set row = item.match.row %}
+    <tr>
+      <td data-label="Pedido"><label><input type="checkbox" name="line" value="{{ row.line_number }}"> {{ reference(item) }}</label></td>
+      <td data-label="Lista">{{ row.description }}<small>{{ row.list_cost|exact_money }} · Con IVA {{ item.gross|exact_money }}</small>
+        {% for p in item.similar %}<a href="{{ base }}/filas/{{ row.line_number }}" target="_blank" rel="noopener">Similar · {{ p.name }} · {{ p.presentation }} · DYS {{ p.external_id }}{% if not p.available %} (inactiva){% endif %}</a>{% endfor %}
+      </td>
+      <td data-label="Ficha"><label>Nombre<input name="name" maxlength="180" value="{{ item.name }}"></label>{{ selectors() }}</td>
+      <td data-label="Venta"><label>Factor <input inputmode="decimal" maxlength="16" name="factor" data-gross="{{ item.gross }}" data-markup="{{ markup }}" value="{{ item.factor }}"></label>
+      <output>{{ item.price|money }}</output><span data-result aria-live="polite"></span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p role="alert"></p>
+  <div class="actions crud-actions"><a class="button quiet crud-cancel" href="{{ base }}">Cancelar</a>
+    <button type="submit" {% if not categories %}disabled{% endif %}>Crear borradores</button></div>
+</form>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}

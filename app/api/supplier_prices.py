@@ -20,6 +20,7 @@ from app.services.alberto_import import upload_workbook
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
+from app.services import dys_drafts, dys_prices, supplier_orders
 from app.services import supplier_bulk_links, supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
@@ -192,6 +193,66 @@ def _bulk_batch(db, batch_id):
     if batch is None:
         raise HTTPException(404, "No encontramos la lista.")
     return batch
+
+
+class DraftChoice(BaseModel, extra="forbid", strict=True):
+    line: int = Field(gt=0, le=2147483647)
+    name: str = Field(min_length=1, max_length=180)
+    category: int = Field(gt=0, le=2**63 - 1)
+    unit: str = Field(max_length=10)
+    factor: str = Field(max_length=16)
+    price: int = Field(gt=0, le=dys_prices.MAX_PRICE)
+
+
+def _order_view(request, db, batch, order=None, error=None):
+    supplier = db.get(Supplier, batch.supplier_id)
+    drafts = dys_drafts.history(db, batch.id)
+    groups = supplier_orders.preview(db, batch, supplier, order, drafts) if order else {}
+    categories, warning = dys_drafts.categories(db) if groups.get("new") else ({}, "")
+    return templates.TemplateResponse(
+        request=request, name="supplier_prices/order.html",
+        context=dict(batch=batch, supplier=supplier, order=order, groups=groups, drafts=drafts, error=error,
+                     categories=categories, warning=warning, units=sorted(dys_drafts.SALE_UNITS),
+                     markup=supplier_markups.DEFAULT_MARKUP, admin_base=dys_drafts.admin_base()),
+        status_code=400 if error else 200,
+    )
+
+
+@router.get("/{batch_id}/pedido")
+def order_form(request: Request, batch_id: UUID, db: Session = Depends(get_db)):
+    return _order_view(request, db, _bulk_batch(db, batch_id))
+
+
+@router.post("/{batch_id}/pedido")
+def order_preview(request: Request, batch_id: UUID, db: Session = Depends(get_db),
+                  file: UploadFile | None = File(None), number: str = Form("", max_length=60),
+                  pasted: str = Form("")):
+    batch = _bulk_batch(db, batch_id)
+    try:
+        order = supplier_orders.read_order(file.file.read(supplier_orders.MAX_BYTES + 1) if file else b"",
+                                           number, pasted)
+    except ValueError as error:
+        return _order_view(request, db, batch, error=str(error))
+    return _order_view(request, db, batch, order=order)
+
+
+@router.post("/{batch_id}/borradores")
+def prepare_drafts(request: Request, batch_id: UUID, choices: Annotated[
+    list[DraftChoice], Field(min_length=1, max_length=supplier_orders.MAX_ROWS)
+], db: Session = Depends(get_db)):
+    try:
+        return dys_drafts.prepare(db, _bulk_batch(db, batch_id), choices, request.state.user.id)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/{batch_id}/borradores/{key}")
+def send_draft(batch_id: UUID, key: UUID, db: Session = Depends(get_db)):
+    try:
+        return dys_drafts.send(db, batch_id, key)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from None
 
 
 def _bulk_view(request, db, batch, group, page, **feedback):

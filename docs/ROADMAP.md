@@ -288,3 +288,9 @@ No automatizar despliegue, CRON ni rotación de claves.
 Implementada en el árbol local la vinculación por código de fábrica de DYS con
 confirmación por página y revisión individual. La aprobación y publicación
 continúan en la bandeja de precios. Ver `LISTAS_PROVEEDORES.md`.
+
+### Listas de proveedores · pedidos y borradores (15/12/2026)
+
+Implementado localmente el cruce de pedidos y el alta privada con reintento
+por línea (0042). Activación manual en DYS y vinculación posterior separada.
+Ver [guía de listas](LISTAS_PROVEEDORES.md). Sin despliegue.

@@ -96,13 +96,13 @@ class DysPrices:
             raise DysPriceError(str(error)) from None
         self.token = token
 
-    def _request(self, suffix, *, body=None):
+    def exchange(self, url, *, body=None):
         method = "GET" if body is None else "POST"
         read_timeout = 8 if body is None else 52
         deadline = monotonic() + read_timeout + 3
         try:
             with dys_catalog._session(self.token) as session, session.request(
-                method, self.url + suffix, json=body, timeout=(3, read_timeout), allow_redirects=False, stream=True,
+                method, url, json=body, timeout=(3, read_timeout), allow_redirects=False, stream=True,
             ) as response:
                 code = response.status_code
                 if code == 401:
@@ -124,6 +124,11 @@ class DysPrices:
             raise DysPriceError(INVALID_REPLY) from None
         if not isinstance(payload, dict):
             raise DysPriceError(INVALID_REPLY)
+        return code, payload
+
+    def _request(self, suffix, *, body=None):
+        method = "GET" if body is None else "POST"
+        code, payload = self.exchange(self.url + suffix, body=body)
         if code == 404 and method == "GET" and payload == {"error": {"code": "not_found"}}:
             return None
         if code == 409 and method == "POST" and payload == {"error": {"code": "batch_id_reused"}}:

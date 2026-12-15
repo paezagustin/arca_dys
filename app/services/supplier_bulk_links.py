@@ -32,6 +32,7 @@ class Match:
     markup: Decimal | None = None
     price: Decimal | None = None
     version: str = ""
+    can_create: bool = False
 
 
 def _match(batch, supplier, row, products, cost, newer, ignored, decided, preferred, markup):
@@ -49,7 +50,8 @@ def _match(batch, supplier, row, products, cost, newer, ignored, decided, prefer
     if decided:
         return Match(row, product, "Fila con decisión de precio")
     if not product:
-        return Match(row, None, f"{len(products)} fichas con el mismo código" if products else "Sin coincidencia")
+        return Match(row, None, f"{len(products)} fichas con el mismo código" if products else "Sin coincidencia",
+                     can_create=not products and len(row.code) <= 100)
     if not product.available:
         return Match(row, product, "Ficha inactiva o ausente")
     unit = product.catalog_sale_unit
@@ -85,7 +87,7 @@ def _match(batch, supplier, row, products, cost, newer, ignored, decided, prefer
     return Match(row, product, "Venta por unidad" if factor > 1 else "", "listos", factor, gross, pct, price, version)
 
 
-def _matches(db, batch, supplier, rows, *, lock=False):
+def matches(db, batch, supplier, rows, *, lock=False):
     codes = {row.code for row in rows if row.code}
     query = select(RestockProduct).where(
         RestockProduct.source == SOURCE, RestockProduct.manufacturer_code.in_(codes),
@@ -122,7 +124,7 @@ def page(db, batch, supplier, group, number):
                       .order_by(SupplierPriceRow.line_number)).all()
     counts = dict.fromkeys(GROUPS, 0)
     items = []
-    for item in _matches(db, batch, supplier, rows):
+    for item in matches(db, batch, supplier, rows):
         counts[item.group] += 1
         if item.group == group:
             items.append(item)
@@ -146,7 +148,7 @@ def confirm(db, batch, selections, actor_id):
             supplier_costs.lock_code(db, batch.supplier_id, row.code)
     supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
     skipped = set(selections)
-    for item in _matches(db, batch, supplier, rows, lock=True):
+    for item in matches(db, batch, supplier, rows, lock=True):
         line = item.row.line_number
         version, factor = selections[line]
         if item.group != "listos" or item.version != version:
