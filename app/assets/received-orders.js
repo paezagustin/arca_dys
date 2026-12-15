@@ -5,6 +5,9 @@
   const manual = root.querySelector('#manual');
   const approval = root.querySelector('#approval');
   const field = (row, name) => row.querySelector('[name="' + name + '"]');
+  const compact = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS', maximumFractionDigits:0});
+  const finalValue = input => input.value.replaceAll('.', '');
+  const grouped = value => value.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const money = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS'});
 
   async function request(url, body) {
@@ -13,7 +16,7 @@
       body:JSON.stringify(body)
     } : {});
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail);
+    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Revisá los valores de las filas.');
     return data;
   }
 
@@ -38,56 +41,41 @@
     const numerator = gross * (1000000n + markup);
     const denominator = divisor * 1000000n;
     function show(selector, n, d) {
-      box.querySelector(selector).textContent = n && d ? money.format(Number((n*100n+d/2n)/d)/100) : '—';
+      for (const el of box.querySelectorAll(selector)) {
+        el.textContent = n && d ? (manual ? money : compact).format(Number((n*100n+d/2n)/d)/100) : '—';
+      }
     }
+    show('[data-cost]', cost, 100n);
     show('[data-gross]', gross, 100000000n);
-    show('[data-unit]', gross, divisor);
+    show('[data-unit-cost]', gross, divisor);
     show('[data-marked]', numerator, denominator);
     const step = denominator * 100n;
     const final = get('proposed');
-    final.value = step && numerator ? String((numerator + step - 1n) / step * 100n) : '';
-    final.dataset.auto = final.value;
+    const price = step && numerator ? (numerator + step - 1n) / step * 100n : 0n;
+    final.dataset.auto = price ? String(price) : '';
+    final.value = manual ? final.dataset.auto : grouped(final.dataset.auto);
   }
   function init(box) {
-    if (box.children.length) return;
     box.append(document.querySelector('#calculation').content.cloneNode(true));
-    const d = box.dataset;
-    if (!manual) {
-      field(box,'cost').value = d.cost.replace('.', ',');
-      field(box,'sale_unit').value = d.unit;
-      field(box,'vat_included').checked = d.included === '1';
-      field(box,'vat_pct').value = decimal(d.vat);
-      field(box,'factor').value = decimal(d.factor);
-      field(box,'markup').value = decimal(d.markup);
-    }
     calculate(box);
-    if (d.proposed) field(box,'proposed').value = d.proposed;
     box.addEventListener('input', e => {
-      if (!['sale_unit','proposed'].includes(e.target.name)) calculate(box);
+      if (e.target.name !== 'sale_unit') calculate(box);
     });
   }
   function decimal(value) {
     return String(Number(value)).replace('.', ',');
   }
-  root.addEventListener('toggle', e => {
-    if (e.target.matches('details[open]')) init(e.target.querySelector('[data-calc]'));
-  }, true);
-  if (/^#r\d+$/.test(location.hash)) {
-    const row = document.getElementById(location.hash.slice(1));
-    if (row) row.open = true;
-  }
-
   function values(row) {
     const result = {};
     for (const input of row.querySelectorAll('input[name]')) {
       if (input.name === 'proposed') {
-        if (!manual && input.value !== input.dataset.auto) result.proposed = input.valueAsNumber;
+        if (!manual && finalValue(input) !== input.dataset.auto) result.proposed = Number(finalValue(input));
       } else result[input.name] = input.type === 'checkbox' ? input.checked : input.value.trim();
     }
     return result;
   }
 
-  async function save(form, copy = false) {
+  async function save(form) {
     if (form.dataset.busy) return;
     const alert = form.querySelector('[role=alert]');
     alert.textContent = '';
@@ -105,14 +93,6 @@
         const lines = [...form.querySelectorAll('input:checked')].map(el => el.closest('[data-review]').review);
         if (!lines.length || lines.length > 25) throw new Error('Elegí de 1 a 25 productos.');
         location.assign((await request(path, {lines})).url);
-      } else {
-        const {position,version} = form.closest('details').dataset;
-        const result = await request(path + '/' + position + (copy ? '/duplicar' : '/propuesta'),
-                                     copy ? {version} : {...values(form),version});
-        if (copy) {
-          history.replaceState(null, '', path + '#r' + result.position);
-        }
-        location.reload();
       }
     } catch (error) {
       alert.textContent = error.message || 'No pudimos guardar. Volvé a intentar.';
@@ -120,14 +100,10 @@
     }
   }
   root.addEventListener('submit', e => {
-    if (!e.target.matches('#manual,#approval,[data-editor]')) return;
+    if (!e.target.matches('#manual,#approval')) return;
     e.preventDefault();
     save(e.target);
   });
-  root.addEventListener('click', e => {
-    if (e.target.matches('[data-copy]')) save(e.target.form, true);
-  });
-
   if (manual) {
     const rows = manual.querySelector('#rows');
     function add() {
@@ -247,4 +223,252 @@
       };
     }
   }
+  const sheet = root.querySelector('#sheet');
+  if (!sheet) return;
+
+  const prices = sheet.querySelector('#prices');
+  const find = sheet.querySelector('#find');
+  const general = sheet.querySelector('#general');
+  const changes = sheet.querySelector('#changes');
+  const error = sheet.querySelector('#sheet-error');
+  const notice = sheet.querySelector('#notice');
+  const small = matchMedia('(max-width: 960px)');
+  const dirty = new Set();
+  let filter = 0;
+  let busy = false;
+
+  function layout(row) {
+    // Un colspan mayor que las columnas visibles crea columnas vacías.
+    row.rows[1].cells[0].colSpan = small.matches ? 5 : 12;
+    for (const name of ['factor', 'sale_unit']) {
+      const slot = row.rows[small.matches ? 1 : 0].querySelector('[data-slot="'+name+'"]');
+      slot.append(field(row, name));
+    }
+  }
+  small.onchange = () => Array.from(prices.tBodies).forEach(layout);
+
+  function toggle(row, open) {
+    row.rows[1].hidden = !open;
+    row.querySelector('.product').setAttribute('aria-expanded', open);
+  }
+
+  function compare(row) {
+    const final = field(row, 'proposed');
+    const value = finalValue(final);
+    const valid = /^([0-9]{1,12}|[0-9]{1,3}(\.\d{3}){1,3})$/.test(final.value) && Number(value) > 0;
+    final.setCustomValidity(valid ? '' : 'Ingresá un precio entero positivo.');
+    const today = row.querySelector('[data-today]');
+    const price = Number(row.dataset.price);
+    if (price) {
+      const diff = valid ? Number(value) - price : null;
+      today.querySelector('b').textContent = diff === null ? '' : diff > 0 ? '↑' : diff < 0 ? '↓' : '=';
+      today.querySelector('small').hidden = row.dataset.unit === field(row,'sale_unit').value.trim();
+      today.classList.toggle('up', diff > 0);
+      today.classList.toggle('down', diff < 0);
+    }
+    row.querySelector('[data-current]').textContent = today.firstChild.textContent +
+      (price ? ' ' + today.querySelector('b').textContent + ' por ' + row.dataset.unit : '');
+    row.different = !price || price !== Number(value) || !today.querySelector('small').hidden;
+  }
+
+  function start(row) {
+    layout(row);
+    calculate(row);
+    const final = field(row,'proposed');
+    if (row.dataset.pending) final.value = grouped(row.dataset.pending);
+    row.initialPrice = finalValue(final);
+    row.fixed = row.initialPrice !== final.dataset.auto;
+    row.initialLabel = row.querySelector('.product').textContent;
+    label(row);
+    row.custom = false;
+    compare(row);
+  }
+
+  const normalize = text => text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+  function display() {
+    const q = normalize(find.value);
+    let count = 0;
+    for (const row of prices.tBodies) {
+      const matches = [true, row.different, dirty.has(row), row.dataset.pending][filter];
+      const hide = !matches || !row.search.includes(q);
+      if (row.hidden !== hide && !row.contains(document.activeElement)) row.hidden = hide;
+      if (!row.hidden) count++;
+    }
+    sheet.querySelector('#empty').hidden = !!count;
+    changes.hidden = !dirty.size;
+    changes.querySelector('span').textContent = dirty.size + (dirty.size === 1 ? ' fila' : ' filas') + ' sin guardar';
+  }
+
+  function label(row) {
+    const product = row.querySelector('.product');
+    const short = field(row,'short_name');
+    product.textContent = short.value === short.defaultValue ? row.initialLabel : short.value.trim() || product.title;
+    row.search = normalize([product.title, product.textContent, short.value, row.dataset.code].join(' '));
+  }
+  for (const row of prices.tBodies) start(row);
+  display();
+
+  function edit(row, input, individual = true) {
+    const key = input.name;
+    if (key === 'short_name') label(row);
+    else if (key === 'proposed') row.fixed = true;
+    else if (key !== 'sale_unit') {
+      if (key === 'markup' && individual) row.custom = true;
+      calculate(row);
+      row.fixed = false;
+    }
+    compare(row);
+    let changed = false;
+    for (const control of row.querySelectorAll('input')) {
+      const original = control.type === 'checkbox' ? control.checked === control.defaultChecked :
+        control.name === 'proposed' ? finalValue(control) === row.initialPrice : control.value === control.defaultValue;
+      control.classList.toggle('edited', !original);
+      if (!original) changed = true;
+    }
+    if (changed) dirty.add(row);
+    else dirty.delete(row);
+  }
+
+  prices.addEventListener('focusin', e => {
+    if (e.target.name === 'proposed' && e.target.validity.valid) {
+      e.target.value = finalValue(e.target);
+      e.target.select();
+    }
+  });
+  prices.addEventListener('focusout', e => {
+    if (e.target.name === 'proposed' && e.target.validity.valid) e.target.value = grouped(finalValue(e.target));
+    if (filter || find.value) setTimeout(display, 0);
+  });
+  prices.oninput = e => {
+    error.textContent = '';
+    edit(e.target.closest('tbody'), e.target);
+    display();
+  };
+  find.oninput = display;
+  function selectFilter(index) {
+    filter = index;
+    for (const tab of sheet.querySelectorAll('[data-filter]'))
+      tab.setAttribute('aria-pressed', Number(tab.dataset.filter) === filter);
+    display();
+  }
+  for (const tab of sheet.querySelectorAll('[data-filter]'))
+    tab.onclick = () => selectFilter(Number(tab.dataset.filter));
+
+  general.onchange = () => general.reportValidity();
+  general.oninput = () => {
+    scaled(general, 4, 3, true);
+    if (!general.validity.valid) return;
+    for (const row of prices.tBodies) {
+      if (row.hidden || row.custom || row.fixed) continue;
+      const input = field(row,'markup');
+      input.value = general.value.trim();
+      edit(row, input, false);
+    }
+    display();
+  };
+
+  prices.onkeydown = e => {
+    if (e.key !== 'Enter' || !e.target.name) return;
+    e.preventDefault();
+    let next = e.target.closest('tbody').nextElementSibling;
+    while (next?.hidden) next = next.nextElementSibling;
+    if (!next) return e.target.blur();
+    const input = field(next,e.target.name);
+    if (input.closest('tr').hidden) toggle(next,true);
+    input.focus();
+    input.select();
+  };
+
+  function reveal(row) {
+    find.value = '';
+    selectFilter(0);
+    toggle(row,true);
+  }
+
+  async function perform(action) {
+    if (busy) return;
+    busy = true;
+    error.textContent = notice.textContent = '';
+    sheet.inert = true;
+    try { return await action(); }
+    catch (err) { error.textContent = err.message || 'No pudimos guardar.'; }
+    finally { sheet.inert = busy = false; }
+  }
+
+  prices.onclick = async e => {
+    const row = e.target.closest('tbody');
+    if (!row) return;
+    if (e.target.closest('.product')) return toggle(row,row.rows[1].hidden);
+    const action = e.target.dataset.action;
+    if (!action || busy || e.detail > 1) return;
+    const {position, version, group, pending} = row.dataset;
+    if (action === 'quitar' && (pending || dirty.has(row)) && !confirm('¿Quitar esta forma y descartar su propuesta y sus cambios?')) return;
+    const result = await perform(() => request(path+'/'+position+'/'+action, {version}));
+    if (!result) return;
+    if (action === 'quitar') {
+      dirty.delete(row);
+      row.remove();
+      display();
+      notice.textContent = 'Forma de venta quitada.';
+      return;
+    }
+    row.dataset.version = result.version;
+    const siblings = prices.querySelectorAll('tbody[data-group="'+group+'"]');
+    siblings[siblings.length-1].insertAdjacentHTML('afterend',result.html);
+    const child = document.getElementById('r'+result.position);
+    child.querySelector('.product').textContent = row.initialLabel;
+    start(child);
+    if (filter || !child.search.includes(normalize(find.value))) {
+      find.value = '';
+      selectFilter(0);
+    }
+    child.classList.add('fresh');
+    setTimeout(() => child.classList.remove('fresh'), 1700);
+    if (small.matches) toggle(child,true);
+    child.scrollIntoView({block:'nearest'});
+    field(child,'factor').focus();
+    field(child,'factor').select();
+    notice.textContent = 'Forma agregada debajo de ' + row.querySelector('.product').textContent + '.';
+  };
+
+  sheet.querySelector('#undo').onclick = () => {
+    for (const row of prices.tBodies) {
+      for (const input of row.querySelectorAll('input')) {
+        if (input.type === 'checkbox') input.checked = input.defaultChecked;
+        else input.value = input.defaultValue;
+        input.classList.remove('edited');
+      }
+      row.querySelector('.product').textContent = row.initialLabel;
+      start(row);
+    }
+    general.value = general.defaultValue;
+    general.setCustomValidity('');
+    dirty.clear();
+    error.textContent = '';
+    display();
+  };
+  sheet.querySelector('#save').onclick = async () => {
+    const lines = [];
+    for (const row of dirty) {
+      const invalid = row.querySelector(':invalid');
+      if (invalid) {
+        reveal(row);
+        invalid.reportValidity();
+        return;
+      }
+      const data = values(row);
+      if (field(row,'short_name').value === field(row,'short_name').defaultValue) delete data.short_name;
+      lines.push({...data, position:Number(row.dataset.position), version:row.dataset.version});
+    }
+    if (await perform(() => request(path+'/propuestas',{lines}))) {
+      dirty.clear();
+      location.reload();
+    }
+  };
+  window.addEventListener('beforeunload', e => {
+    if (dirty.size) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  });
 })();

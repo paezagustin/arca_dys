@@ -90,7 +90,21 @@ def propose(order_id: UUID, position: Annotated[int, Path(ge=1, le=1000)], data:
 
 @router.post("/{order_id}/{position}/duplicar")
 def duplicate(order_id: UUID, position: Annotated[int, Path(ge=1, le=1000)], data: received_orders.Version, db: Session = Depends(get_db)):
-    return {"position": run(received_orders.duplicate, db, order_id, position, data)}
+    child, version = run(received_orders.duplicate, db, order_id, position, data)
+    html = templates.env.get_template("received_order_line.html").render(row=child)
+    return {"position": child.position, "version": version, "html": html}
+
+
+@router.post("/{order_id}/{position}/quitar")
+def remove(order_id: UUID, position: Annotated[int, Path(ge=1, le=1000)], data: received_orders.Version, db: Session = Depends(get_db)):
+    run(received_orders.remove_form, db, order_id, position, data)
+    return {"position": position}
+
+
+@router.post("/{order_id}/propuestas")
+def proposals(order_id: UUID, data: received_orders.Changes, db: Session = Depends(get_db)):
+    run(received_orders.proposals, db, order_id, data.lines)
+    return {"saved": len(data.lines)}
 
 
 @router.get("/{order_id}")

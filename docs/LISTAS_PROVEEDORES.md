@@ -392,8 +392,39 @@ En **Guardar para los empleados**, revisá número, fecha, cantidades, unidades 
 precios. Quedan afuera los pendientes sin precio. Guardar otra vez con el mismo
 proveedor y número pide confirmación si hay propuestas pendientes.
 En **Precios de pedidos** se ven los costos sin cuenta. **Cargar lo que llegó**
-crea un pedido sin reemplazar otro. Abrí cada producto para proponer un precio.
-Solo administración aprueba y envía a Dulce y Salado. Sin ficha queda solo en ARCA.
+crea un pedido sin reemplazar otro.
+
+### Planilla de un pedido
+
+Buscá por nombre largo, nombre corto o código. Tocá el nombre para ver la cantidad
+completa, editar el nombre corto, costo e IVA y consultar la vinculación y el estado.
+En celular también se editan ahí **Salen** y **Se vende por**. El nombre largo se
+conserva. Enter avanza a la misma columna del producto siguiente.
+
+**Hoy** muestra el precio vigente y su unidad si cambió. Las flechas y el signo
+igual comparan **Final** con ese precio. **Final** parte de la propuesta guardada
+o del costo con IVA por unidad más el recargo, redondeado hacia arriba a $100.
+Podés escribir un precio exacto. Cambiar costo, IVA, cantidad que sale del bulto
+o recargo vuelve a calcularlo. **Recargo para todos %** respeta las filas ocultas
+y los recargos o precios finales ajustados a mano.
+
+Usá **+** para agregar una forma de venta por unidad debajo del producto.
+Por ejemplo, si salen dos packs x10, propone 20 unidades. **×** permite quitar
+solo formas agregadas sin precio aprobado ni operación de publicación. Si tienen
+propuesta, pide confirmación. Agregar y quitar se guardan en el momento.
+
+**Sin guardar** muestra las filas editadas. **Deshacer todo** revierte las
+ediciones locales. **Guardar cambios** guarda todas juntas, incluso las ocultas
+por filtros, hasta 1000 filas. Si hay conflicto, se conserva lo escrito y no se
+guarda ninguna. Revisá el pedido en otra pestaña antes de recargar.
+**Falta aprobar** muestra las propuestas guardadas. Solo administración puede
+usar **Revisar propuestas** y aprobar hasta 25 por vez. Con ficha se encola
+la publicación en Dulce y Salado. Sin ficha queda solo en ARCA.
+
+La migración 0046 trata las filas anteriores como originales. Volver a 0045
+conserva las formas como filas independientes y pierde el vínculo con la fila
+original y el nombre corto.
+
 La migración 0045 conserva precios vigentes. Antes de volver a 0044, terminá los envíos
 y hacé un respaldo. Se pierden pedidos manuales, propuestas, formas sin precio vigente
 y operaciones de publicación de pedidos. Se conserva el historial de la bandeja.

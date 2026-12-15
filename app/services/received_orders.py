@@ -1,6 +1,6 @@
 """Precios de venta guardados por proveedor y número de pedido."""
 from datetime import date
-from decimal import Decimal, localcontext
+from decimal import Decimal, ROUND_CEILING, localcontext
 from hashlib import sha256
 import re
 from uuid import UUID, uuid4
@@ -20,7 +20,7 @@ from app.services.dys_prices import MAX_PRICE
 from app.services.listings import paginate
 from app.services.restock import Conflict, matching
 from app.services.restock_catalog import SOURCE
-from app.services.supplier_price_review import rounded_price
+from app.services.supplier_price_review import DEFAULT_STEP
 from app.services.supplier_suggestions import pack_factor
 from app.utils.text import normalized
 
@@ -137,17 +137,58 @@ def gross_cost(terms):
     return terms.cost if terms.vat_included else terms.cost * (1 + terms.vat_pct / 100)
 
 
+_ABBREVIATIONS = (
+    (r"\b(?:cartón(?: rectangular)?|multiuso|cuadrada|chocolate colonial|para cupcake|resma|cc|de)\b", ""),
+    (r"\bpapel celofán\b", "Celofán"),
+    (r"\bcon visor\b", "c/visor"), (r"\bsin visor\b", "s/visor"),
+    (r"\btraslúcido\b", "trasl."), (r"\bdescartable\b", "desc."),
+    (r"\bdivisor\b", "div."), (r"\bseparador\b", "sep."),
+)
+
+
+def suggest_short_name(name):
+    text = " ".join(name.split())
+    text = re.sub(r"\s+(?:RAF\s+[\d/]+|FF\s+\(?\w+\)?)$", "", text, flags=re.I)
+    text = re.sub(r"\s+x\s*\d+\s*(?:u\.?|hojas)$", "", text, flags=re.I)
+    text = re.sub(r"\s+x\d+$", "", text, flags=re.I)
+    text = re.sub(r"\s+(?:\d+/\d+t?|\d{4})$", "", text, flags=re.I)
+    text = re.sub(r"\b1/2kg\b|[()]", "", text, flags=re.I)
+    text = re.sub(r"(?<=\d)\s*(?:cm)?\s*x\s*(?=\d)", "x", text, flags=re.I)
+    text = re.sub(r"(x\d+(?:[.,]\d+)?)\s*cm\b", r"\1", text, flags=re.I)
+    for pattern, replacement in _ABBREVIATIONS:
+        text = re.sub(pattern, replacement, text, flags=re.I)
+    text = " ".join(text.split()) or name.strip() or "Producto"
+    if len(text) <= 32:
+        return text
+    return text[:33].rsplit(" ", 1)[0][:32]
+
+
+def label_lines(rows):
+    used = {}
+    for row in rows:
+        identity = (row.name, row.code)
+        row.suggestion = suggest_short_name(row.name)
+        label = row.short_name or row.suggestion
+        for candidate in (label, row.name, f"{row.name} · {row.code}"):
+            if used.setdefault(candidate.casefold(), identity) == identity:
+                row.label = candidate
+                break
+        else:
+            row.label = f"{row.name} · #{row.position}"
+            while row.label.casefold() in used:
+                row.label += "#"
+            used[row.label.casefold()] = identity
+
+
 def detail(db, order_id, q):
     header = db.execute(_headers().where(ReceivedOrder.id == order_id)).one_or_none()
     line = ReceivedOrderLine
     statement = select(line, SupplierPriceOperation, SupplierPricePublication).outerjoin(
         SupplierPriceOperation, SupplierPriceOperation.operation_id == line.operation_id
     ).outerjoin(SupplierPricePublication, SupplierPricePublication.id == SupplierPriceOperation.publication_id).where(line.order_id == order_id)
-    if q:
-        statement = statement.where(line.name.icontains(q, autoescape=True) | line.code.icontains(q, autoescape=True))
+
     rows = []
-    for row, operation, job in db.execute(statement.order_by(line.position)):
-        row.unit_cost = row.cost and gross_cost(row) / row.factor
+    for row, operation, job in db.execute(statement.order_by(func.coalesce(line.parent_position, line.position), line.position)):
         row.status = ""
         if operation:
             attempt = publication.attempt(operation, job)
@@ -158,6 +199,9 @@ def detail(db, order_id, q):
             else:
                 row.status = "Publicado"
         rows.append(row)
+    label_lines(rows)
+    if q:
+        rows = [r for r in rows if any(q.casefold() in v.casefold() for v in (r.name, r.code, r.label))]
     return header, rows
 
 
@@ -210,7 +254,10 @@ class Calculation(BaseModel, extra="forbid"):
     def price(self):
         with localcontext() as ctx:
             ctx.prec = 42
-            result = rounded_price(supplier_markups.calculate(gross_cost(self) / self.factor, self.markup))
+            # Dividir al final evita redondear antes de aplicar el recargo.
+            marked = gross_cost(self) * (1 + self.markup / 100)
+            steps = marked / (self.factor * DEFAULT_STEP)
+            result = steps.to_integral_value(rounding=ROUND_CEILING) * DEFAULT_STEP
         if not 1 <= result <= MAX_PRICE:
             raise ValueError("El precio es demasiado alto. Revisá el costo y cuántos salen.")
         return int(result)
@@ -246,13 +293,28 @@ class Version(BaseModel, extra="forbid"):
 
 
 class Proposal(Calculation, Version):
+    short_name: str | None = Field(default=None, max_length=40)
     proposed: int | None = Field(default=None, ge=1, le=MAX_PRICE, strict=True)
+
+    @field_validator("short_name")
+    @classmethod
+    def clean_short_name(cls, value):
+        return printable(value or "") or None
+
+
+class SheetLine(Proposal):
+    position: int = Field(ge=1, le=1000, strict=True)
+
+
+class Changes(BaseModel, extra="forbid"):
+    lines: list[SheetLine] = Field(min_length=1, max_length=1000)
 
 
 def history(db, supplier_id, codes, names):
     line = ReceivedOrderLine
     rows = db.scalars(select(line).join(ReceivedOrder).where(
         ReceivedOrder.supplier_id == supplier_id,
+        line.parent_position.is_(None),
         line.sale_price.is_not(None) | line.proposed.is_not(None),
         line.code.in_(codes - {""}) | line.name_key.in_(names) | line.name_key.is_(None),
     ).order_by(line.changed_at.desc(), ReceivedOrder.saved_at.desc(), line.position))
@@ -300,29 +362,75 @@ def checked_line(db, key, position, version):
 
 
 def propose(db, key, position, data):
+    proposals(db, key, [SheetLine(position=position, **data.model_dump(exclude_unset=True))])
+
+
+def proposals(db, key, lines):
     lock_order(db, key)
-    row = checked_line(db, key, position, data.version)
-    price = data.price()
-    for field, value in data.model_dump(exclude={"version", "proposed"}).items():
-        setattr(row, field, value)
-    row.proposed = data.proposed or price
-    row.version = uuid4()
-    row.changed_at = func.now()
+    if len({item.position for item in lines}) != len(lines):
+        raise Conflict("Elegí cada producto una sola vez.")
+    rows = {r.position: r for r in db.scalars(select(ReceivedOrderLine).where(
+        ReceivedOrderLine.order_id == key, ReceivedOrderLine.position.in_([i.position for i in lines])
+    ).with_for_update())}
+    updates = []
+    for item in lines:
+        row = rows.get(item.position)
+        if not row or row.version != item.version:
+            product = row.name if row else f"fila {item.position}"
+            raise Conflict(f"Cambió {product}. Revisá el pedido antes de guardar.")
+        price = item.price()
+        updates.append((row, item, item.proposed or price))
+    for row, item, price in updates:
+        fields = item.model_dump(exclude={"position", "version", "proposed"})
+        if "short_name" not in item.model_fields_set:
+            fields.pop("short_name")
+        for field, value in fields.items():
+            setattr(row, field, value)
+        row.proposed = price
+        row.version = uuid4()
+        row.changed_at = func.now()
     db.commit()
+
+
+def units_per_sale(row):
+    """Unidades de «pack x10», o de «pack» cuando la cantidad está en el nombre (x10u.)."""
+    pack = re.search(r"[x×]\s*(\d+)", row.sale_unit, re.I)
+    if not pack and re.match(r"pa(ck|q)", row.sale_unit, re.I):
+        pack = re.search(r"(?<![\w.])x\s*(\d{1,5})(?:\s*u\w*)?\b(?!\s*(?:x|kg|gr?s?|ml|cc|l|cm|mm|m)\b)", row.name, re.I)
+    return int(pack[1]) or 1 if pack else 1
 
 
 def duplicate(db, key, position, data):
     lock_order(db, key)
     row = checked_line(db, key, position, data.version)
+    parent = db.get(ReceivedOrderLine, (key, row.parent_position)) if row.parent_position else row
     last = db.scalar(select(func.max(ReceivedOrderLine.position)).where(ReceivedOrderLine.order_id == key))
     if last >= 1000:
         raise ValueError("El pedido ya tiene 1000 productos.")
-    fields = ("code", "name", "quantity", "cost", "vat_included", "vat_pct", "factor", "markup", "sale_unit")
-    db.add(ReceivedOrderLine(order_id=key, position=last + 1, name_key=normalized(row.name),
-                             **{field: getattr(row, field) for field in fields}))
+    factor = parent.factor * units_per_sale(parent)
+    if factor >= 10**9:
+        raise ValueError("Revisá cuántas unidades salen del bulto.")
+    fields = ("code", "name", "quantity", "cost", "vat_included", "vat_pct", "markup", "short_name")
+    child = ReceivedOrderLine(order_id=key, position=last + 1, parent_position=parent.position,
+                              name_key=normalized(parent.name), factor=factor, sale_unit="unidad",
+                              **{field: getattr(parent, field) for field in fields})
+    db.add(child)
     row.version = uuid4()
+    version = row.version
+    db.flush()
+    db.expunge(child)
     db.commit()
-    return last + 1
+    label_lines([child])
+    return child, version
+
+
+def remove_form(db, key, position, data):
+    lock_order(db, key)
+    row = checked_line(db, key, position, data.version)
+    if row.parent_position is None or row.sale_price is not None or row.operation_id is not None:
+        raise Conflict("Solo se pueden quitar formas agregadas sin precio aprobado ni publicación.")
+    db.delete(row)
+    db.commit()
 
 
 class Review(Version):

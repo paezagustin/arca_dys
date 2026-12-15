@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -168,6 +170,16 @@ def test_upgrade_downgrade(scratch_database):  # noqa: F811
                           "SELECT gen_random_uuid(), id, current_date,now() FROM suppliers"))
         conn.execute(text("INSERT INTO supplier_order_received_lines(order_id,position,code,name,quantity,sale_unit) "
                           "SELECT id,1,'','Demo','2','kg' FROM supplier_orders_received WHERE batch_id IS NULL"))
+        conn.execute(text("INSERT INTO supplier_order_received_lines(order_id,position,parent_position,short_name,"
+                          "code,name,quantity,sale_unit,proposed) SELECT id,2,1,'Corto','abc','Demo','1','unidad',300 "
+                          "FROM supplier_orders_received WHERE batch_id IS NOT NULL"))
+    migrate(scratch_database, "0045_order_prices", downgrade=True)
+    with scratch_database.connect() as conn:
+        assert conn.scalar(text("SELECT proposed FROM supplier_order_received_lines WHERE position=2")) == 300
+    migrate(scratch_database)
+    with scratch_database.connect() as conn:
+        assert conn.execute(text("SELECT proposed,parent_position,short_name FROM supplier_order_received_lines "
+                                 "WHERE position=2")).one() == (300, None, None)
     migrate(scratch_database, "0044_received_orders", downgrade=True)
     with scratch_database.connect() as conn:
         assert conn.scalar(text("SELECT count(*) FROM supplier_orders_received")) == 1
@@ -279,6 +291,14 @@ def test_order_publication(client, monkeypatch, status):
         assert client.post(review, json=payload).status_code == 400
     assert client.post(review, json=payload).status_code == 200
     assert "Publicando" in client.get(url).text
+    original = client.get(url).context["lines"][0]
+    assert client.post(url + "/1/duplicar", json={"version": str(original.version)}).is_success
+    with SessionLocal.begin() as db:
+        child = db.get(ReceivedOrderLine, (original.order_id, 3))
+        assert child.sale_price is None
+        child.operation_id = original.operation_id
+        version = str(child.version)
+    assert client.post(url + "/3/quitar", json={"version": version}).status_code == 409
     assert supplier_price_publication.process_one() and supplier_price_publication.process_one()
     assert not supplier_price_publication.process_one()
     assert ("Publicado" if status == "applied" else "Rechazado · Conflicto") in client.get(url).text
@@ -291,9 +311,96 @@ def test_confirm_pending(client):
     detail = client.post(save, json=ORDER).json()["url"]
     row = client.get(detail).context["lines"][0]
     assert str(row.cost) == "774.66" and row.factor == 10 and row.vat_pct == 21
+    assert client.post(detail + "/1/duplicar", json={"version": str(row.version)}).is_success
+    row = client.get(detail).context["lines"][0]
     assert client.post(detail + "/1/propuesta", json=dict(ROCKLETS, version=str(row.version))).is_success
     token = client.post(save, json=ORDER).json()["confirm"]
     row = client.get(detail).context["lines"][0]
     assert row.proposed == 22800 and row.sale_price == 1400
     assert row.sale_unit == "kg" and "por pack x10" in client.get(detail).text
     assert client.post(save, json=dict(ORDER, replace_token=token)).json()["url"] == detail
+    assert len(client.get(detail).context["lines"]) == 1
+
+
+def test_short_names():
+    short = received_orders.suggest_short_name
+    assert short("Caja multiuso sin visor 25 x 25 x 10 cm") == "Caja s/visor 25x25x10"
+    assert short("Vaso descartable traslúcido x10u. RAF 1234") == "Vaso desc. trasl."
+    assert short("Chocolate Colonial")
+    assert short("Celofán x 50 hojas") == "Celofán"
+    names = ["Caja con visor 1019/44 x10u. FF (CH19)", "Caja con visor x10u. FF CH23",
+             "Caja con visor x10u. FF CH23", "Caja con visor especial para cumpleaños color verde"]
+    rows = [ReceivedOrderLine(name=name, code=str(i), position=i) for i, name in enumerate(names, 1)]
+    received_orders.label_lines(rows)
+    assert len({r.label for r in rows}) == len(rows)
+    assert all(r.suggestion and len(r.suggestion) <= 32 for r in rows)
+    # La maqueta privada sólo está disponible en el árbol de trabajo local.
+    mockup = Path(".maqueta/planilla.html")
+    if mockup.exists():
+        examples, _ = json.JSONDecoder().raw_decode(mockup.read_text(encoding="utf8").split("const DATA=")[1])
+        labels = [short(example[3]) for example in examples]
+        assert len(set(labels)) == len(examples) == 26
+        assert all(label and len(label) <= 32 for label in labels)
+
+
+def test_units_per_sale():
+    from types import SimpleNamespace as Row
+    count = received_orders.units_per_sale
+    for name, unit, expected in (
+        ("Bandeja nº3 1/2kg (18x26cm) x10u. RAF 6203", "pack", 10), ("Caja (22x13.8x5) 1019/44 x10u. FF", "pack", 10),
+        ("Disco 26cm x10 RAF 5600", "pack", 10), ("Celofán 70cmx90cm nº5 x 50 hojas", "paquete", 50),
+        ("Caja 25 x 25 x 10 cm", "pack", 1), ("Demo x500 gr", "paquete", 1), ("Demo", "pack x15", 15), ("Demo x10u", "unidad", 1),
+    ):
+        assert count(Row(name=name, sale_unit=unit)) == expected, name
+
+
+def test_guest_forms(client):
+    data = manual_data(lines=[dict(MANUAL, sale_unit="pack x10", factor=2), dict(MANUAL, name="Otro")])
+    with TestClient(app) as guest:
+        guest.headers["x-csrf-token"] = guest.get(ROOT).context["request"].state.csrf_token
+        url = guest.post(ROOT + "/nuevo", json=data).json()["url"]
+
+        def post(row, action):
+            return guest.post(f"{url}/{row.position}/{action}", json={"version": str(row.version)})
+
+        first, second = guest.get(url).context["lines"]
+        assert post(first, "quitar").status_code == 409
+        assert post(first, "duplicar").is_success
+        assert post(first, "duplicar").status_code == 409
+        child = guest.get(url).context["lines"][1]
+        assert child.sale_unit == "unidad" and child.factor == 20
+        assert post(child, "duplicar").is_success
+        rows = guest.get(url).context["lines"]
+        assert [(r.position, r.parent_position) for r in rows] == [(1, None), (3, 1), (4, 1), (2, None)]
+        assert post(rows[1], "quitar").is_success
+        assert guest.post(url + "/4/propuesta", json=dict(ROCKLETS, version=str(rows[2].version))).is_success
+        row = guest.get(url).context["lines"][1]
+        assert client.post(url + "/aprobar", json={"lines": [dict(position=4, version=str(row.version))]}).is_success
+        assert post(guest.get(url).context["lines"][1], "quitar").status_code == 409
+
+
+def test_guest_batch_atomic(client):
+    with TestClient(app) as guest:
+        guest.headers["x-csrf-token"] = guest.get(ROOT).context["request"].state.csrf_token
+        data = manual_data(lines=[MANUAL, dict(MANUAL, name="Azúcar")])
+        url = guest.post(ROOT + "/nuevo", json=data).json()["url"]
+        rows = guest.get(url).context["lines"]
+        lines = [dict(ROCKLETS, position=r.position, version=str(r.version), factor="20") for r in rows]
+        lines[0].update(short_name="<b>Test</b>", proposed=1234)
+        batch = url + "/propuestas"
+        for invalid in (dict(lines[1], factor=0), dict(lines[1], short_name="x"*41), dict(lines[1], product_id=1)):
+            assert guest.post(batch, json={"lines": [lines[0], invalid]}).status_code == 422
+        assert guest.post(batch, json={"lines": lines*501}).status_code == 422
+        assert guest.post(batch, json={"lines": [lines[0]]*2}).status_code == 409
+        assert guest.post(batch, json={"lines": [lines[1]]}).is_success
+        conflict = guest.post(batch, json={"lines": lines})
+        assert conflict.status_code == 409 and "Azúcar" in conflict.text
+        first, second = guest.get(url).context["lines"]
+        assert first.version == rows[0].version and first.short_name is None
+        lines[1]["version"] = str(second.version)
+        assert guest.post(batch, json={"lines": lines}).is_success
+        page = guest.get(url)
+        first, second = page.context["lines"]
+        assert first.name == MANUAL["name"] and first.short_name == "<b>Test</b>"
+        assert "&lt;b&gt;Test&lt;/b&gt;" in page.text
+        assert (first.proposed, second.proposed) == (1234, 11400)

@@ -1,5 +1,12 @@
 # Estado de ejecución
 
+## 15/12/2026 · Precios de pedidos
+
+Implementación local de la planilla y migración 0046 sobre 0045. Pruebas con
+PostgreSQL 17 descartable, integraciones simuladas y Chrome a 1280 y 390 px.
+Se verificaron el orden de las formas, los permisos, el guardado atómico,
+la migración de ida y vuelta y la aprobación separada. Sin Docker ni despliegue.
+
 ## 15/12/2026 · Vencimientos, etapa 1
 
 Cambios locales en `claude/vencimientos`. Revisión reversible `0043_expiries` sobre

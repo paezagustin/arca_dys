@@ -280,7 +280,16 @@ class ReceivedOrder(Base):
 
 class ReceivedOrderLine(Base):
     __tablename__ = "supplier_order_received_lines"
-    __table_args__ = (CheckConstraint("sale_price > 0", name="ck_received_sale_price"),)
+    __table_args__ = (
+        CheckConstraint("sale_price > 0", name="ck_received_sale_price"),
+        CheckConstraint("parent_position < position", name="ck_received_parent"),
+        ForeignKeyConstraint(["order_id", "parent_position"],
+                             ["supplier_order_received_lines.order_id", "supplier_order_received_lines.position"],
+                             name="fk_received_parent"),
+    )
+
+    parent_position = Column(Integer)
+    short_name = Column(String(40))
 
     order_id = Column(Uuid, ForeignKey("supplier_orders_received.id"), primary_key=True)
     position = Column(Integer, primary_key=True)

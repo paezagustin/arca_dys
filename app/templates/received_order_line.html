@@ -1,0 +1,51 @@
+{% macro number(value) -%}{{ (value|string).rstrip('0').rstrip('.')|replace('.', ',') if '.' in value|string else value }}{%- endmacro %}
+<tbody id="r{{ row.position }}" data-position="{{ row.position }}" data-version="{{ row.version }}"
+       data-code="{{ row.code }}" data-group="{{ row.parent_position or row.position }}" data-price="{{ row.sale_price or '' }}"
+       data-unit="{{ row.price_unit or '' }}" data-pending="{{ row.proposed or '' }}"
+       {% if row.parent_position %}class="alternative"{% endif %}>
+  <tr>
+    <td>
+      <button class="product" aria-expanded="false" title="{{ row.name }}">{{ row.label }}</button>
+      {% if row.proposed %}<small class="pending">falta aprobar</small>{% endif %}
+    </td>
+    <td class="wide" title="{{ row.quantity }}">{{ row.quantity.split()[0] if row.quantity and not row.parent_position else '' }}</td>
+    <td class="wide" data-cost></td><td class="wide" data-gross></td>
+    <td class="wide" data-slot="factor"><input name="factor" aria-label="Salen por bulto" required inputmode="decimal" maxlength="13" value="{{ number(row.factor) }}"></td>
+    <td class="wide" data-slot="sale_unit"><input name="sale_unit" aria-label="Se vende por" required maxlength="60" value="{{ row.sale_unit }}"></td>
+    <td data-unit-cost></td>
+    <td><input name="markup" aria-label="Recargo %" inputmode="decimal" maxlength="8" required value="{{ number(row.markup) }}"></td>
+    <td class="wide" data-marked></td>
+    <td><input name="proposed" aria-label="Precio final" title="Precio final ($) · hacia arriba a $100" inputmode="numeric" required maxlength="15" value="{{ row.proposed or '' }}"></td>
+    <td class="wide" data-today>{% if row.sale_price %}{{ row.sale_price|money }} <b></b><small {% if row.price_unit == row.sale_unit %}hidden{% endif %}>por {{ row.price_unit }}</small>{% else %}nuevo{% endif %}</td>
+    <td>
+      {% if not row.parent_position %}
+      <button class="quiet form-action" data-action="duplicar" title="Agregar otra forma de venta" aria-label="Agregar otra forma de venta">+</button>
+      {% elif row.sale_price is none and row.operation_id is none %}
+      <button class="quiet form-action" data-action="quitar" title="Quitar esta forma" aria-label="Quitar esta forma">×</button>
+      {% endif %}
+    </td>
+  </tr>
+  <tr hidden><td colspan="12">
+    <div class="line-info">
+      <div>Nombre completo<strong>{{ row.name }}</strong></div>
+      <div>Cantidad<strong>{{ row.quantity or '—' }}</strong></div>
+      <div>Código<strong>{{ row.code or '—' }}</strong></div>
+      <label>Costo por bulto ($)<input name="cost" required inputmode="decimal" maxlength="19" value="{{ number(row.cost) if row.cost else '' }}" placeholder="Sin cargar"></label>
+      <label>IVA (%)<input name="vat_pct" required inputmode="decimal" maxlength="8" value="{{ number(row.vat_pct) }}"></label>
+      <label class="choice"><input name="vat_included" type="checkbox" {% if row.vat_included %}checked{% endif %}>El costo ya incluye IVA</label>
+      <label class="narrow" data-slot="factor">Salen por bulto</label>
+      <label class="narrow" data-slot="sale_unit">Se vende por</label>
+      <div class="narrow">Costo + IVA<strong data-gross></strong></div>
+      <div class="narrow">Con %<strong data-marked></strong></div>
+      <div class="narrow">Hoy<strong data-current></strong></div>
+      <label>Nombre corto<input name="short_name" maxlength="40" value="{{ row.short_name or row.suggestion }}"></label>
+      <div>Dulce y Salado<strong>{{ 'Vinculado' if row.product_id else 'Sin vincular' }}</strong></div>
+      <div>Estado
+        {% if row.proposed %}<strong>Propuesto {{ row.proposed|money }} · falta aprobar</strong>{% endif %}
+        {% if row.status %}<strong>{{ row.status }}</strong>
+        {% elif row.sale_price and not row.product_id %}<strong>Solo en ARCA</strong>
+        {% elif not row.proposed %}<strong>Sin propuesta pendiente</strong>{% endif %}
+      </div>
+    </div>
+  </td></tr>
+</tbody>

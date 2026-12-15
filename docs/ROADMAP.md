@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## 15/12/2026 · Precios de pedidos
+
+Planilla por producto, formas de venta agrupadas, guardado de propuestas en lote
+y revisión administrativa separada. Ver [Listas de proveedores](LISTAS_PROVEEDORES.md#planilla-de-un-pedido).
+
 ## Vencimientos · Etapa 1
 
 Alta por presentación de Faltantes, revisión de abiertos, edición y cierre auditados.
