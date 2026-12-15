@@ -68,6 +68,32 @@
   root.addEventListener('click', event => {
     if (event.target.dataset.retry) send(event.target.dataset.retry, event.target.closest('[data-result]'));
   });
+  const received = root.querySelector('#received');
+  received?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = received.querySelector('button');
+    if (button.disabled) return;
+    const lines = [...received.querySelectorAll('[data-code]')].map(row => {
+      const line = {code: row.dataset.code};
+      for (const input of row.querySelectorAll('[data-key]')) {
+        line[input.dataset.key] = input.type === 'number' ? input.valueAsNumber : input.value.trim();
+      }
+      return line;
+    });
+    button.disabled = true;
+    const alert = received.querySelector('[role=alert]');
+    alert.textContent = '';
+    try {
+      const result = await post(received.action, {
+        number: received.elements.number.value, order_date: received.elements.order_date.value, lines
+      });
+      window.location.assign(result.url);
+    } catch (error) {
+      alert.textContent = 'No se pudo guardar. Revisá el pedido y volvé a intentar.';
+      button.disabled = false;
+    }
+  });
+
   const form = root.querySelector('#drafts');
   if (!form) return;
   const common = form.querySelector('#common');

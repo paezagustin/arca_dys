@@ -4,9 +4,9 @@
 <link rel="stylesheet" href="{{ asset_url('app.css') }}"><script src="{{ asset_url('notifications.js') }}" defer></script><script src="{{ asset_url('app.js') }}" defer></script><script src="{{ asset_url('reports.js') }}" defer></script>{% block head_extra %}{% endblock %}
 {% set path = request.url.path %}
 {% set billing = path.startswith('/ARCA') or path.startswith('/page/invoice') or path == '/page/billing-requests' %}
-{% set operational = billing or path.startswith(('/business', '/dashboard', '/salaries', '/fiados', '/faltantes', '/vencimientos', '/caja-mostral', '/listas-de-proveedores')) %}
+{% set operational = billing or path.startswith(('/business', '/dashboard', '/salaries', '/fiados', '/faltantes', '/precios-pedidos', '/vencimientos', '/caja-mostral', '/listas-de-proveedores')) %}
 {% set admin = request.state.user is defined and request.state.user.role == 'admin' %}
-{% set links = [('/page/invoice','Facturación'),('/business','Gestión'),('/dashboard','Resumen'),('/salaries','Sueldos'),('/fiados','Fiados'),('/faltantes','Faltantes')] %}
+{% set links = [('/page/invoice','Facturación'),('/business','Gestión'),('/dashboard','Resumen'),('/salaries','Sueldos'),('/fiados','Fiados'),('/faltantes','Faltantes'),('/precios-pedidos','Precios de pedidos')] %}
 {% if request.state.user is defined and request.state.user.id is not none and request.state.user.role in ('admin', 'operator') %}
 {% set links = links + [('/vencimientos','Vencimientos')] %}
 <script src="{{ asset_url('expiry-alerts.js') }}" defer></script>

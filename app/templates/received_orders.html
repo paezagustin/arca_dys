@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% block title %}Precios de pedidos{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ asset_url('bulk-links.css') }}">{% endblock %}
+{% block content %}
+{% if order %}
+{{ breadcrumb([('Precios de pedidos','/precios-pedidos'),('Pedido ' ~ order.number,none)]) }}
+<h1 class="wrap">{{ order.supplier }} · Pedido {{ order.number }}</h1>
+<p>{{ order.order_date|local_date }}</p>
+{% else %}
+<h1>Precios de pedidos</h1>
+{% endif %}
+<p>Precio al que hay que vender cada producto de este pedido.</p>
+{% if order %}
+<form action="/precios-pedidos/{{ order.id }}" method="get" class="card fields filters" data-report-filter>
+  <label>Nombre o código<input type="search" name="q" maxlength="500" value="{{ q }}"></label>
+  <div class="actions"><button>Buscar</button><a class="button quiet" data-report-link href="/precios-pedidos/{{ order.id }}">Limpiar</a></div>
+</form>
+{% endif %}
+<section class="card bulk-links received-prices" data-report-results="page">
+  <div class="table-wrap"><table>
+    {% if order %}
+    <thead><tr><th>Producto</th><th>Cantidad</th><th>Se vende por</th><th>Precio de venta</th></tr></thead>
+    <tbody>
+    {% for row in lines %}
+    <tr>
+      <td class="product" data-label="Producto">{{ row.name }}</td>
+      <td data-label="Cantidad">{{ row.quantity or '—' }}</td>
+      <td data-label="Se vende por">{{ row.sale_unit }}</td>
+      <td data-label="Precio de venta"><strong class="money">{{ row.sale_price|money }}</strong></td>
+    </tr>
+    {% else %}<tr><td colspan="4">No hay productos para esa búsqueda.</td></tr>{% endfor %}
+    {% else %}
+    <thead><tr><th>Proveedor</th><th>Número</th><th>Fecha</th><th>Productos</th></tr></thead>
+    <tbody>
+    {% for row in orders.items %}
+    <tr>
+      <td data-label="Proveedor">{{ row.supplier }}</td>
+      <td data-label="Número"><a href="/precios-pedidos/{{ row.id }}">Pedido {{ row.number }}</a></td>
+      <td data-label="Fecha">{{ row.order_date|local_date }}</td>
+      <td data-label="Productos">{{ row.products }}</td>
+    </tr>
+    {% else %}<tr><td colspan="4">Todavía no hay pedidos guardados.</td></tr>{% endfor %}
+    {% endif %}
+    </tbody>
+  </table></div>
+  {% if orders %}{{ pager(orders) }}{% endif %}
+</section>
+{% endblock %}

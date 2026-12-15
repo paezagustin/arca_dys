@@ -12,6 +12,10 @@
   .bulk-links td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 40%; padding-right: .5rem; font-weight: bold }
   .bulk-links td:nth-child(-n+2)[data-label]::before { display: block; margin-bottom: .25rem }
   .bulk-links td:first-child { background: #e5edf5 }
+  .received-prices td[data-label] { padding-block: .35rem }
+  .received-prices td:nth-child(-n+2)[data-label]::before { display: inline-block; margin: 0 }
+  .received-prices td.product { font-weight: bold }
+  .received-prices td.product:first-child[data-label]::before { display: none }
 }
 #order .card { margin-block: 1rem }
 #order summary { cursor: pointer; font-weight: 600 }

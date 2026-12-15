@@ -20,7 +20,7 @@ from app.services.alberto_import import upload_workbook
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import dys_drafts, dys_prices, supplier_orders
+from app.services import dys_drafts, dys_prices, received_orders, supplier_orders
 from app.services import supplier_bulk_links, supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
@@ -208,10 +208,12 @@ def _order_view(request, db, batch, order=None, error=None):
     supplier = db.get(Supplier, batch.supplier_id)
     drafts = dys_drafts.history(db, batch.id)
     groups = supplier_orders.preview(db, batch, supplier, order, drafts) if order else {}
+    lines = supplier_orders.received_lines(db, batch, supplier, order, groups) if order else []
     categories, warning = dys_drafts.categories(db) if groups.get("new") else ({}, "")
     return templates.TemplateResponse(
         request=request, name="supplier_prices/order.html",
         context=dict(batch=batch, supplier=supplier, order=order, groups=groups, drafts=drafts, error=error,
+                     lines=lines, today=business_today(), max_price=dys_prices.MAX_PRICE,
                      categories=categories, warning=warning, units=sorted(dys_drafts.SALE_UNITS),
                      markup=supplier_markups.DEFAULT_MARKUP, admin_base=dys_drafts.admin_base()),
         status_code=400 if error else 200,
@@ -234,6 +236,19 @@ def order_preview(request: Request, batch_id: UUID, db: Session = Depends(get_db
     except ValueError as error:
         return _order_view(request, db, batch, error=str(error))
     return _order_view(request, db, batch, order=order)
+
+
+@router.post("/{batch_id}/pedido/guardar")
+def save_order(request: Request, batch_id: UUID, data: received_orders.OrderInput, db: Session = Depends(get_db)):
+    batch = _bulk_batch(db, batch_id)
+    try:
+        key = received_orders.save(db, supplier=db.get(Supplier, batch.supplier_id), batch=batch,
+                                   number=data.number, order_date=data.order_date, lines=data.lines,
+                                   actor_id=request.state.user.id)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(400, str(error)) from None
+    return {"url": f"/precios-pedidos/{key}"}
 
 
 @router.post("/{batch_id}/borradores")

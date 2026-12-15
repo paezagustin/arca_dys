@@ -3,14 +3,16 @@ import csv
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from decimal import Decimal, localcontext
 from io import StringIO
 
 from sqlalchemy import select
 
 from app.models.restock import RestockProduct
-from app.models.supplier_prices import SupplierPriceRow
+from app.models.supplier_prices import SupplierDraft, SupplierMarkupRevision, SupplierPriceRow
 from app.services import (
+    received_orders,
     supplier_bulk_links,
     supplier_costs,
     supplier_markups,
@@ -47,6 +49,8 @@ class Order:
     count: int = 0
     indicated: str = ""
     notice: str = ""
+    number: str = ""
+    order_date: date | None = None
 
     def add(self, code, name="", quantity="", price=""):
         self.count += 1
@@ -78,6 +82,13 @@ def read_order(content, number, pasted):
         item = found[0]
         order = Order(f"Pedido {number} · {str(item.get('fecha', ''))[:20]}",
                       indicated=str(item.get("cantidad_indicada", ""))[:16], notice=str(item.get("aviso") or "")[:300])
+        order.number = number
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                order.order_date = datetime.strptime(str(item.get("fecha")), fmt).date()
+                break
+            except ValueError:
+                continue
         for row in item["renglones"]:
             row = row if isinstance(row, dict) else {}
             order.add(row.get("codigo_alberto"), row.get("nombre"), row.get("cantidad"),
@@ -125,7 +136,7 @@ def proposed_name(row):
     return supplier_suggestions.SUFFIX.sub("", name).rstrip(" -·")[:180]
 
 
-def preview(db, batch, supplier, order, drafts):
+def preview(db, batch, supplier, order, drafts, *, suggestions=True):
     rows = db.scalars(select(SupplierPriceRow).where(
         SupplierPriceRow.batch_id == batch.id, SupplierPriceRow.code.in_(order.rows),
         SupplierPriceRow.state != "duplicate",
@@ -143,7 +154,7 @@ def preview(db, batch, supplier, order, drafts):
                 if name and supplier_suggestions.pack_factor(name) != supplier_suggestions.pack_factor(match.row.description):
                     parts.append("Revisar empaque")
             notes.append(" · ".join(filter(None, parts)))
-        item = {"code": code, "references": notes, "match": match}
+        item = {"code": code, "count": len(references), "references": notes, "match": match}
         if not match or match.row.state != "candidate":
             groups["pending"].append(item)
         elif match.group == "vinculados":
@@ -156,7 +167,7 @@ def preview(db, batch, supplier, order, drafts):
             gross, price = quote(row, supplier, factor)
             item.update(name=proposed_name(row), factor=factor, gross=gross, price=price)
             groups["new"].append(item)
-    if groups["new"]:
+    if suggestions and groups["new"]:
         products = db.scalars(select(RestockProduct).where(RestockProduct.source == SOURCE)
                               .order_by(RestockProduct.id)).all()
         names = {p.id: supplier_suggestions.name_tokens(p.name + " " + p.presentation.partition(" · ")[2])
@@ -173,3 +184,52 @@ def preview(db, batch, supplier, order, drafts):
                 similar[key] = by_id[key]
             item["similar"] = list(similar.values())
     return groups
+
+
+def received_lines(db, batch, supplier, order, groups):
+    lines = _batch_lines(db, batch, supplier, order, groups)
+    pending = {item["code"]: item for item in groups["pending"]}
+    if pending:
+        for source in received_orders.order_batches(db, batch):
+            if source.id == batch.id:
+                continue
+            remaining = Order(order.title, rows={code: order.rows[code] for code in pending})
+            drafts = set(db.scalars(select(SupplierDraft.line_number).where(SupplierDraft.batch_id == source.id)))
+            other = preview(db, source, supplier, remaining, drafts, suggestions=False)
+            for code, line in _batch_lines(db, source, supplier, remaining, other).items():
+                pending.pop(code)["other_batch"] = source.id
+                lines[code] = line
+            if not pending:
+                break
+    return [lines[code] for code in order.rows if code in lines]
+
+
+def _batch_lines(db, batch, supplier, order, groups):
+    linked = groups["linked"]
+    costs = supplier_costs.costs_for_rows(db, batch, [item["match"].row for item in linked])
+    revision = SupplierMarkupRevision
+    markups = dict(db.execute(select(revision.product_id, revision.markup_pct).where(
+        revision.product_id.in_([cost.product.id for cost in costs.values()]),
+        revision.valid_from <= batch.list_date,
+    ).distinct(revision.product_id).order_by(
+        revision.product_id, revision.valid_from.desc(), revision.id.desc())).all()) if costs else {}
+
+    lines = {}
+    for item in linked + groups["new"] + groups["review"]:
+        code = item["code"]
+        row = item["match"].row
+        if code in costs:
+            cost = costs[code]
+            pct = markups.get(cost.product.id, supplier_markups.DEFAULT_MARKUP)
+            price = rounded_price(supplier_markups.calculate(cost.effective_cost(row), pct))
+            name, unit = cost.product.name, cost.revision.sale_unit
+        elif "factor" in item:
+            name, price = item["name"], item["price"]
+            unit = "unidad" if item["factor"] > 1 else "presentación completa"
+        else:
+            name = row.description
+            _, price = quote(row, supplier, 1)
+            unit = "presentación completa"
+        quantity = " + ".join(q for _, q, _ in order.rows[code] if q)
+        lines[code] = dict(code=code, name=name, quantity=quantity, sale_unit=unit, sale_price=int(price))
+    return lines

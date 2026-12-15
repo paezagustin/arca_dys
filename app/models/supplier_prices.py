@@ -263,3 +263,30 @@ class SupplierDraft(Base):
     factor = Column(Numeric(15, 6), nullable=False)
     state = Column(String(10), nullable=False, default="pending")
     dys_id = Column(BigInteger)
+
+
+class ReceivedOrder(Base):
+    __tablename__ = "supplier_orders_received"
+    __table_args__ = (UniqueConstraint("supplier_id", "number"),)
+
+    id = Column(Uuid, primary_key=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    number = Column(String(40), nullable=False)
+    order_date = Column(Date, nullable=False)
+    batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"), nullable=False)
+    saved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    saved_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ReceivedOrderLine(Base):
+    __tablename__ = "supplier_order_received_lines"
+    __table_args__ = (CheckConstraint("sale_price > 0", name="ck_received_sale_price"),)
+
+    order_id = Column(Uuid, ForeignKey("supplier_orders_received.id"), primary_key=True)
+    position = Column(Integer, primary_key=True)
+    code = Column(String(120), nullable=False)
+    name = Column(String(500), nullable=False)
+    quantity = Column(String(200), nullable=False)
+    sale_unit = Column(String(60), nullable=False)
+    sale_price = Column(BigInteger, nullable=False)
+    product_id = Column(Integer, ForeignKey("restock_products.id"))

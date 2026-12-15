@@ -69,13 +69,46 @@
 {% if order.indicated %} · Cantidad indicada {{ order.indicated }}{% if order.indicated != order.count|string %} (difiere del conteo){% endif %}{% endif %}</p>
 {% if order.notice %}<p class="notice">{{ order.notice }}</p>{% endif %}
 {% if order.missing %}<p class="notice error wrap">Sin código válido · renglones {{ order.missing|join(', ') }}</p>{% endif %}
+<section class="card bulk-links">
+  <h2>Guardar para los empleados</h2>
+  {% set omitted = order.missing|length + groups.pending|rejectattr("other_batch", "defined")|sum(attribute="count") %}
+  {% if omitted %}<p class="notice">{{ 'Queda afuera 1 renglón' if omitted == 1 else 'Quedan afuera ' ~ omitted ~ ' renglones' }} sin código o sin precio.</p>{% endif %}
+  {% if lines %}
+  <form id="received" method="post" action="{{ base }}/pedido/guardar">
+    <p>Si repetís el número para este proveedor, se reemplaza todo el pedido.</p>
+    <div class="fields">
+      <label>Número<input name="number" required maxlength="40" value="{{ order.number }}"></label>
+      <label>Fecha<input name="order_date" type="date" required value="{{ order.order_date or today }}"></label>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Código</th><th>Producto</th><th>Cantidad</th><th>Se vende por</th><th>Precio de venta</th></tr></thead>
+      <tbody>
+      {% for line in lines %}
+      <tr data-code="{{ line.code }}">
+        <td data-label="Código">{{ line.code }}</td>
+        {% for key, label, size in [('name','Producto',500), ('quantity','Cantidad',200), ('sale_unit','Se vende por',60)] %}
+        <td data-label="{{ label }}"><input aria-label="{{ label }}" data-key="{{ key }}" maxlength="{{ size }}"
+          value="{{ line[key] }}"{% if key != 'quantity' %} required{% endif %}></td>
+        {% endfor %}
+        <td data-label="Precio de venta"><input aria-label="Precio de venta" data-key="sale_price" required
+          type="number" inputmode="numeric" min="1" max="{{ max_price }}" value="{{ line.sale_price }}"></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p role="alert"></p>
+    <div class="actions crud-actions"><a class="button quiet crud-cancel" href="{{ base }}">Cancelar</a><button>Guardar</button></div>
+  </form>
+  {% endif %}
+</section>
 {% for key, title in [('linked','Ya vinculados'),('review','Fichas DYS y revisión'),('pending','Pendientes sin precio válido en la lista')] %}
 <details class="card bulk-links" {% if key == 'pending' and groups[key] %}open{% endif %}>
   <summary>{{ title }} ({{ groups[key]|length }})</summary>
   {% for item in groups[key] %}
   {% set m = item.match %}
   <p class="wrap">{{ reference(item) }}
-    {% if m %}{{ m.row.description }} · {{ m.row.list_cost|exact_money }}
+    {% if item.other_batch is defined %}<a href="/listas-de-proveedores/{{ item.other_batch }}/pedido">Está en la otra parte de la lista</a>
+    {% elif m %}{{ m.row.description }} · {{ m.row.list_cost|exact_money }}
       {% if m.product %} · DYS {{ m.product.external_id }} · {{ m.product.name }} · {{ m.product.catalog_sale_unit or '' }}{% endif %}
       {% if m.row.line_number in drafts %} · Ver borradores del lote{% elif m.reason %} · {{ m.reason }}{% endif %}
       {% if m.row.state == 'candidate' %}<a href="{{ base }}/filas/{{ m.row.line_number }}">Revisar línea {{ m.row.line_number }}</a>{% endif %}

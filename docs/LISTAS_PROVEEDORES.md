@@ -388,6 +388,11 @@ con precio inválido quedan pendientes hasta contar con una lista válida.
 Se conservan los vínculos vigentes. Para coincidencias de fábrica, incluso
 inactivas o múltiples, revisá la línea o entrá a **Vincular en lote**.
 
+En **Guardar para los empleados**, revisá número, fecha, cantidades, unidades y
+precios. Quedan afuera los pendientes sin precio. Guardar otra vez con el mismo
+proveedor y número reemplaza todo el pedido. **Precios de pedidos** permite
+consultarlo sin cuenta y buscar por nombre o código. No cambia precios en DYS.
+
 En **Nuevos**, revisá las coincidencias por barras y nombre en la copia local.
 Corregí el nombre y elegí categoría y unidad. Podés aplicarlas a las filas
 marcadas. Verificá cuántas bases de venta rinde el empaque. El factor sugerido
