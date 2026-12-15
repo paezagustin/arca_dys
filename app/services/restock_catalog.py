@@ -32,6 +32,8 @@ class CatalogProduct:
     active: bool = True
     category: CatalogCategory | None = None
     sale_unit: str | None = None
+    # None indica API anterior. Una respuesta explícita sin código llega como "".
+    manufacturer_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,8 @@ def apply_snapshot(db, snapshot):
             "catalog_category_active": category.active if category else None,
             "catalog_sale_unit": item.sale_unit,
         }
+        if item.manufacturer_code is not None:
+            incoming[identifier]["manufacturer_code"] = item.manufacturer_code or None
 
     query = select(RestockProduct).where(RestockProduct.source == SOURCE)
     if not snapshot.complete:

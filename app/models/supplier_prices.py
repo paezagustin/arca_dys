@@ -243,3 +243,23 @@ class SupplierIgnoredCode(Base):
     line_number = Column(Integer, nullable=False)
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class SupplierDraft(Base):
+    __tablename__ = "supplier_drafts"
+    __table_args__ = (
+        ForeignKeyConstraint(["batch_id", "line_number"],
+                             ["supplier_price_rows.batch_id", "supplier_price_rows.line_number"]),
+        UniqueConstraint("batch_id", "line_number", name="uq_supplier_draft_row"),
+        CheckConstraint("state IN ('pending','created','existing','conflict')", name="ck_supplier_draft_state"),
+    )
+
+    id = Column(Uuid, primary_key=True)
+    batch_id = Column(Uuid, nullable=False)
+    line_number = Column(Integer, nullable=False)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    payload = Column(JSON, nullable=False)
+    factor = Column(Numeric(15, 6), nullable=False)
+    state = Column(String(10), nullable=False, default="pending")
+    dys_id = Column(BigInteger)

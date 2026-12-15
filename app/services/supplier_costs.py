@@ -135,13 +135,14 @@ def presentation_matches(db, *, code="", description="", query=""):
     if query:
         candidates = candidates.where(*matching(RestockProduct.search_text, query))
     else:
+        factory = RestockProduct.manufacturer_code == code
         barcode = RestockProduct.barcode == code
         name = normalized(description)
         exact_name = RestockProduct.name_key == name
         name_in_description = and_(func.length(RestockProduct.name_key) >= 4,
                                    func.strpos(f" {name} ", literal(" ") + RestockProduct.name_key + " ") > 0)
-        candidates = candidates.where(or_(barcode, exact_name, name_in_description))
-        candidates = candidates.order_by(case((barcode, 0), (exact_name, 1), else_=2))
+        candidates = candidates.where(or_(factory, barcode, exact_name, name_in_description))
+        candidates = candidates.order_by(case((factory, 0), (barcode, 1), (exact_name, 2), else_=3))
     return db.scalars(candidates.order_by(RestockProduct.name_key, RestockProduct.id).limit(21)).all()
 
 

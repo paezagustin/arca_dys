@@ -115,7 +115,7 @@
 <section class="card" aria-labelledby="price-equivalence-heading">
   <h2 id="price-equivalence-heading">Equivalencia y condiciones de compra</h2>
   {% if suggestions %}
-    <p>{% if suggestions|length > 1 %}Hay varias coincidencias por nombre o código de barras. Compará las presentaciones antes de elegir.{% else %}Revisá la coincidencia sugerida antes de elegir.{% endif %}</p>
+    <p>{% if suggestions|length > 1 %}Hay varias coincidencias por nombre o código. Compará las presentaciones antes de elegir.{% else %}Revisá la coincidencia sugerida antes de elegir.{% endif %}</p>
     <ul>
     {% for product in suggestions %}
       <li>{% if product.catalog_sale_unit %}<a href="{{ row_url }}?presentacion={{ product.id }}#price-equivalence-heading">{{ presentation_label(product) }}</a>

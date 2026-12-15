@@ -1,4 +1,4 @@
-"""Indicios para la revisión humana de presentaciones de Cotillón Alberto."""
+"""Indicios para revisar nombres, empaques y presentaciones de proveedores."""
 import re
 
 from rapidfuzz import fuzz, process
@@ -41,13 +41,27 @@ def pack_factor(description):
     return 1
 
 
-def _tokens(text):
+def name_tokens(text):
     text = SUFFIX.sub("", normalized(text))
     text = PACK.sub("", text)
     text = UNITS.sub("", text)
     text = SIMPLE.sub("", text)
     text = re.sub(r"\b(\d+)\s*(?:g|gr|grs|gramos)\b", r"\1g", text)
     return " ".join(re.findall(r"[a-z0-9]+", text))
+
+
+def similar_name(description, product):
+    brand = product.presentation.partition(" · ")[2]
+    return fuzz.token_set_ratio(name_tokens(description), name_tokens(f"{product.name} {brand}")) >= MIN_SCORE
+
+
+def name_matches(description, names):
+    query = name_tokens(description)
+    if not query:
+        return {}
+    return {key: score for _, score, key in process.extract(
+        query, names, scorer=fuzz.token_set_ratio, limit=3, score_cutoff=MIN_SCORE,
+    )}
 
 
 def suggest(db, row):
@@ -62,22 +76,22 @@ def suggest(db, row):
     products = select(RestockProduct).where(RestockProduct.source == SOURCE, available_product())
     names, strong = {}, {}
     # En la copia de catálogo, presentation se arma como «unidad · marca».
-    for key, external, barcode, name, presentation in db.execute(products.with_only_columns(
+    for key, external, barcode, factory, name, presentation in db.execute(products.with_only_columns(
         RestockProduct.id, RestockProduct.external_id, RestockProduct.barcode,
-        RestockProduct.name, RestockProduct.presentation,
+        RestockProduct.manufacturer_code, RestockProduct.name, RestockProduct.presentation,
     ).order_by(RestockProduct.id)):
-        if remote is not None and external in remote:
+        if factory == row.code:
+            strong[key] = f"Código de fábrica exacto · {factory}"
+        elif remote is not None and external in remote:
             strong[key] = f"Código de barras en DYS · {remote[external]}"
         elif remote is None and barcode in codes:
             strong[key] = f"Código de barras en la copia local · {barcode}"
         brand = presentation.partition(" · ")[2]
-        names[key] = _tokens(f"{name} {brand}")
-    query = _tokens(row.description)
+        names[key] = name_tokens(f"{name} {brand}")
     reasons = dict(strong)
-    if query:
-        for _, score, key in process.extract(query, names, scorer=fuzz.token_set_ratio, limit=3, score_cutoff=MIN_SCORE):
-            label = f"Nombre · {score:.0f}/100"
-            reasons[key] = f"{strong[key]} · {label}" if key in strong else label
+    for key, score in name_matches(row.description, names).items():
+        label = f"Nombre · {score:.0f}/100"
+        reasons[key] = f"{strong[key]} · {label}" if key in strong else label
     if not reasons:
         return [], {}
     selected = {p.id: p for p in db.scalars(products.where(RestockProduct.id.in_(reasons)))}

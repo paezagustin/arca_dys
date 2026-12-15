@@ -171,3 +171,19 @@ def test_full_sync_due_reconciles_category_and_missing_products(client, monkeypa
         assert rows["1"].catalog_category_active is False and rows["1"].catalog_category_name == "Archivo"
         assert rows["2"].catalog_status == "missing"
         assert db.get(RestockCatalogSync, SOURCE).last_full_sync_at == now
+
+
+def test_manufacturer_code_exact_update_and_legacy_omission():
+    with SessionLocal.begin() as db:
+        for fields, expected, changes in [
+            ({"manufacturer_code": "000aB"}, "000aB", 1),
+            ({}, "000aB", 0),
+            ({"manufacturer_code": "00Ab"}, "00Ab", 1),
+            ({"manufacturer_code": None}, None, 1),
+            ({"manufacturer_code": ""}, None, 0),
+        ]:
+            product = dys_catalog.api_product(row(1, **fields))
+            assert restock_catalog.apply_snapshot(db, restock_catalog.CatalogSnapshot((product,))) == changes
+            assert db.scalar(select(RestockProduct.manufacturer_code).where(RestockProduct.external_id == "1")) == expected
+    with pytest.raises(CatalogReadError):
+        dys_catalog.api_product(row(1, manufacturer_code=123))

@@ -1,0 +1,24 @@
+.bulk-links { margin-top: 1rem }
+.bulk-links small, .bulk-links td a { display: block }
+.bulk-links input[type=checkbox] { width: 1.3rem; height: 1.3rem; vertical-align: middle }
+.bulk-links input[inputmode] { width: 6rem; min-width: 0 }
+.bulk-links td { white-space: normal; overflow-wrap: anywhere }
+.bulk-links td:nth-child(n+4) { white-space: nowrap }
+@media (max-width: 850px) {
+  .bulk-links table, .bulk-links tbody, .bulk-links tr { display: block; min-width: 0; width: 100% }
+  .bulk-links thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden }
+  .bulk-links tr { margin: .8rem 0; border: 1px solid #bacbd8 }
+  .bulk-links td[data-label] { display: block; height: auto; text-align: left; padding: .5rem; max-width: none; white-space: normal }
+  .bulk-links td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 40%; padding-right: .5rem; font-weight: bold }
+  .bulk-links td:nth-child(-n+2)[data-label]::before { display: block; margin-bottom: .25rem }
+  .bulk-links td:first-child { background: #e5edf5 }
+}
+#order .card { margin-block: 1rem }
+#order summary { cursor: pointer; font-weight: 600 }
+#order label:not([hidden]), #order output, #order [data-result] { display: block; margin-block: .5rem }
+#order input:not([type=checkbox]), #order textarea, #order select { max-width: 100%; width: 100%; min-width: 0 }
+#order select { max-width: 18rem }
+#order td { white-space: normal; overflow-wrap: anywhere }
+#order tr td:nth-child(3) { min-width: min(15rem, 60vw) }
+#order [role=alert] { color: #922241 }
+#order output { font-weight: bold; white-space: nowrap }

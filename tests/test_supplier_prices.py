@@ -467,3 +467,85 @@ def test_markup_writes_require_admin_csrf_and_fresh_revision(client):
     with SessionLocal() as db:
         saved = db.scalars(select(SupplierMarkupRevision)).one()
         assert saved.previous_pct == 40 and saved.markup_pct in (60, 70)
+
+
+def bulk_selection(html):
+    versions = dict(re.findall(r'name="(version_\d+)" value="([a-f0-9]+)"', html))
+    factors = dict(re.findall(r'name="(factor_\d+)" value="(\d+)"', html))
+    return {**versions, **factors, "line": [key.split("_")[1] for key in versions]}
+
+
+def test_bulk_factory_130_exact_codes_replay_and_no_publication(client):
+    from app.models.supplier_prices import SupplierPriceDecision, SupplierPricePublication
+
+    supplier = add_supplier("Cotillón Alberto")
+    content = HEADER + "".join(f"{i:06};Manga x10u;774,66\n" for i in range(130)).encode()
+    url = upload(client, supplier, content).headers["location"] + "/vincular"
+    with SessionLocal.begin() as db:
+        apply_snapshot(db, CatalogSnapshot(tuple(
+            CatalogProduct(str(i + 500), "Manga", sale_unit="pack", manufacturer_code=f"{i:06}", barcode="otra")
+            for i in range(130)
+        )))
+    html = client.get(url).text
+    assert "Listos para confirmar (130)" in html and "$ 1.400,00" in html
+    assert 'name="line" value="2" aria-label="Vincular línea 2" checked' in html
+    assert len(bulk_selection(client.get(url + "?page=3").text)["line"]) == 30
+    for n in (50, 50, 30):
+        data = bulk_selection(html)
+        assert len(data["line"]) == n
+        html = client.post(url, data=data).text
+        assert f"Equivalencias guardadas · {n}" in html
+        assert "se omitieron" in client.post(url, data=data).text
+    assert "Ya vinculados (130)" in html
+    with SessionLocal() as db:
+        costs = db.scalars(select(SupplierCostRevision)).all()
+        assert {cost.code for cost in costs} == {f"{i:06}" for i in range(130)}
+        assert len(costs) == 130 and all(c.conversion == 1 and c.vat_pct == 21 for c in costs)
+        assert all(db.get(RestockProduct, c.product_id).external_id == str(int(c.code) + 500) for c in costs)
+        assert not db.scalar(select(SupplierPriceDecision.id))
+        assert not db.scalar(select(SupplierPricePublication.id))
+
+
+def test_bulk_exclusions_unit_pack_and_stale_selection(client):
+    supplier = add_supplier()
+    other = add_supplier("Otro proveedor")
+    content = HEADER + "".join(f"00{i};Manga x10u;100,00\n" for i in range(10)).encode() + b"009;Otro;90,00\n"
+    content += b"010;Manga caja 20 x 50;20,00\n011;Manga x10u;20,00\n"
+    url = upload(client, supplier, content).headers["location"] + "/vincular"
+    with SessionLocal.begin() as db:
+        products = [CatalogProduct(str(i + 100), "Chocolate" if i == 5 else "Manga",
+                                   sale_unit=None if i == 4 else "unidad" if i == 0 else "pack",
+                                   manufacturer_code="6" if i == 6 else f"00{i}", active=i != 3)
+                    for i in range(10)]
+        products.append(CatalogProduct("200", "Manga", sale_unit="pack", manufacturer_code="002", active=False))
+        products.append(CatalogProduct("210", "Manga", sale_unit="pack", manufacturer_code="010"))
+        products.append(CatalogProduct("211", "Manga x12u", sale_unit="pack", manufacturer_code="011"))
+        apply_snapshot(db, CatalogSnapshot(tuple(products)))
+        key = db.scalar(select(RestockProduct.id).where(RestockProduct.manufacturer_code == "007"))
+        db.add(RestockProductSupplier(product_id=key, supplier_id=other, preferred=True))
+    html = client.get(url).text
+    data = bulk_selection(html)
+    assert data["line"] == ["2", "3", "10"] and data["factor_2"] == "10"
+    assert 'aria-label="Vincular línea 2" checked' not in html
+    individual = client.get(url.removesuffix("/vincular") + "/filas/7").text
+    assert "Código de fábrica exacto · 005" in individual and 'name="presentation" value=""' in individual
+    review = client.get(url + "?grupo=revisar").text
+    assert review.count("Confirmá el factor y el empaque") == 2
+    for label in ("2 fichas", "inactiva", "Sin unidad", "Nombres muy distintos", "Sin coincidencia",
+                  "Otro proveedor preferido", "Código repetido"):
+        assert label in review
+    with SessionLocal.begin() as db:
+        apply_snapshot(db, CatalogSnapshot((CatalogProduct("101", "Manga nueva", sale_unit="pack",
+                                                           manufacturer_code="001"),)))
+    data["factor_2"] = "8"
+    data["factor_10"] = "0"
+    assert client.post(url, data=data).status_code == 400
+    with SessionLocal() as db:
+        assert not db.scalar(select(SupplierCostRevision.id))
+    data["factor_10"] = "1"
+    result = client.post(url, data=data)
+    assert "se omitieron · 3" in result.text
+    with SessionLocal() as db:
+        assert dict(db.execute(select(SupplierCostRevision.code, SupplierCostRevision.conversion)).all()) == {
+            "000": 8, "008": 1,
+        }

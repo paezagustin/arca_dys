@@ -20,7 +20,8 @@ from app.services.alberto_import import upload_workbook
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
+from app.services import dys_drafts, dys_prices, supplier_orders
+from app.services import supplier_bulk_links, supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
@@ -187,6 +188,111 @@ def download_original(batch_id: UUID, db: Session = Depends(get_db)):
                     headers={"Content-Disposition": f'attachment; filename="lista-{batch_id}.csv"'})
 
 
+def _bulk_batch(db, batch_id):
+    batch = db.get(SupplierPriceBatch, batch_id)
+    if batch is None:
+        raise HTTPException(404, "No encontramos la lista.")
+    return batch
+
+
+class DraftChoice(BaseModel, extra="forbid", strict=True):
+    line: int = Field(gt=0, le=2147483647)
+    name: str = Field(min_length=1, max_length=180)
+    category: int = Field(gt=0, le=2**63 - 1)
+    unit: str = Field(max_length=10)
+    factor: str = Field(max_length=16)
+    price: int = Field(gt=0, le=dys_prices.MAX_PRICE)
+
+
+def _order_view(request, db, batch, order=None, error=None):
+    supplier = db.get(Supplier, batch.supplier_id)
+    drafts = dys_drafts.history(db, batch.id)
+    groups = supplier_orders.preview(db, batch, supplier, order, drafts) if order else {}
+    categories, warning = dys_drafts.categories(db) if groups.get("new") else ({}, "")
+    return templates.TemplateResponse(
+        request=request, name="supplier_prices/order.html",
+        context=dict(batch=batch, supplier=supplier, order=order, groups=groups, drafts=drafts, error=error,
+                     categories=categories, warning=warning, units=sorted(dys_drafts.SALE_UNITS),
+                     markup=supplier_markups.DEFAULT_MARKUP, admin_base=dys_drafts.admin_base()),
+        status_code=400 if error else 200,
+    )
+
+
+@router.get("/{batch_id}/pedido")
+def order_form(request: Request, batch_id: UUID, db: Session = Depends(get_db)):
+    return _order_view(request, db, _bulk_batch(db, batch_id))
+
+
+@router.post("/{batch_id}/pedido")
+def order_preview(request: Request, batch_id: UUID, db: Session = Depends(get_db),
+                  file: UploadFile | None = File(None), number: str = Form("", max_length=60),
+                  pasted: str = Form("")):
+    batch = _bulk_batch(db, batch_id)
+    try:
+        order = supplier_orders.read_order(file.file.read(supplier_orders.MAX_BYTES + 1) if file else b"",
+                                           number, pasted)
+    except ValueError as error:
+        return _order_view(request, db, batch, error=str(error))
+    return _order_view(request, db, batch, order=order)
+
+
+@router.post("/{batch_id}/borradores")
+def prepare_drafts(request: Request, batch_id: UUID, choices: Annotated[
+    list[DraftChoice], Field(min_length=1, max_length=supplier_orders.MAX_ROWS)
+], db: Session = Depends(get_db)):
+    try:
+        return dys_drafts.prepare(db, _bulk_batch(db, batch_id), choices, request.state.user.id)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/{batch_id}/borradores/{key}")
+def send_draft(batch_id: UUID, key: UUID, db: Session = Depends(get_db)):
+    try:
+        return dys_drafts.send(db, batch_id, key)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from None
+
+
+def _bulk_view(request, db, batch, group, page, **feedback):
+    supplier = db.get(Supplier, batch.supplier_id)
+    counts, rows = supplier_bulk_links.page(db, batch, supplier, group, page)
+    return templates.TemplateResponse(
+        request=request, name="supplier_prices/bulk_links.html",
+        context=dict(batch=batch, supplier=supplier, group=group, groups=supplier_bulk_links.GROUPS,
+                     counts=counts, rows=rows, display_percent=supplier_markups.display_percent, **feedback),
+        status_code=400 if feedback.get("error") else 200,
+    )
+
+
+@router.get("/{batch_id}/vincular")
+def bulk_links(request: Request, batch_id: UUID, grupo: Literal["listos", "vinculados", "revisar"] = "listos",
+               page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+    return _bulk_view(request, db, _bulk_batch(db, batch_id), grupo, page)
+
+
+async def _bulk_form(request: Request):
+    return await request.form()
+
+
+@router.post("/{batch_id}/vincular")
+def confirm_links(request: Request, batch_id: UUID, form=Depends(_bulk_form), db: Session = Depends(get_db)):
+    batch = _bulk_batch(db, batch_id)
+    selections = {}
+    try:
+        for raw in form.getlist("line"):
+            if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) in selections:
+                raise ValueError("Selección inválida o repetida.")
+            selections[int(raw)] = (form.get(f"version_{raw}"), form.get(f"factor_{raw}", ""))
+        skipped = supplier_bulk_links.confirm(db, batch, selections, request.state.user.id)
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        return _bulk_view(request, db, batch, "listos", 1, error=str(error))
+    return _bulk_view(request, db, batch, "listos", 1, saved=len(selections) - len(skipped), skipped=skipped)
+
+
 def row_context(db, batch_id, line):
     row = db.get(SupplierPriceRow, (batch_id, line))
     if row is None or row.state != "candidate":
@@ -245,6 +351,8 @@ def review_form(
             factor = supplier_suggestions.pack_factor(row.description)
         else:
             suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
+            reasons = {p.id: f"Código de fábrica exacto · {row.code}" for p in suggestions
+                       if p.manufacturer_code == row.code}
     previous = []
     for past_batch, past_row in supplier_costs.previous_rows(db, batch, row):
         past_cost = supplier_costs.costs_for_rows(db, past_batch, [past_row]).get(row.code)

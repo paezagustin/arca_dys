@@ -120,7 +120,9 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
                                          "0027_mostral_pos_credits", "0030_mostral_pos_corrections",
                                          "0031_supplier_price_csv", "0032_supplier_cost_revisions", "0033_supplier_markup",
                                          "0035_supplier_price_publish", "0036_pos_catalog_status",
-                                         "0037_supplier_price_download", "0038_supplier_xls"])
+                                         "0037_supplier_price_download", "0038_supplier_xls",
+                                         "0039_supplier_ignored_codes", "0040_merge_restock_simple",
+                                         "0041_manufacturer_code"])
 def test_bridge_retry_preserves_the_previous_release(scratch_database, previous):
     seed_legacy_duplicates(scratch_database)
     receipt = migrate_legacy_mp(scratch_database)
