@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## Vencimientos · Etapa 2
+
+Carga parcial desde pedidos guardados, cámara y resumen manual. Queda probar la cámara
+en Chrome Android y Safari iPhone con HTTPS y validar la suite completa en Docker.
+
 ## 15/12/2026 · Precios de pedidos
 
 Planilla por producto, formas de venta agrupadas, guardado de propuestas en lote

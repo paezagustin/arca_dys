@@ -1,5 +1,5 @@
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
 from app.core.database import get_db
-from app.services import expiries, restock
+from app.services import expiries, expiry_orders, restock
 from app.web import templates
 
 router = APIRouter(prefix="/vencimientos", tags=["Vencimientos"])
@@ -76,6 +76,22 @@ def write(db, action):
             raise HTTPException(409, "Los datos cambiaron. Volvé a intentar.") from None
         code = 409 if isinstance(error, restock.Conflict) else 404 if isinstance(error, LookupError) else 422
         raise HTTPException(code, str(error)) from None
+
+
+@router.get("/pedido/{order_id}")
+def order(request: Request, order_id: UUID, db: Database):
+    try:
+        context = expiry_orders.detail(db, order_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from None
+    return templates.TemplateResponse(request=request, name="expiries/order.html", context=context)
+
+
+@router.post("/pedido/{order_id}/{position}")
+def save_line(order_id: UUID, position: int, request: Request, values: Values, db: Database):
+    return write(db, lambda: expiry_orders.save(
+        db, order_id, restock.positive_id(position), values, request.state.user.id
+    ))
 
 
 @router.post("")

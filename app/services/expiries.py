@@ -172,7 +172,7 @@ def audit(db, row, actor, action, before=None):
     return after
 
 
-def create(db, values, actor):
+def create(db, values, actor, *, require_new=False):
     try:
         key = UUID(str(values.get("request_key")))
     except ValueError:
@@ -182,6 +182,8 @@ def create(db, values, actor):
     location = restock.checked_text(values.get("location"), "la ubicación", 160)
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"expiry:{key}", 0))))
     existing = db.scalar(select(Expiry).where(Expiry.request_key == key))
+    if existing and require_new:
+        raise restock.Conflict("Ese formulario ya se usó. Actualizá la página.")
     if existing:
         # Comparar contra el alta original aunque después hayan corregido o cerrado el control.
         original = db.scalar(

@@ -34,3 +34,17 @@
   .expiries .expiry-bands { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .expiries #status { max-width: 18rem; }
 }
+
+.expiries [hidden] { display: none !important; }
+.expiries #scan, .expiries #share { margin-top: .75rem; }
+.expiries video { width: 100%; max-height: 50dvh; }
+.expiries #preview p, .expiry-order { overflow-wrap: anywhere; }
+.expiries #preview p { white-space: pre-wrap; }
+.expiry-order { max-width: 42rem; }
+.expiry-order .line-state { display: block; font-size: .9rem; color: #075e83; }
+.expiry-order summary { margin: 0; }
+.expiry-order .field, .expiry-order .actions { margin: .8rem 0; }
+.expiry-order #progress { margin-bottom: 0; }
+.expiry-order [role=alert] { color: #a42143; }
+.expiry-order label { min-width: 0; }
+.expiry-order input { width: 100%; min-width: 0; }

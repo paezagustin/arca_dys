@@ -1,0 +1,7 @@
+<button type="button" class="quiet" id="scan" data-reader="{{ asset_url('zxing-0.21.3.min.js') }}">Escanear código</button>
+<dialog id="camera" aria-labelledby="camera-title">
+  <h2 id="camera-title">Escanear código</h2>
+  <video muted playsinline hidden></video>
+  <p role="status"></p>
+  <button type="button" class="quiet">Cerrar</button>
+</dialog>

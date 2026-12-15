@@ -1,5 +1,16 @@
 # Estado de ejecución
 
+## 15/12/2026 · Vencimientos, etapa 2
+
+Rama local `claude/vencimientos-recepcion`. La revisión `0047_expiry_entries` agrega
+el vínculo y las omisiones por edición del pedido. Al reemplazarlo se empieza con
+renglones nuevos. El downgrade elimina el progreso y los vínculos, conserva controles
+y auditoría de fechas. Sin cambios en stock, precios ni permisos.
+El lector carga el UMD de @zxing/library 0.21.3 (Apache 2.0, licencia en assets)
+si falta detección nativa compatible. Chrome móvil emulado con EAN-13 simulado,
+permiso denegado, carga parcial, recarga y vista previa de WhatsApp sin envío.
+Pendientes dispositivos físicos y suite completa en Docker.
+
 ## 15/12/2026 · Precios de pedidos
 
 Implementación local de la planilla y migración 0046 sobre 0045. Pruebas con
