@@ -8,7 +8,7 @@
   const params = new URLSearchParams(location.search);
   let productId = params.get('producto') || '', selected = params.get('franja') || '';
   let product, current, closing, confirmation, busy = false, revision = 0;
-  status.value = params.get('estado') || 'open';
+  status.value = selected === 'alerts' ? 'alerts' : params.get('estado') || 'open';
 
   const label = p => [p.name, p.presentation, p.barcode].filter(Boolean).join(' · ');
   const date = row => row.expires_on.split('-').reverse().join('/');
@@ -57,7 +57,7 @@
 
   async function refresh() {
     const id = ++revision;
-    const query = new URLSearchParams({estado: status.value, producto: productId, franja: selected});
+    const query = new URLSearchParams({estado: selected === 'alerts' ? 'open' : status.value, producto: productId, franja: selected});
     try {
       const report = await read('/vencimientos?' + query);
       if (id === revision) render(report);
@@ -103,7 +103,7 @@
       refresh();
     };
   }
-  status.onchange = () => { selected = ''; refresh(); };
+  status.onchange = () => { selected = status.value === 'alerts' ? 'alerts' : ''; refresh(); };
 
   function resetWarning() {
     confirmation = '';
@@ -170,6 +170,7 @@
         return;
       }
       dialog.close();
+      document.dispatchEvent(new Event('expiries-changed'));
       if (!current) {
         find('#new-key').value = result.request_key;
         add.textContent = 'Otro lote';

@@ -1,5 +1,6 @@
 """Controles manuales de vencimiento, sin movimientos de stock."""
 
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -12,7 +13,16 @@ from app.services import restock
 from app.services.business import record_date
 from app.utils.text import normalized
 
-BANDS = {"overdue": "Vencidos", "7": "0 a 7 días", "15": "8 a 15 días", "30": "16 a 30 días", "later": "Más de 30"}
+URGENT_DAYS = 7
+MID_DAYS = 15
+NOTICE_DAYS = 30
+BANDS = {
+    "overdue": "Vencidos",
+    str(URGENT_DAYS): f"0 a {URGENT_DAYS} días",
+    str(MID_DAYS): f"{URGENT_DAYS + 1} a {MID_DAYS} días",
+    str(NOTICE_DAYS): f"{MID_DAYS + 1} a {NOTICE_DAYS} días",
+    "later": f"Más de {NOTICE_DAYS}",
+}
 REASONS = {"sold": "Vendido", "removed": "Retirado", "discarded": "Descartado"}
 
 
@@ -23,10 +33,29 @@ def today():
 def band(days):
     if days < 0:
         return "overdue"
-    for limit in (7, 15, 30):
+    for limit in (URGENT_DAYS, MID_DAYS, NOTICE_DAYS):
         if days <= limit:
             return str(limit)
     return "later"
+
+
+def alerts(db):
+    day = today()
+    query = (
+        select(Expiry.id, Expiry.expires_on, RestockProduct.name)
+        .join(Expiry.product)
+        .where(Expiry.status == "open", Expiry.expires_on <= day + timedelta(days=NOTICE_DAYS))
+        .order_by(Expiry.expires_on, Expiry.id)
+    )
+    items = []
+    for identifier, expires, name in db.execute(query):
+        days = (expires - day).days
+        # La división intermedia de la lista no genera otro aviso.
+        stage = band(days) if days <= URGENT_DAYS else str(NOTICE_DAYS)
+        items.append({
+            "id": identifier, "expires_on": expires.isoformat(), "name": name, "days": days, "stage": stage,
+        })
+    return items
 
 
 def products(db, q):
@@ -67,7 +96,7 @@ def snapshot(row):
 
 
 def listing(db, product_id, status, selected):
-    if status not in {"open", "closed", *REASONS} or (selected and selected not in BANDS):
+    if status not in {"open", "closed", *REASONS} or (selected and selected not in {*BANDS, "alerts"}):
         raise ValueError("Revisá los filtros")
     day = today()
     query = select(Expiry)
@@ -85,7 +114,7 @@ def listing(db, product_id, status, selected):
         key = band(days)
         if status == "open":
             counts[key] += 1
-        if not selected or key == selected:
+        if not selected or key == selected or (selected == "alerts" and status == "open" and days <= NOTICE_DAYS):
             items.append(dict(snapshot(row), product=product_data(row.product), days=days, band=key))
     return {"items": items, "counts": counts, "today": day.isoformat()}
 

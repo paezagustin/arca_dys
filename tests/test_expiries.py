@@ -55,6 +55,23 @@ def test_calendar_and_filters(client, monkeypatch):
     assert expiries.today() == date(2027, 1, 1)
 
 
+def test_alert_boundaries_and_filtered_link(client, monkeypatch):
+    monkeypatch.setattr(expiries, "today", lambda: DAY)
+    identifier = product()
+    for days in (31, 30, 15, 8, 7, 0, -1):
+        post(client, payload(identifier, expires_on=(DAY + timedelta(days=days)).isoformat()))
+    closed = post(client, payload(identifier, lot="cerrado", location="otra"))["item"]
+    post(client, {"version": 1, "reason": "sold"}, f"/{closed['id']}/cerrar")
+    response = client.get(ROOT + "/avisos")
+    assert "no-store" in response.headers["cache-control"]
+    items = response.json()["items"]
+    assert [(i["days"], i["stage"]) for i in items] == [
+        (-1, "overdue"), (0, "7"), (7, "7"), (8, "30"), (15, "30"), (30, "30")
+    ]
+    assert [i["id"] for i in items] == [i["id"] for i in client.get(ROOT + "?franja=alerts").json()["items"]]
+    assert "data-expiry-count" in client.get("/faltantes").text
+
+
 def test_search_and_archived_history(client):
     product("A 00123", barcode="0001234")
     first, second = product(), product(presentation="2 kg")
@@ -82,7 +99,7 @@ def test_access_and_csrf(client):
     client.cookies.clear()
     client.headers.pop("x-csrf-token")
     assert 'href="/vencimientos"' not in client.get("/faltantes").text
-    for path in ("", "/productos?q=x"):
+    for path in ("", "/productos?q=x", "/avisos"):
         assert client.get(ROOT + path, follow_redirects=False).status_code == 303
     for path in ("", "/1/editar", "/1/cerrar"):
         assert client.post(ROOT + path, follow_redirects=False).status_code == 303
@@ -94,6 +111,8 @@ def test_access_and_csrf(client):
         token, csrf = start_session(db, user)
     client.cookies.clear()
     client.cookies.set(COOKIE, token)
+    assert client.get(ROOT + "/avisos").json() == {"user": user_id, "items": []}
+    assert "expiry-alerts.js" in client.get("/faltantes").text
     assert client.get("/settings").status_code == 403
     assert 'href="/vencimientos"' in client.get("/faltantes").text
     assert client.get(ROOT + "/productos?q=x").status_code == 200

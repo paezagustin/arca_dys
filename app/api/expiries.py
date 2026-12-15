@@ -31,9 +31,18 @@ def index(request: Request, db: Database, producto: str = "", estado: str = "ope
         context={
             "report": report,
             "bands": expiries.BANDS,
+            "notice_days": expiries.NOTICE_DAYS,
             "reasons": expiries.REASONS,
             "key": str(uuid4()),
         },
+    )
+
+
+@router.get("/avisos")
+def alerts(request: Request, db: Database):
+    return JSONResponse(
+        {"user": request.state.user.id, "items": expiries.alerts(db)},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
