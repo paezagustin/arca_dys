@@ -19,7 +19,7 @@ from app.core.logging import setup_logging
 from app.core.mostral_pos import is_pos_path, private_transport_allowed
 from app.services.dys_catalog import configured_fetch, configured_product_fetch
 from app.api import invoice, mp, page, page_reports_statistics
-from app.api import access, business, dashboard, registers, credits, restock, settings as settings_routes
+from app.api import access, business, dashboard, registers, credits, expiries, restock, settings as settings_routes
 from app.api import mostral_pos, mostral_pos_web, supplier_price_review, supplier_prices
 from app.services.mostral_pos_access import AccessDenied
 from app.services.mostral_pos_cash import PosCashError
@@ -74,6 +74,7 @@ app.include_router(dashboard.router)
 app.include_router(registers.router)
 app.include_router(credits.router)
 app.include_router(restock.router)
+app.include_router(expiries.router)
 app.include_router(mostral_pos.router)
 app.include_router(mostral_pos_web.router)
 app.include_router(supplier_prices.router)

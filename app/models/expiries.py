@@ -1,0 +1,67 @@
+from sqlalchemy import (
+    UUID,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import relationship
+
+from app.core.database import Base
+from app.models.billing import utcnow
+
+
+class Expiry(Base):
+    __tablename__ = "expiries"
+    __table_args__ = (
+        CheckConstraint("status IN ('open','sold','removed','discarded')", name="ck_expiry_status"),
+        CheckConstraint(
+            "(status = 'open' AND closed_by IS NULL AND closed_at IS NULL) OR "
+            "(status <> 'open' AND closed_by IS NOT NULL AND closed_at IS NOT NULL)",
+            name="ck_expiry_close",
+        ),
+        CheckConstraint(
+            "(quantity IS NULL AND unit = '') OR (quantity IS NOT NULL AND quantity > 0 AND unit <> '')",
+            name="ck_expiry_quantity",
+        ),
+        Index("ix_expiry_open", "expires_on", "id", postgresql_where=text("status = 'open'")),
+        Index("ix_expiry_product", "product_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    request_key = Column(UUID, unique=True, nullable=False)
+    product_id = Column(ForeignKey("restock_products.id"), nullable=False)
+    expires_on = Column(Date, nullable=False)
+    lot = Column(String(100), nullable=False)
+    location = Column(String(160), nullable=False)
+    quantity = Column(Numeric(12, 3))
+    unit = Column(String(160), nullable=False)
+    notes = Column(Text, nullable=False)
+    status = Column(String(12), nullable=False, default="open")
+    version = Column(Integer, nullable=False, default=1)
+    created_by = Column(ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    closed_by = Column(ForeignKey("users.id"))
+    closed_at = Column(DateTime(timezone=True))
+    product = relationship("RestockProduct")
+
+
+class ExpiryEvent(Base):
+    __tablename__ = "expiry_events"
+    __table_args__ = (Index("ix_expiry_history", "expiry_id", "id"),)
+
+    id = Column(Integer, primary_key=True)
+    expiry_id = Column(ForeignKey("expiries.id"), nullable=False)
+    action = Column(String(12), nullable=False)
+    actor_id = Column(ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    before = Column(JSONB(none_as_null=True))
+    after = Column(JSONB, nullable=False)

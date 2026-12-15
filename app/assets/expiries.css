@@ -1,0 +1,36 @@
+.expiries { max-width: 64rem; }
+.expiries #selection { margin-top: 1rem; }
+.expiries .expiry-bands, .expiries .expiry-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+.expiries .expiry-bands button { padding: .5rem .2rem; display: block; font-size: .9rem; }
+.expiries .expiry-bands strong { display: block; font-size: 1.4rem; }
+.expiries .expiry-bands [aria-pressed=true] { background: #075e83; color: white; }
+.expiries [data-band=overdue]:not([aria-pressed=true]), .expiries .urgent, .expiries #problem { color: #a42143; }
+.expiries article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .55rem;
+  padding: .8rem .25rem;
+  border-top: 1px solid var(--region-line);
+}
+.expiries article:nth-child(odd) { background: #f2f7fb; }
+.expiries article > div { grid-column: 2; }
+.expiries article button { min-height: 44px; padding: .5rem; }
+.expiries fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.expiries dialog { width: min(29rem, 94vw); max-height: 92dvh; overflow: auto; }
+.expiries dialog .field, .expiries summary { margin: .75rem 0; }
+.expiries summary { cursor: pointer; font-weight: bold; padding: .5rem 0; }
+.expiries #reasons { display: grid; gap: .6rem; }
+.expiries #problem, .expiries #opened { white-space: pre-line; }
+@media (min-width: 360px) {
+  .expiries .expiry-bands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 680px) {
+  .expiries .expiry-bands { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .expiries #status { max-width: 18rem; }
+}

@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## Vencimientos · Etapa 1
+
+Alta por presentación de Faltantes, revisión de abiertos, edición y cierre auditados.
+Para validar la entrega quedan la suite con PostgreSQL 17 y el recorrido en celular físico.
+
 Referencia de hitos y criterios registrados. El estado vigente y la próxima acción
 se consultan en el [proyecto ARCA de Lific](http://127.0.0.1:3456/ARCA/overview).
 

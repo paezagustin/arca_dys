@@ -1,5 +1,19 @@
 # Estado de ejecución
 
+## 15/12/2026 · Vencimientos, etapa 1
+
+Cambios locales en `claude/vencimientos`. Revisión reversible `0041_expiries` sobre
+`0040_merge_restock_simple`. El puente MP conserva ambas revisiones. El downgrade
+elimina los controles y sus eventos. No se desplegó ni se accedió a producción.
+
+Ruff, compileall, sintaxis JS y generación de SQL Alembic sin conexión. Simulación con
+SQLite en memoria para fechas, filtros, búsqueda, permisos, CSRF, coincidencias y auditoría.
+Edge móvil emulado (375 px) con datos ficticios para alta, aviso de duplicado, edición y cierre.
+Docker rechazó el acceso al motor. Quedan pendientes la suite en PostgreSQL (incluidos
+concurrencia, puente MP y migración desde 0040) y la prueba en celular físico.
+
+## Registro anterior
+
 Actualizado el 21/11/2026 (America/Buenos_Aires).
 
 Este registro conserva la evidencia de las entregas. Para pendientes, avance y

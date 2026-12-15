@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pencil with context %}
+{% from "restock/components.html" import picker, csrf with context %}
+{% block title %}Vencimientos{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_url('restock.css') }}">
+<link rel="stylesheet" href="{{ asset_url('expiries.css') }}">
+<script src="{{ asset_url('suggestions.js') }}" defer></script>
+<script src="{{ asset_url('expiries.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="restock expiries" data-report='{{ report|tojson }}' data-reasons='{{ reasons|tojson }}'>
+  {{ breadcrumb([('Vencimientos', none)]) }}
+  <h1>Vencimientos</h1>
+  <section class="card">
+    {{ picker('expiry-search', 'Buscar producto', '/vencimientos/productos', 'register', 'Nombre o código de barras') }}
+    <div id="selection" hidden>
+      <h2 id="chosen"></h2>
+      <p id="opened"></p>
+      <button id="add">Cargar fecha</button>
+      <button class="quiet" id="clear">Limpiar</button>
+    </div>
+  </section>
+  <section class="card" aria-label="Controles">
+    <div class="expiry-bands">
+      {% for key, label in bands.items() %}
+      <button class="quiet" data-band="{{ key }}" aria-pressed="false">{{ label }}<strong>{{ report.counts[key] }}</strong></button>
+      {% endfor %}
+    </div>
+    <div class="field"><label for="status">Mostrar</label>
+      <select id="status">
+        <option value="open">Abiertos</option><option value="closed">Cerrados</option>
+        {% for key, label in reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <p role="status" id="summary"></p>
+    <div id="controls"></div>
+  </section>
+  <template id="control">
+    <article>
+      <button class="icon-button" data-edit>{{ pencil() }}</button>
+      <div><strong></strong><div class="muted"></div><b></b></div>
+      <button class="quiet" data-close>Cerrar</button>
+    </article>
+  </template>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form method="post">
+      {{ csrf() }}
+      <h2 id="editor-title"></h2>
+      <p id="detail"></p>
+      <fieldset>
+        <div class="field"><label for="date">Vencimiento</label><input type="date" id="date" name="expires_on" required></div>
+        <details>
+          <summary>Lote, cantidad y otros datos</summary>
+          <div class="field"><label for="lot">Lote</label><input id="lot" name="lot" maxlength="100"></div>
+          <div class="field"><label for="location">Ubicación</label><input id="location" name="location" maxlength="160"></div>
+          <div class="expiry-pair">
+            <div class="field"><label for="quantity">Cantidad</label><input id="quantity" inputmode="decimal" name="quantity" maxlength="13"></div>
+            <div class="field"><label for="unit">Unidad</label><input id="unit" name="unit" maxlength="160" placeholder="Ej. kg"></div>
+          </div>
+          <div class="field"><label for="notes">Nota</label><textarea id="notes" name="notes" maxlength="1000" rows="2"></textarea></div>
+        </details>
+      </fieldset>
+      <p role="alert" id="problem" hidden></p>
+      <div id="reasons" hidden>
+        {% for key, label in reasons.items() %}<button name="reason" value="{{ key }}">{{ label }}</button>{% endfor %}
+      </div>
+      <div class="actions crud-actions">
+        <button type="button" class="button quiet crud-cancel">Cancelar</button>
+        <button id="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+  <input type="hidden" id="new-key" value="{{ key }}">
+</div>
+{% endblock %}

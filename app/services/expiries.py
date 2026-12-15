@@ -1,0 +1,192 @@
+"""Controles manuales de vencimiento, sin movimientos de stock."""
+
+from uuid import UUID
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import joinedload
+
+from app.models.billing import utcnow
+from app.models.expiries import Expiry, ExpiryEvent
+from app.models.restock import RestockProduct
+from app.services import restock
+from app.services.business import record_date
+from app.utils.text import normalized
+
+BANDS = {"overdue": "Vencidos", "7": "0 a 7 días", "15": "8 a 15 días", "30": "16 a 30 días", "later": "Más de 30"}
+REASONS = {"sold": "Vendido", "removed": "Retirado", "discarded": "Descartado"}
+
+
+def today():
+    return utcnow().astimezone(restock.LOCAL_ZONE).date()
+
+
+def band(days):
+    if days < 0:
+        return "overdue"
+    for limit in (7, 15, 30):
+        if days <= limit:
+            return str(limit)
+    return "later"
+
+
+def products(db, q):
+    q = restock.checked_text(q, "la búsqueda", 180)
+    if not normalized(q):
+        return []
+    exact = RestockProduct.barcode == q
+    statement = (
+        select(RestockProduct)
+        .where(restock.available_product(), or_(exact, and_(*restock.matching(RestockProduct.search_text, q))))
+        .order_by(exact.desc(), RestockProduct.name_key, RestockProduct.presentation, RestockProduct.id)
+        .limit(20)
+    )
+    return [product_data(row) for row in db.scalars(statement)]
+
+
+def product_data(row):
+    return {"id": row.id, "name": row.name, "presentation": row.presentation, "barcode": row.barcode}
+
+
+def snapshot(row):
+    return {
+        "id": row.id,
+        "product_id": row.product_id,
+        "expires_on": row.expires_on.isoformat(),
+        "lot": row.lot,
+        "location": row.location,
+        "notes": row.notes,
+        "unit": row.unit,
+        "quantity": format(row.quantity.normalize(), "f") if row.quantity is not None else None,
+        "status": row.status,
+        "version": row.version,
+        "created_by": row.created_by,
+        "created_at": row.created_at.isoformat(),
+        "closed_by": row.closed_by,
+        "closed_at": row.closed_at.isoformat() if row.closed_at else None,
+    }
+
+
+def listing(db, product_id, status, selected):
+    if status not in {"open", "closed", *REASONS} or (selected and selected not in BANDS):
+        raise ValueError("Revisá los filtros")
+    day = today()
+    query = select(Expiry)
+    if product_id:
+        query = query.where(Expiry.product_id == restock.positive_id(product_id))
+    counts = dict.fromkeys(BANDS, 0)
+    if status != "open":
+        dates = query.with_only_columns(Expiry.expires_on).where(Expiry.status == "open")
+        for value in db.scalars(dates):
+            counts[band((value - day).days)] += 1
+    query = query.where(Expiry.status != "open" if status == "closed" else Expiry.status == status)
+    items = []
+    for row in db.scalars(query.options(joinedload(Expiry.product)).order_by(Expiry.expires_on, Expiry.id)):
+        days = (row.expires_on - day).days
+        key = band(days)
+        if status == "open":
+            counts[key] += 1
+        if not selected or key == selected:
+            items.append(dict(snapshot(row), product=product_data(row.product), days=days, band=key))
+    return {"items": items, "counts": counts, "today": day.isoformat()}
+
+
+class Matches(restock.Conflict):
+    def __init__(self, rows):
+        self.items = [snapshot(row) for row in rows]
+        self.confirm = ",".join(f"{row.id}:{row.version}" for row in rows)
+        super().__init__("Ya hay controles parecidos. ¿Querés guardar igual?")
+
+
+def check_matches(db, product_id, fields, location, values, skip=None):
+    lot = normalized(fields["lot"])
+    opened = select(Expiry).where(Expiry.product_id == product_id, Expiry.status == "open").order_by(Expiry.id)
+    matches = []
+    for row in db.scalars(opened):
+        if row.id == skip or normalized(row.location) != normalized(location):
+            continue
+        other = normalized(row.lot)
+        same = lot == other if lot and other else fields["expires_on"] == row.expires_on
+        if same:
+            matches.append(row)
+    if matches:
+        warning = Matches(matches)
+        if values.get("confirm") != warning.confirm:
+            raise warning
+
+
+def editable(values):
+    fields = restock.purchase_fields(values)
+    fields.setdefault("unit", "")
+    if bool(fields["unit"]) != (fields["quantity"] is not None):
+        raise ValueError("Completá cantidad y unidad juntas, o dejá las dos vacías.")
+    return dict(
+        fields,
+        expires_on=record_date(values.get("expires_on")),
+        lot=restock.checked_text(values.get("lot"), "el lote", 100),
+    )
+
+
+def audit(db, row, actor, action, before=None):
+    db.flush()
+    after = snapshot(row)
+    db.add(ExpiryEvent(expiry_id=row.id, actor_id=actor, action=action, before=before, after=after))
+    return after
+
+
+def create(db, values, actor):
+    try:
+        key = UUID(str(values.get("request_key")))
+    except ValueError:
+        raise ValueError("Volvé a abrir el formulario antes de guardar.") from None
+    product_id = restock.positive_id(values.get("product_id"))
+    fields = editable(values)
+    location = restock.checked_text(values.get("location"), "la ubicación", 160)
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"expiry:{key}", 0))))
+    existing = db.scalar(select(Expiry).where(Expiry.request_key == key))
+    if existing:
+        # Comparar contra el alta original aunque después hayan corregido o cerrado el control.
+        original = db.scalar(
+            select(ExpiryEvent.after).where(ExpiryEvent.expiry_id == existing.id, ExpiryEvent.action == "create")
+        )
+        submitted = {"product_id": product_id, "created_by": actor, "location": location, **fields}
+        submitted["expires_on"] = fields["expires_on"].isoformat()
+        if fields["quantity"] is not None:
+            submitted["quantity"] = format(fields["quantity"].normalize(), "f")
+        if not original or any(original[name] != value for name, value in submitted.items()):
+            raise restock.Conflict("Ese formulario ya se usó. Actualizá la página.")
+        return snapshot(existing)
+    # Serializa las altas y correcciones de la misma ficha antes de buscar coincidencias.
+    product = db.get(RestockProduct, product_id, with_for_update=True)
+    if not product or not product.available:
+        raise LookupError("El producto ya no está disponible.")
+    check_matches(db, product_id, fields, location, values)
+    row = Expiry(request_key=key, product_id=product_id, location=location, created_by=actor, **fields)
+    db.add(row)
+    return audit(db, row, actor, "create")
+
+
+def change(db, identifier, values, actor, *, close):
+    identifier = restock.positive_id(identifier)
+    if not close:
+        product = select(Expiry.product_id).where(Expiry.id == identifier).scalar_subquery()
+        db.scalar(select(RestockProduct.id).where(RestockProduct.id == product).with_for_update())
+    row = db.get(Expiry, identifier, with_for_update=True)
+    if not row:
+        raise LookupError("No encontramos el control.")
+    restock.require_version(row, values.get("version"))
+    if row.status != "open":
+        raise restock.Conflict("Ese control ya está cerrado.")
+    before = snapshot(row)
+    if close:
+        reason = values.get("reason")
+        if reason not in REASONS:
+            raise ValueError("Elegí el motivo del cierre.")
+        row.status, row.closed_by, row.closed_at = reason, actor, utcnow()
+    else:
+        fields = editable({**before, "quantity": before["quantity"] or "", **values})
+        if fields["lot"] != row.lot or fields["expires_on"] != row.expires_on:
+            check_matches(db, row.product_id, fields, row.location, values, row.id)
+        for name, value in fields.items():
+            setattr(row, name, value)
+    row.version += 1
+    return audit(db, row, actor, "close" if close else "edit", before)
