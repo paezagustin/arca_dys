@@ -118,3 +118,25 @@ La puesta en producción requiere verificar la instalación efectiva y los forma
 de notificación de la cuenta, configurar el emisor y ensayar sobre su respaldo.
 La rotación de claves y CRON quedan a cargo del usuario. Consultar el estado de
 ejecución para la evidencia realizada y los límites de la validación.
+
+## Vencimientos por chat (opcional)
+
+Requiere la revisión existente `0043_expiries`. En FastAPI ejecutá una vez
+`python -m app.manage create-user --username venc-claude --role operator` y repetí con
+`venc-chatgpt`. Usá contraseñas aleatorias distintas en el prompt privado de `app/manage.py`.
+
+1. Conservá `fastapi_app` en `dys-arca-catalog` (override `docker-compose.catalog.yml`).
+   Configurá `VENC_HOST=fastapi_app:8000` y `VENC_RED` con el CIDR IPv4 privado de esa red
+   según `docker network inspect dys-arca-catalog`. No publiques puertos ni rutas en túneles.
+2. Por canal generá fuera de Git un Bearer aleatorio de 32 bytes en 64 caracteres hex minúsculos.
+   Entregá el texto sólo a Django. Montá en FastAPI en solo lectura la huella SHA-256 hexadecimal
+   del texto ASCII sin salto final. Definí `VENC_CLAUDE_SHA256_FILE` con su ruta interna y
+   `VENC_CLAUDE_USUARIO=venc-claude`. Para ChatGPT usá `VENC_CHATGPT_SHA256_FILE` y
+   `VENC_CHATGPT_USUARIO=venc-chatgpt`. Omití ambas variables del canal que no uses.
+3. Recreá FastAPI y probá desde Django `POST /interno/vencimientos/claude/listar_vencimientos`
+   con JSON `{}`. Debe dar 401 sin Bearer o con el de ChatGPT, 200 con el propio y 404 fuera
+   de la red o sin configuración. Para desactivar quitá las variables y recreá el servicio.
+
+Sólo los cinco nombres MCP en `/interno/vencimientos/{canal}/{herramienta}` admiten POST JSON
+sin sesión. Máximo 32 KiB y 120 llamadas/min por canal y proceso con ráfaga de 60.
+Cada alta confirma su propia transacción. Conservá la misma clave tras un corte.

@@ -1,6 +1,8 @@
 """Límite de cuerpo también para transferencias sin Content-Length."""
 from starlette.responses import JSONResponse
 
+from app.core import expiry_chat
+
 MAX_BODY = 6 * 1024 * 1024
 
 
@@ -16,6 +18,8 @@ class RequestLimits:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         limit = 262144 if scope.get("path", "").startswith("/mp/webhook") else MAX_BODY
+        if scope.get("path") in expiry_chat.ROUTES:
+            limit = expiry_chat.MAX_BODY
         if scope.get("path") == "/listas-de-proveedores/nueva":
             limit += 64 * 1024  # Campos y cabeceras multipart además del XLS de 6 MiB.
         headers = dict(scope.get("headers", []))
