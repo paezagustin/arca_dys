@@ -14,11 +14,24 @@
       active = -1;
     }
 
-    function position() {
-      if (options.hidden || !root.isConnected) return;
+    function position(event) {
+      if (options.hidden || !root.isConnected || event?.target === options) return;
       const rect = input.getBoundingClientRect(), viewport = window.visualViewport;
       const top = viewport?.offsetTop || 0;
       const bottom = top + (viewport?.height || window.innerHeight);
+      const anchoredLimit = parseFloat(getComputedStyle(options).getPropertyValue('--suggestion-limit'));
+      if (anchoredLimit) {
+        options.style.removeProperty('left');
+        options.style.removeProperty('width');
+        options.style.removeProperty('top');
+        options.style.removeProperty('max-height');
+        const below = bottom - rect.bottom - 8, above = rect.top - top - 8;
+        const flip = below < Math.min(options.scrollHeight + 2, anchoredLimit) && above > below;
+        options.toggleAttribute('data-above', flip);
+        options.toggleAttribute('data-outside-viewport', rect.bottom <= top || rect.top >= bottom);
+        options.style.setProperty('--suggestion-space', `${Math.max(0, flip ? above : below)}px`);
+        return;
+      }
       const below = bottom - rect.bottom - 12, above = rect.top - top - 12;
       const flip = below < 150 && above > below;
       const height = Math.max(60, Math.min(280, flip ? above : below));
@@ -81,6 +94,7 @@
         }
         const show = Boolean(options.children.length);
         options.hidden = !show;
+        options.scrollTop = 0;
         input.setAttribute('aria-expanded', String(show));
         status.textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'coincidencia' : 'coincidencias'}. Usá las flechas y Enter para elegir.` : empty;
         results?.(rows);

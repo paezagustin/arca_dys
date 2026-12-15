@@ -13,7 +13,7 @@ from app.services.mostral_pos_access import Permission, provision_operator
 from app.services.restock_catalog import CatalogCategory, CatalogProduct, CatalogReadError, CatalogSnapshot, apply_snapshot
 from test_mostral_pos_access import PASSWORD, credentials, identities, pos, token
 from test_mostral_pos_cash import OPERATIONS, simultaneous
-from test_restock import draft, guest, key, make_product, order_id, post, receive, vendors
+from test_restock import draft, guest, key, make_product, order_id, post, vendors
 
 
 NOTICES = PREFIX + "/restock/needs"
@@ -96,18 +96,24 @@ def test_web_and_pos_coalesce_and_report_existing_order(pos, reporters, guest, v
         assert db.scalar(select(func.count()).select_from(RestockNeed)) == 1
     order = order_id(post(guest, f"/pedidos/{provider}", draft(provider, need_id)))
     second_notice = command(second, operator)
-    existing = pos.post(NOTICES, headers=second_headers, json=second_notice)
-    assert existing.status_code == 201
-    assert existing.json()["receipt"]["resource_id"] == need_id and existing.json()["status"] == "ordered"
-    assert existing.json()["order_id"] == order
+    created = pos.post(NOTICES, headers=second_headers, json=second_notice)
+    assert created.status_code == 201
+    pending = created.json()
+    pending_id = pending["receipt"]["resource_id"]
+    assert pending_id != need_id and pending["status"] == "pending" and pending["order_id"] is None
     assert "Harina de ensayo" in guest.get("/faltantes?estado=ordered").text
+    assert "Harina de ensayo" in guest.get("/faltantes").text
 
-    receive(guest, order, {need_id: ("received", "")})
     recovered = pos.get(f"{NOTICES}/{first_notice['operation_id']}", headers=headers).json()
-    assert recovered["status"] == "received" and recovered["order_id"] == order
-    assert pos.post(NOTICES, headers=headers, json=first_notice).json() == recovered
+    assert recovered["receipt"] == notice["receipt"]
+    assert recovered["status"] == "ordered" and recovered["order_id"] == order
+    replay = pos.post(NOTICES, headers=headers, json=first_notice)
+    assert replay.status_code == 200 and replay.json() == recovered
     new_notice = pos.post(NOTICES, headers=headers, json=command(first, operator))
-    assert new_notice.status_code == 201 and new_notice.json()["receipt"]["resource_id"] != need_id
+    assert new_notice.status_code == 201 and new_notice.json()["receipt"]["resource_id"] == pending_id
+    with SessionLocal() as db:
+        rows = db.execute(select(RestockNeed.id, RestockNeed.status).where(RestockNeed.product_id == product_id))
+        assert set(rows) == {(need_id, "ordered"), (pending_id, "pending")}
 
 
 def test_only_authorized_operators_can_report_active_commercial_presentations(pos, reporters, guest, identities, monkeypatch):

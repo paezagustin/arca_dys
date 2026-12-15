@@ -9,16 +9,16 @@ from starlette.datastructures import FormData
 
 from app.core.database import get_db
 from app.models.business import Supplier
-from app.models.restock import RestockCatalogSync, RestockNeed, RestockProduct, SupplierOrder, SupplierOrderLine
+from app.models.restock import RestockCatalogSync, RestockNeed, RestockProduct, SupplierOrder
 from app.services import restock, restock_catalog
 from app.services.listings import paginate
 from app.web import templates
 
 router = APIRouter(prefix="/faltantes", tags=["Faltantes"])
 
-NOTICES = {"added": "Faltante registrado.", "edited": "Cambios guardados.", "cancelled": "Faltante cancelado.",
+NOTICES = {"added": "Faltante registrado.", "edited": "Cambios guardados.", "cancelled": "Faltante eliminado.",
            "product": "Producto guardado.", "linked": "Asociaciones guardadas.", "ordered": "Pedido registrado.",
-           "received": "Recepción guardada.", "synced": "Catálogo actualizado."}
+           "synced": "Catálogo actualizado."}
 
 
 async def form_data(request: Request):
@@ -34,8 +34,7 @@ templates.env.filters["restock_quantity"] = amount_display
 
 def show(request, name, *, status_code=200, **context):
     return templates.TemplateResponse(request=request, name=f"restock/{name}.html", status_code=status_code,
-                                      context={"need_states": restock.NEED_STATES, "order_states": restock.ORDER_STATES,
-                                               "line_states": restock.LINE_STATES,
+                                      context={"need_states": restock.NEED_STATES,
                                                "notice": NOTICES.get(request.query_params.get("aviso")), **context})
 
 
@@ -96,15 +95,13 @@ def needs_index(request: Request, q: str = Query("", max_length=180), proveedor:
     try:
         product_id = restock.positive_id(producto) if producto else None
         statement = restock.need_statement(q, proveedor, estado, desde, hasta, orden, product_id=product_id)
-        vendor_name = supplier_label(db, proveedor)
         search = search_context(db, buscar)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     rows = paginate(db, statement, page)
     pending = db.scalar(select(func.count(RestockNeed.id)).where(RestockNeed.status == "pending"))
     return show(request, "needs", section="needs", rows=rows, pending=pending, orders=restock.need_orders(db, rows.items),
-                q=q, product_filter_id=producto, supplier_filter=proveedor, supplier_name=vendor_name,
-                status=estado, starts=desde, ends=hasta, **search)
+                status=estado, **search)
 
 
 @router.get("/buscar")
@@ -185,12 +182,12 @@ def sync_products(request: Request, form: FormData = Depends(form_data), db: Ses
     return RedirectResponse("/faltantes/productos?aviso=synced", status_code=303)
 
 
-def product_form(request, db, row=None, form=None, *, quick=False, name="", **context):
+def product_form(request, db, row=None, form=None, *, quick=False, from_needs=False, name="", **context):
     pending = False
     supplier_query, supplier_matches = "", None
     if row:
         pending = db.scalar(select(RestockNeed.id).where(RestockNeed.product_id == row.id,
-                                                        RestockNeed.status.in_(restock.ACTIVE_NEEDS)).limit(1)) is not None
+                                                        RestockNeed.status == "pending").limit(1)) is not None
     if form is None:
         form = {"name": row.name if row else name, "barcode": row.barcode if row else "",
                 "version": row.version if row else 1,
@@ -219,7 +216,8 @@ def product_form(request, db, row=None, form=None, *, quick=False, name="", **co
             context.update(error=str(error), status_code=422)
     suppliers = db.scalars(select(Supplier).where(Supplier.id.in_(selected))
                           .order_by(Supplier.name_key, Supplier.id)).all() if selected else []
-    return show(request, "product_form", section="products", row=row, values=form, quick=quick, pending=pending,
+    return show(request, "product_form", section="needs" if from_needs else "products", row=row, values=form,
+                quick=quick, from_needs=from_needs, pending=pending,
                 suppliers=suppliers, supplier_query=supplier_query, supplier_matches=supplier_matches, **context)
 
 
@@ -228,17 +226,18 @@ def new_product(request: Request, faltante: bool = False, nombre: str = Query(""
     return product_form(request, db, quick=faltante, name=nombre)
 
 
-def store_product(request, db, form, *, product_id=None, quick=False):
+def store_product(request, db, form, *, product_id=None, quick=False, from_needs=False):
     if not quick and any(action in form for action in ("search_suppliers", "add_supplier", "remove_supplier")):
         row = db.get(RestockProduct, product_id) if product_id is not None else None
         if product_id is not None and row is None:
             raise HTTPException(404, "Producto no encontrado")
-        return product_form(request, db, row, form)
+        return product_form(request, db, row, form, from_needs=from_needs)
     return write(request, db, lambda: restock.save_product(db, form, form.getlist("supplier_id"),
                                                           product_id=product_id, add_need=quick),
-                 "added" if quick else "product", "/faltantes" if quick else "/faltantes/productos",
+                 "added" if quick else "product", "/faltantes" if quick or from_needs else "/faltantes/productos",
                  invalid=lambda status, message, candidates: product_form(request, db, db.get(RestockProduct, product_id)
-                     if product_id else None, form, quick=quick, error=message, duplicates=candidates, status_code=status))
+                     if product_id else None, form, quick=quick, from_needs=from_needs, error=message,
+                     duplicates=candidates, status_code=status))
 
 
 @router.post("/productos/nuevo")
@@ -286,16 +285,17 @@ def product_availability(product_id: int, request: Request, form: FormData = Dep
 
 
 @router.get("/productos/{product_id}")
-def product_detail(product_id: int, request: Request, db: Session = Depends(get_db)):
+def product_detail(product_id: int, request: Request, origen: str = "", db: Session = Depends(get_db)):
     row = db.get(RestockProduct, product_id)
     if row is None:
         raise HTTPException(404, "Producto no encontrado")
-    return product_form(request, db, row)
+    return product_form(request, db, row, from_needs=origen == "faltantes")
 
 
 @router.post("/productos/{product_id}")
-def update_product(product_id: int, request: Request, form: FormData = Depends(form_data), db: Session = Depends(get_db)):
-    return store_product(request, db, form, product_id=product_id)
+def update_product(product_id: int, request: Request, origen: str = "", form: FormData = Depends(form_data),
+                   db: Session = Depends(get_db)):
+    return store_product(request, db, form, product_id=product_id, from_needs=origen == "faltantes")
 
 
 @router.get("/pedidos")
@@ -306,9 +306,14 @@ def orders_index(request: Request, proveedor: str = "", db: Session = Depends(ge
         raise HTTPException(422, str(error)) from None
     if supplier and not supplier.active:
         supplier = None
+    rows = restock.eligible_needs(db, supplier.id) if supplier else []
+    message = ""
+    if rows:
+        products = ["- " + " — ".join(filter(None, (row.product.name, amount_display(row.quantity), row.notes)))
+                    for row in rows]
+        message = "Hola, buen día. Te paso el pedido:\n\n" + "\n".join(products) + "\n\nGracias."
     return show(request, "orders", section="orders", suppliers=restock.suppliers_list(db, active_only=True),
-                supplier=supplier, requested_supplier=proveedor,
-                rows=restock.eligible_needs(db, supplier.id) if supplier else (), request_key=str(uuid4()),
+                supplier=supplier, requested_supplier=proveedor, rows=rows, message=message, request_key=str(uuid4()),
                 whatsapp=restock.whatsapp_destination(supplier.contact) if supplier else "")
 
 
@@ -328,32 +333,23 @@ def create_order(supplier_id: int, request: Request, form: FormData = Depends(fo
 
 
 @router.get("/historial")
-def history_index(request: Request, q: str = Query("", max_length=180), proveedor: str = "", estado: str = "",
+def history_index(request: Request, q: str = Query("", max_length=180), proveedor: str = "",
                   desde: str = Query("", max_length=10), hasta: str = Query("", max_length=10),
                   producto: str = "", page: int = Query(1, ge=1), db: Session = Depends(get_db)):
     try:
         product_id = restock.positive_id(producto) if producto else None
-        statement = restock.order_history(q, proveedor, estado, desde, hasta, product_id=product_id)
+        statement = restock.order_history(q, proveedor, desde, hasta, product_id=product_id)
         vendor_name = supplier_label(db, proveedor)
         rows = paginate(db, statement, page, scalars=False)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     return show(request, "history", section="history", rows=rows, q=q, product_filter_id=producto,
-                supplier_filter=proveedor, supplier_name=vendor_name, status=estado, starts=desde, ends=hasta)
+                supplier_filter=proveedor, supplier_name=vendor_name, starts=desde, ends=hasta)
 
 
 @router.get("/historial/{order_id}")
 def order_detail(order_id: int, request: Request, db: Session = Depends(get_db)):
-    status = select(restock.order_counts()[1]).where(SupplierOrderLine.order_id == SupplierOrder.id).scalar_subquery()
-    result = db.execute(select(SupplierOrder, status).options(joinedload(SupplierOrder.lines))
-                        .where(SupplierOrder.id == order_id)).unique().one_or_none()
-    if result is None:
+    row = db.get(SupplierOrder, order_id, options=[joinedload(SupplierOrder.lines)])
+    if row is None:
         raise HTTPException(404, "Pedido no encontrado")
-    row, status = result
-    return show(request, "order", section="history", row=row, status=status)
-
-
-@router.post("/historial/{order_id}/recepcion")
-def save_receipt(order_id: int, request: Request, form: FormData = Depends(form_data), db: Session = Depends(get_db)):
-    return write(request, db, lambda: restock.receive_order(db, order_id, form), "received",
-                 f"/faltantes/historial/{order_id}", navigate=True)
+    return show(request, "order", section="history", row=row)

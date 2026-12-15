@@ -18,11 +18,9 @@
     </form>
   </div>
 </details>
-<form class="card restock-filters restock-order-filter" method="get" action="/faltantes/productos">
-  {{ supplier_picker('jump', label='Productos por proveedor') }}
-</form>
-<form class="card restock-filters" method="get" action="/faltantes/productos" data-report-filter data-auto-filter aria-label="Filtros de productos">
+<form class="card restock-filters restock-products-filters" method="get" action="/faltantes/productos" data-report-filter data-auto-filter aria-label="Filtros de productos">
   <div class="restock-fields restock-filter-fields">
+    {{ supplier_picker('jump', label='Productos por proveedor', key='') }}
     {{ product_filter('restock-product-q', q, product_filter_id) }}
     <div class="field"><label for="restock-product-link">Proveedores asociados</label><select id="restock-product-link" name="vinculo">
       {% for key, label in [('','Todos'),('with','Con proveedor asociado'),('without','Sin proveedor asociado')] %}<option value="{{ key }}"{% if link_filter == key %} selected{% endif %}>{{ label }}</option>{% endfor %}

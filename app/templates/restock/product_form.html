@@ -1,9 +1,9 @@
 {% extends "restock/layout.html" %}
 {% from "restock/components.html" import csrf, supplier_picker, unavailable with context %}
 {% from "components.html" import breadcrumb with context %}
-{% set title = 'Editar producto' if row else 'Crear y registrar faltante' if quick else 'Nuevo producto' %}
+{% set title = 'Gestionar proveedores' if from_needs else 'Editar producto' if row else 'Crear y registrar faltante' if quick else 'Nuevo producto' %}
 {% block restock_location %}
-{{ breadcrumb([('Faltantes','/faltantes'),(title,none)] if quick else [('Faltantes','/faltantes'),('Productos','/faltantes/productos'),(title,none)]) }}
+{{ breadcrumb([('Faltantes','/faltantes'),(title,none)] if quick or from_needs else [('Faltantes','/faltantes'),('Productos','/faltantes/productos'),(title,none)]) }}
 {% endblock %}
 {% macro supplier_row(id='', name='', active=true) -%}
 <tr>
@@ -16,9 +16,9 @@
 <h1>{{ title }}</h1>
 {% if error %}<p class="notice error" role="alert" data-inline-notice>{{ error }}</p>{% endif %}
 {% if row %}
-  {% if not row.available and pending %}<p class="notice warning" role="status" data-inline-notice>El producto tiene una reposición activa. Podés resolverla en Faltantes o en el pedido correspondiente.</p>{% endif %}
+  {% if not row.available and pending %}<p class="notice warning" role="status" data-inline-notice>El producto tiene un faltante pendiente.</p>{% endif %}
 {% endif %}
-<form class="card restock-editor" method="post" action="{{ '/faltantes/productos/rapido' if quick else '/faltantes/productos/' ~ row.id if row else '/faltantes/productos/nuevo' }}">
+<form class="card restock-editor" method="post" action="{{ '/faltantes/productos/rapido' if quick else '/faltantes/productos/' ~ row.id if row else '/faltantes/productos/nuevo' }}{% if from_needs %}?origen=faltantes{% endif %}">
   {{ csrf() }}<input type="hidden" name="request_key" value="{{ values.request_key or '' }}"><input type="hidden" name="version" value="{{ values.version or '' }}">
   {% if row and row.source %}
   <div class="restock-item-head"><h2>{{ row.name }}</h2>{{ unavailable(row) }}</div>
@@ -57,7 +57,7 @@
   </section>
   {% endif %}
   <div class="actions crud-actions">
-    <a class="button quiet crud-cancel" href="{{ '/faltantes' if quick else '/faltantes/productos' }}">Cancelar</a>
+    <a class="button quiet crud-cancel" href="{{ '/faltantes' if quick or from_needs else '/faltantes/productos' }}">Cancelar</a>
     <button type="submit">Guardar</button>
   </div>
 </form>

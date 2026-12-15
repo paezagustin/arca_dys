@@ -72,18 +72,6 @@ def draft(vendor, *ids):
     return values
 
 
-def receive(guest, order, actions, *, status=200):
-    with SessionLocal() as db:
-        row = db.get(SupplierOrder, order)
-        values = {"version": row.version}
-        for line in row.lines:
-            if line.need_id in actions:
-                action, notes = actions[line.need_id]
-                values[f"outcome_{line.id}"] = action
-                values[f"receipt_{line.id}"] = notes
-    return post(guest, f"/historial/{order}/recepcion", values, status)
-
-
 def order_id(result):
     return int(result["url"].split("?")[0].rsplit("/", 1)[1])
 
@@ -147,38 +135,44 @@ def test_shared_shortage_order_retries_and_snapshots(guest, vendors):
     values = {**draft(parra, a), f"quantity_{a}": "2,5", f"unit_{a}": "bolsas", f"notes_{a}": "Para la semana"}
     first = order_id(post(guest, f"/pedidos/{parra}", values))
     suggestions = guest.get("/faltantes/buscar?q=avena", headers={"Accept": "application/json"}).json()
-    assert suggestions == [{"id": oats, "name": "Avena arrollada", "status": "ordered", "key": None}]
+    [suggestion] = suggestions
+    next_key = suggestion.pop("key")
+    assert suggestion == {"id": oats, "name": "Avena arrollada", "status": None}
+    assert next_key
     assert order_id(post(guest, f"/pedidos/{parra}", values)) == first
     post(guest, f"/pedidos/{parra}", {**values, "order_notes": "Distinto"}, 409)
     assert "Cacao amargo" in guest.get(f"/faltantes/pedidos?proveedor={parra}").text
     assert "Avena arrollada" not in guest.get(f"/faltantes/pedidos?proveedor={other}").text
-    ordered = post(guest, f"/registrar/{oats}", {"request_key": key()}, 409)
-    assert f"Parra (pedido #{first})" in ordered["detail"]
     assert "Avena arrollada" in guest.get(f"/faltantes?estado=ordered&proveedor={parra}").text
     assert "Avena arrollada" not in guest.get(f"/faltantes?estado=ordered&proveedor={other}").text
 
-    receive(guest, first, {a: ("undelivered", "Se agotó")})
+    next_need = make_need(guest, oats, request_key=next_key)
+    assert next_need != a
+    assert guest.get("/faltantes/buscar?q=avena", headers={"Accept": "application/json"}).json() == [
+        {"id": oats, "name": "Avena arrollada", "status": "pending", "key": None}
+    ]
     for vendor in vendors:
         assert "Avena arrollada" in guest.get(f"/faltantes?proveedor={vendor}").text
-    second = order_id(post(guest, f"/pedidos/{other}", draft(other, a)))
-    receive(guest, second, {a: ("received", "Completo")})
-    receive(guest, second, {a: ("received", "Reenviado")}, status=409)
-    assert make_need(guest, oats) != a
+    second = order_id(post(guest, f"/pedidos/{other}", draft(other, next_need)))
+    post(guest, f"/registrar/{oats}", {"request_key": next_key}, 409)
+    assert make_need(guest, oats) != next_need
 
     post(guest, f"/productos/{oats}", {"name": "Avena renombrada", "presentation": "Saco chico", "active": "0",
                                         "version": "1", "supplier_id": [other]})
     today = business_today().isoformat()
-    history = guest.get("/faltantes/historial", params={"q": "avena 25", "estado": "short", "desde": today, "hasta": today}).text
+    history = guest.get("/faltantes/historial", params={"q": "avena 25", "proveedor": parra,
+                                                        "desde": today, "hasta": today}).text
     assert f"#{first} · Parra" in history and f"#{second} · Distribuidora B" not in history
     detail = guest.get(f"/faltantes/historial/{first}").text
     assert "Avena arrollada" in detail and "<th>Cantidad</th>" in detail and "<td>2,5</td>" in detail
     assert "Bolsa de 25 kg" not in detail and "2,5 bolsas" not in detail
-    assert "No entregado" in detail and "Se agotó" in detail and "Avena renombrada" not in detail
-    assert "Recibido completamente" in guest.get(f"/faltantes/historial/{second}").text
+    assert "Para la semana" in detail and "Avena renombrada" not in detail
+    assert f"Pedido #{second} · Distribuidora B" in guest.get(f"/faltantes/historial/{second}").text
     with SessionLocal() as db:
         assert db.get(RestockNeed, b).status == "pending"
-        assert db.get(SupplierOrder, first).lines[0].presentation == "Bolsa de 25 kg"
-        assert db.get(SupplierOrder, first).lines[0].unit == "bolsas"
+        [line] = db.get(SupplierOrder, first).lines
+        assert (line.need_id, line.presentation, line.unit, line.outcome) == (a, "Bolsa de 25 kg", "bolsas", None)
+        assert db.get(SupplierOrder, second).lines[0].need_id == next_need
         labels = db.scalar(select(RestockProduct.id).where(RestockProduct.name == "Etiquetas blancas"))
         assert db.scalar(select(func.count()).select_from(RestockNeed).where(RestockNeed.product_id == labels)) == 1
     post(guest, f"/productos/proveedores/{other}", {"product_id": [labels]})
@@ -197,7 +191,7 @@ def test_product_associations_preserve_local_state_and_need_date(guest, vendors)
     post(guest, path + "/estado", {"active": "1", "version": "1"}, 409)
     detail = guest.get("/faltantes" + path).text
     assert "Estado local" not in detail and 'name="active"' not in detail
-    assert "Parra" in detail and "reposición activa" in detail
+    assert "Parra" in detail and "El producto tiene un faltante pendiente." in detail
     post(guest, path, {"name": "Insumo para reposición", "version": "2", "supplier_id": [primary, second]})
     with SessionLocal() as db:
         row = db.get(RestockProduct, product)
@@ -277,32 +271,30 @@ def test_product_form_draft_associations_preferences_and_validation(guest, vendo
         assert db.get(Supplier, other).active
 
 
-def test_partial_receipt_cancellation_and_archived_vendor(guest, client, vendors):
+def test_pending_cancellation_and_archived_vendor(guest, client, vendors):
     parra, _ = vendors
     needs = [make_need(guest, make_product(guest, name, [parra])) for name in ("Harina", "Aceite", "Nueces")]
     first, second, third = needs
-    order = order_id(post(guest, f"/pedidos/{parra}", draft(parra, *needs)))
-    receive(guest, order, {first: ("received", "Llegó completo"), third: ("waiting", "Llega el jueves")})
+    post(guest, f"/cancelar/{third}", {"version": "1"})
+    post(guest, f"/pedidos/{parra}", draft(parra, third), 409)
+    order = order_id(post(guest, f"/pedidos/{parra}", draft(parra, first)))
+    post(guest, f"/cancelar/{first}", {"version": "2"}, 409)
     detail = guest.get(f"/faltantes/historial/{order}").text
-    assert "Recibido parcialmente" in detail and "Llega el jueves" in detail
-    receive(guest, order, {second: ("cancelled", "Se anuló")})
-    receive(guest, order, {third: ("undelivered", "Sin entrega")})
-    new_order = order_id(post(guest, f"/pedidos/{parra}", draft(parra, second, third)))
-    receive(guest, new_order, {second: ("cancelled", ""), third: ("cancelled", "")})
-    assert "Cerrado con faltantes" in guest.get(f"/faltantes/historial/{order}").text
-    filtered = guest.get(f"/faltantes/historial?estado=cancelled&proveedor={parra}").text
-    assert f"#{new_order} · Parra" in filtered and f"#{order} · Parra" not in filtered
+    assert "Harina" in detail and "Aceite" not in detail and "Nueces" not in detail
+    assert "/recepcion" not in detail
 
     attempt = client.post(f"/business/suppliers/{parra}/delete", data={"version": "1"})
     assert attempt.status_code == 422 and "registros vinculados" in attempt.text
     archived = client.post(f"/business/suppliers/{parra}", data={"version": "1", "name": "Parra nuevo", "active": "0"})
     assert archived.status_code == 200
     assert "El proveedor ya no está activo" in guest.get(f"/faltantes/pedidos?proveedor={parra}").text
-    assert f"#{order} · Parra" in guest.get(f"/faltantes/historial?proveedor={parra}").text
+    history = guest.get(f"/faltantes/historial?proveedor={parra}").text
+    assert "Parra nuevo (inactivo)" in history and f'#{order} · Parra"' in history
     post(guest, f"/pedidos/{parra}", draft(parra, second), 409)
     with SessionLocal() as db:
-        assert db.get(RestockNeed, first).status == "received"
-        assert db.get(RestockNeed, second).status == db.get(RestockNeed, third).status == "pending"
+        assert db.get(RestockNeed, first).status == "ordered"
+        assert db.get(RestockNeed, second).status == "pending"
+        assert db.get(RestockNeed, third).status == "cancelled"
 
 
 def run_race(*actions):
@@ -331,12 +323,16 @@ def test_concurrent_shortage_and_db_unique_active(guest):
         row = db.scalar(select(RestockNeed))
         identifier, version, previous_key = row.id, row.version, row.request_key
         db.add(RestockNeed(product_id=product, request_key=key(), status="ordered"))
+        db.commit()
+        db.add(RestockNeed(product_id=product, request_key=key(), status="pending"))
         with pytest.raises(IntegrityError):
             db.commit()
     post(guest, f"/cancelar/{identifier}", {"version": version})
     post(guest, f"/registrar/{product}", {"request_key": previous_key}, 409)
-    assert make_need(guest, product) != identifier
-    assert "Avena" in guest.get("/faltantes?estado=cancelled").text
+    replacement = make_need(guest, product)
+    with SessionLocal() as db:
+        assert db.get(RestockNeed, identifier).status == "cancelled"
+        assert db.get(RestockNeed, replacement).status == "pending"
 
 
 def test_concurrent_orders_are_all_or_nothing(guest, vendors):
@@ -419,6 +415,8 @@ def test_catalog_projection_preserves_links_history_and_local_rows(guest, vendor
     post(guest, f"/productos/{identifier}", {"version": "1", "active": "1", "supplier_id": [parra], "name": "No reemplazar"})
     need = make_need(guest, identifier)
     before_rename = order_id(post(guest, f"/pedidos/{parra}", draft(parra, need)))
+    next_need = make_need(guest, identifier)
+    assert next_need != need
     incoming = snapshot((item("DYS-000001", "Avena renombrada", "Bolsón", active=False),))
     post(guest, "/productos/sincronizar")
     assert "Inactivo en el catálogo" in guest.get("/faltantes?estado=ordered").text
@@ -429,12 +427,13 @@ def test_catalog_projection_preserves_links_history_and_local_rows(guest, vendor
         assert db.get(RestockProduct, identifier).name == "Avena renombrada"
         assert [link.supplier_id for link in db.get(RestockProduct, identifier).suppliers] == [parra]
         assert db.scalar(select(RestockProduct.catalog_status).where(RestockProduct.external_id == "DYS-000002")) == "active"
-    receive(guest, before_rename, {need: ("undelivered", "Sin mercadería")})
-    after_rename = order_id(post(guest, f"/pedidos/{parra}", draft(parra, need)))
+    after_rename = order_id(post(guest, f"/pedidos/{parra}", draft(parra, next_need)))
+    with SessionLocal() as db:
+        [line] = db.get(SupplierOrder, after_rename).lines
+        assert (line.need_id, line.product_name, line.presentation) == (next_need, "Avena renombrada", "Bolsón")
     incoming = snapshot((), complete=True)
     post(guest, "/productos/sincronizar", {"mode": "full"})
     assert "Retirado del catálogo" in guest.get("/faltantes?estado=ordered").text
-    receive(guest, after_rename, {need: ("received", "")})
     post(guest, f"/registrar/{identifier}", {"request_key": key()}, 409)
 
     with SessionLocal() as db:

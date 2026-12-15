@@ -1,6 +1,6 @@
 {% extends "restock/layout.html" %}
-{% from "restock/components.html" import csrf, line_editor, association_list, state_badge, supplier_picker, unavailable with context %}
-{% from "components.html" import edit_column, edit_button with context %}
+{% from "restock/components.html" import csrf, line_editor, association_list, supplier_picker, unavailable with context %}
+{% from "components.html" import edit_button with context %}
 {% block restock_content %}
 <h1>Preparar pedido</h1>
 <form class="card restock-filters restock-order-filter" method="get" action="/faltantes/pedidos" data-report-filter>
@@ -9,28 +9,27 @@
 </form>
 
 <section data-report-results="draft" data-restock-refresh aria-labelledby="restock-order-heading">
-  <div class="report-heading restock-heading"><h2 id="restock-order-heading">{{ supplier.name if supplier else 'Faltantes para el pedido' }}</h2>{% if supplier %}<span class="restock-count">{{ rows|length }} disponible{{ 's' if rows|length != 1 else '' }}</span>{% endif %}</div>
+  <div class="report-heading restock-heading"><h2 id="restock-order-heading">{{ supplier.name if supplier else 'Faltantes para el pedido' }}</h2>{% if supplier %}<span class="restock-count" data-draft-count aria-label="Productos en el pedido">{{ rows|length }}</span>{% endif %}</div>
   {% if rows %}
   <form class="restock-draft" method="post" action="/faltantes/pedidos/{{ supplier.id }}" data-restock-draft data-restock-write>
     {{ csrf() }}<input type="hidden" name="request_key" value="{{ request_key }}"><input type="hidden" name="supplier_version" value="{{ supplier.version }}">
-    <div class="actions" data-restock-js hidden>
-      <label class="restock-check restock-select-all"><input type="checkbox" data-restock-select-all> Seleccionar todos</label>
-      <span class="muted" data-restock-selection role="status"></span>
-    </div>
-    <div class="table-wrap"><table class="restock-report" aria-labelledby="restock-order-heading">
-      <thead><tr>{{ edit_column() }}<th>Producto</th><th>Cantidad</th><th>Observaciones</th><th>Estado</th><th>Proveedores</th><th>Gestionar Proveedores</th></tr></thead>
+    <div class="table-wrap" data-draft-table><table class="restock-report restock-draft-report" aria-labelledby="restock-order-heading">
+      <thead><tr><th class="edit-column draft-remove-cell" scope="col" aria-label="Quitar"></th><th class="draft-edit-cell" scope="col" aria-label="Editar"></th><th>Producto</th><th>Cantidad</th><th>Observaciones</th><th>Proveedores</th><th>Gestionar Proveedores</th></tr></thead>
       <tbody>{% for row in rows %}
         {% set product = row.product %}
-        <tr data-draft-line data-name="{{ product.name }}">
-          <td>{{ edit_button('draft-line-editor', 'Editar renglón de ' ~ product.name, 'draft-' ~ row.id) }}</td>
-          <th scope="row"><label class="restock-check"><input type="checkbox" name="need_id" value="{{ row.id }}">{{ product.name }}</label>
+        <tr data-draft-line="{{ row.id }}" data-name="{{ product.name }}">
+          <td class="draft-remove-cell"><button type="button" class="icon-button restock-remove" form="restock-remove-draft" data-confirm-trigger data-remove-draft-line aria-haspopup="dialog" aria-label="Quitar {{ product.name }} del pedido" title="Quitar del pedido">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button></td>
+          <td class="draft-edit-cell">{{ edit_button('draft-line-editor', 'Editar renglón de ' ~ product.name, 'draft-' ~ row.id) }}</td>
+          <th scope="row">{{ product.name }}
             {{ unavailable(product) }}
+            <input type="hidden" name="need_id" value="{{ row.id }}">
             <input type="hidden" name="version_{{ row.id }}" value="{{ row.version }}"><input type="hidden" name="product_version_{{ row.id }}" value="{{ product.version }}">
           </th>
           <td><span data-line-display="quantity">{{ row.quantity|restock_quantity or '—' }}</span>
             <input data-line-field="quantity" name="quantity_{{ row.id }}" aria-label="Cantidad de {{ product.name }}" inputmode="decimal" maxlength="13" value="{{ row.quantity|restock_quantity }}"></td>
           <td class="report-note"><span data-line-display="notes">{{ row.notes or '—' }}</span><textarea data-line-field="notes" name="notes_{{ row.id }}" aria-label="Observaciones de {{ product.name }}" maxlength="1000" rows="2">{{ row.notes }}</textarea></td>
-          <td>{{ state_badge(row.status, need_states[row.status]) }}</td>
           <td>{{ association_list(product) }}</td>
           <td><a class="button quiet" href="/faltantes/productos/{{ product.id }}" target="_blank" rel="noopener" aria-label="Gestionar Proveedores de {{ product.name }} (abre otra pestaña)">Gestionar Proveedores</a></td>
         </tr>
@@ -39,16 +38,17 @@
     <section class="card restock-editor restock-preview">
       <h3>Vista previa del pedido</h3>
       <div class="field"><label for="restock-order-notes">Observaciones para el proveedor (opcional)</label><textarea name="order_notes" id="restock-order-notes" rows="2" maxlength="1000"></textarea></div>
+      <div class="field"><label for="restock-message">Mensaje</label><textarea id="restock-message" rows="8" readonly data-restock-message placeholder="No hay productos en este pedido.">{{ message }}</textarea></div>
       <div data-restock-js hidden>
-        <div class="field"><label for="restock-message">Mensaje</label><textarea id="restock-message" rows="8" readonly data-restock-message placeholder="Seleccioná los productos para preparar el mensaje"></textarea></div>
         <div class="actions">
           <button type="button" class="quiet" data-restock-copy disabled>Copiar pedido</button>
           {% if whatsapp %}<a class="button quiet" target="_blank" rel="noopener noreferrer" data-restock-whatsapp="{{ whatsapp }}" hidden>Abrir WhatsApp</a>{% endif %}
         </div>
       </div>
-      <div class="actions restock-confirm"><button type="submit" name="confirmed" value="1">Registrar pedido realizado</button></div>
+      <div class="actions restock-confirm"><button type="submit" name="confirmed" value="1">Marcar como pedido</button></div>
     </section>
   </form>
+  <form id="restock-remove-draft" data-confirm data-remove-draft-form hidden></form>
   {{ line_editor('draft-line-editor') }}
   {% elif supplier %}<p class="card restock-empty">Este proveedor no tiene faltantes pendientes.</p>
   {% elif requested_supplier %}<p class="card restock-empty">El proveedor ya no está activo. Elegí otro para preparar el pedido.</p>

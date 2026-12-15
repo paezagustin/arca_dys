@@ -1,5 +1,5 @@
 {% extends "restock/layout.html" %}
-{% from "restock/components.html" import csrf, date_fields, filter_actions, picker, product_filter, purchase_fields, quick_create, supplier_picker, association_list, unavailable, state_badge with context %}
+{% from "restock/components.html" import csrf, picker, purchase_fields, quick_create, association_list, unavailable, state_badge with context %}
 {% from "components.html" import pager, edit_column, edit_button with context %}
 {% macro edit_need_form(row, modal=false) -%}
 <form method="post" action="/faltantes/editar/{{ row.id }}" data-restock-write>
@@ -34,19 +34,6 @@
   <noscript>{% include "restock/search_results.html" %}</noscript>
 </section>
 
-<form class="card restock-filters" method="get" action="/faltantes" data-report-filter data-auto-filter="open-range" aria-label="Filtros de faltantes">
-  <div class="restock-fields restock-filter-fields">
-    {{ product_filter('restock-filter-q', q, product_filter_id) }}
-    {{ supplier_picker(value=supplier_name, selected=supplier_filter, extra='?sin_proveedor=true') }}
-    <div class="field"><label for="restock-status">Estado</label><select id="restock-status" name="estado">
-      <option value="all"{% if status == 'all' %} selected{% endif %}>Todos</option>
-      {% for key, label in need_states.items() %}<option value="{{ key }}"{% if status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></div>
-    {{ date_fields(starts, ends) }}
-  </div>
-  {{ filter_actions('/faltantes') }}
-</form>
-
 <section data-report-results="needs" data-restock-refresh aria-labelledby="restock-list-heading">
   <div class="report-heading restock-heading"><h2 id="restock-list-heading">Lista de faltantes</h2><span class="restock-count">{{ pending }} pendiente{{ 's' if pending != 1 else '' }}</span></div>
   {% if rows.items %}
@@ -64,11 +51,11 @@
         <th scope="row">{{ product.name }}{{ unavailable(product) }}</th>
         <td>{{ row.quantity|restock_quantity or '—' }}</td>
         <td class="report-note">{{ row.notes or '—' }}</td>
-        <td>{{ state_badge(row.status, need_states[row.status]) }}
+        <td>{{ state_badge(status, need_states[status]) }}
           {% if order %}<small><a href="/faltantes/historial/{{ order.id }}">{{ order.supplier_name }} · #{{ order.id }}</a></small>{% endif %}
         </td>
         <td>{{ association_list(product) }}</td>
-        <td><a class="button quiet" href="/faltantes/productos/{{ product.id }}" aria-label="Gestionar Proveedores de {{ product.name }}">Gestionar Proveedores</a></td>
+        <td><a class="button quiet" href="/faltantes/productos/{{ product.id }}?origen=faltantes" aria-label="Gestionar Proveedores de {{ product.name }}">Gestionar Proveedores</a></td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
@@ -78,12 +65,12 @@
       <h2 id="{{ dialog_id }}-title">{{ row.product.name }}</h2>
       {{ edit_need_form(row, true) }}
       <form id="delete-need-{{ row.id }}" method="post" action="/faltantes/cancelar/{{ row.id }}" data-restock-write hidden
-            data-confirm="¿Eliminar {{ row.product.name }} de los faltantes pendientes? Podés consultar el registro en Cancelados.">
+            data-confirm="¿Eliminar {{ row.product.name }} de Faltantes?">
         {{ csrf() }}<input type="hidden" name="version" value="{{ row.version }}">
       </form>
     </dialog>
   {% endfor %}
-  {% else %}<p class="card restock-empty">No hay faltantes que coincidan con estos filtros.</p>{% endif %}
+  {% else %}<p class="card restock-empty">{{ 'No hay faltantes pendientes.' if status == 'pending' else 'No hay faltantes para mostrar.' }}</p>{% endif %}
   {{ pager(rows) }}
 </section>
 {% endblock %}

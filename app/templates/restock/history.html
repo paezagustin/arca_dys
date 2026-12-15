@@ -1,16 +1,12 @@
 {% extends "restock/layout.html" %}
-{% from "restock/components.html" import date_fields, filter_actions, product_filter, supplier_picker, state_badge with context %}
-{% from "components.html" import pager, edit_column, edit_icon with context %}
+{% from "restock/components.html" import date_fields, filter_actions, product_filter, supplier_picker with context %}
+{% from "components.html" import pager with context %}
 {% block restock_content %}
 <h1>Historial de pedidos</h1>
 <form class="card restock-filters" method="get" action="/faltantes/historial" data-report-filter data-auto-filter="open-range" aria-label="Filtros de pedidos">
   <div class="restock-fields restock-filter-fields">
     {{ product_filter('restock-history-q', q, product_filter_id) }}
     {{ supplier_picker(value=supplier_name, selected=supplier_filter) }}
-    <div class="field"><label for="restock-history-status">Estado del pedido</label><select id="restock-history-status" name="estado">
-      <option value="">Todos</option>
-      {% for key, label in order_states.items() %}<option value="{{ key }}"{% if status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></div>
     {{ date_fields(starts, ends) }}
   </div>
   {{ filter_actions('/faltantes/historial') }}
@@ -19,12 +15,11 @@
   <div class="report-heading restock-heading"><h2 id="restock-history-heading">Pedidos registrados</h2><span class="restock-count">{{ rows.total }}</span></div>
   {% if rows.items %}
   <div class="table-wrap"><table class="restock-report" aria-labelledby="restock-history-heading">
-    <thead><tr>{{ edit_column() }}<th>Pedido</th><th>Proveedor</th><th>Productos</th><th>Registrado</th><th>Estado</th><th>Cerrado</th></tr></thead>
-    <tbody>{% for order, count, state in rows.items %}
-      <tr><td>{% if not order.closed_at %}{{ edit_icon('/faltantes/historial/' ~ order.id, 'Editar recepción del pedido ' ~ order.id) }}{% endif %}</td>
+    <thead><tr><th>Pedido</th><th>Proveedor</th><th>Productos</th><th>Registrado</th></tr></thead>
+    <tbody>{% for order, count in rows.items %}
+      <tr>
         <th scope="row"><a href="/faltantes/historial/{{ order.id }}" aria-label="Ver detalle del pedido #{{ order.id }} · {{ order.supplier_name }}">#{{ order.id }}</a></th>
-        <td class="wrap">{{ order.supplier_name }}</td><td>{{ count }}</td><td>{{ order.created_at|local_date }}</td>
-        <td>{{ state_badge(state, order_states[state]) }}</td><td>{{ order.closed_at|local_date if order.closed_at else '—' }}</td></tr>
+        <td class="wrap">{{ order.supplier_name }}</td><td>{{ count }}</td><td>{{ order.created_at|local_date }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% else %}<p class="card restock-empty">No hay pedidos que coincidan con estos filtros.</p>{% endif %}

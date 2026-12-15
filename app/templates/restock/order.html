@@ -1,38 +1,17 @@
 {% extends "restock/layout.html" %}
-{% from "restock/components.html" import csrf, state_badge, outcome_options, line_editor with context %}
-{% from "components.html" import breadcrumb, edit_column, edit_button with context %}
+{% from "restock/components.html" import state_badge with context %}
 {% block restock_location %}{{ breadcrumb([('Faltantes','/faltantes'),('Historial','/faltantes/historial'),('Pedido #' ~ row.id,none)]) }}{% endblock %}
 {% block restock_content %}
-<section data-report-results="receipt" data-restock-refresh>
-  <div class="page-head restock-page-head"><h1>Pedido #{{ row.id }} · {{ row.supplier_name }}</h1>{{ state_badge(status, order_states[status]) }}</div>
-  <p class="restock-meta"><span>Registrado {{ row.created_at|local_date }}</span>{% if row.closed_at %}<span>Cerrado {{ row.closed_at|local_date }}</span>{% endif %}</p>
+<section data-report-results="order" data-restock-refresh>
+  <div class="page-head restock-page-head"><h1>Pedido #{{ row.id }} · {{ row.supplier_name }}</h1>{{ state_badge('ordered', 'Pedido') }}</div>
+  <p class="restock-meta">Registrado {{ row.created_at|local_date }}</p>
   {% if row.notes %}<p class="restock-note">{{ row.notes }}</p>{% endif %}
-  <div class="report-heading restock-heading"><h2>Productos y recepción</h2><span class="restock-count">{{ row.lines|length }} producto{{ 's' if row.lines|length != 1 else '' }}</span></div>
-  <form method="post" action="/faltantes/historial/{{ row.id }}/recepcion" data-restock-receipt data-restock-write>
-    {{ csrf() }}<input type="hidden" name="version" value="{{ row.version }}">
-    {% if not row.closed_at %}<div class="actions restock-receipt-actions" data-restock-js hidden>
-      <button type="button" class="quiet" data-receipt-set="received">Marcar todos los pendientes como recibidos</button>
-      <button type="button" class="quiet" data-receipt-set="cancelled">Seleccionar cancelación de los pendientes</button>
-    </div>{% endif %}
-    <div class="table-wrap"><table class="restock-report" aria-label="Productos y recepción">
-      <thead><tr>{% if not row.closed_at %}{{ edit_column() }}{% endif %}<th>Producto</th><th>Cantidad</th><th>Observaciones</th><th>Resultado</th><th>Observaciones de recepción</th></tr></thead>
-      <tbody>{% for line in row.lines %}
-        <tr data-order-line="{{ line.id }}" data-name="{{ line.product_name }}">
-          {% if not row.closed_at %}<td>{% if line.outcome == 'waiting' %}{{ edit_button('receipt-line-editor', 'Editar recepción de ' ~ line.product_name, 'receipt-' ~ line.id) }}{% endif %}</td>{% endif %}
-          <th scope="row">{{ line.product_name }}</th><td>{{ line.quantity|restock_quantity or '—' }}</td><td class="report-note">{{ line.notes or '—' }}</td>
-          {% if line.outcome == 'waiting' %}
-          <td><span data-line-display="outcome">{{ line_states[line.outcome] }}</span>
-            <select name="outcome_{{ line.id }}" aria-label="Resultado de {{ line.product_name }}" data-line-field="outcome" data-receipt-outcome>{{ outcome_options() }}</select></td>
-          <td class="report-note"><span data-line-display="receipt">{{ line.receipt_notes or '—' }}</span><textarea name="receipt_{{ line.id }}" aria-label="Observaciones de recepción de {{ line.product_name }}" maxlength="1000" rows="2" data-line-field="receipt">{{ line.receipt_notes }}</textarea></td>
-          {% else %}
-          <td>{{ state_badge(line.outcome, line_states[line.outcome]) }}{% if line.resolved_at %}<small>{{ line.resolved_at|local_date }}</small>{% endif %}</td>
-          <td class="report-note">{{ line.receipt_notes or '—' }}</td>
-          {% endif %}
-        </tr>
-      {% endfor %}</tbody>
-    </table></div>
-    {% if not row.closed_at %}<div class="actions crud-actions"><a class="button quiet crud-cancel" href="/faltantes/historial">Cancelar</a><button type="submit">Guardar</button></div>{% endif %}
-  </form>
-  {% if not row.closed_at %}{{ line_editor('receipt-line-editor', receipt=true) }}{% endif %}
+  <div class="report-heading restock-heading"><h2 id="restock-order-products">Productos</h2><span class="restock-count">{{ row.lines|length }}</span></div>
+  <div class="table-wrap"><table class="restock-report" aria-labelledby="restock-order-products">
+    <thead><tr><th>Producto</th><th>Cantidad</th><th>Observaciones</th></tr></thead>
+    <tbody>{% for line in row.lines %}
+      <tr><th scope="row">{{ line.product_name }}</th><td>{{ line.quantity|restock_quantity or '—' }}</td><td class="report-note">{{ line.notes or '—' }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
 </section>
 {% endblock %}

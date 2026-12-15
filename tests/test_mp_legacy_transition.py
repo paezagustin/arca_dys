@@ -128,7 +128,9 @@ def test_bridge_retry_preserves_the_previous_release(scratch_database, previous)
 
     assert migrate_legacy_mp(scratch_database) == receipt
     with scratch_database.connect() as db:
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == previous
+        versions = set(db.scalars(text("SELECT version_num FROM alembic_version")))
+    # Desde 0024 conviven la rama de Caja Mostral y Faltantes simple hasta 0040.
+    assert versions in ({previous}, {previous, "0024_restock_simple"})
 
 
 def test_bridge_cli_and_read_only_audit(scratch_database):
