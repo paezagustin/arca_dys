@@ -277,13 +277,39 @@ La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y l
 
 `xlrd==2.0.2` lee el formato binario BIFF8 que openpyxl no admite. `xlwt` se usa sólo en desarrollo para generar libros ficticios en memoria. La conversión busca los títulos en la hoja correspondiente, omite separadores y secciones y rechaza estructuras inesperadas. Conserva los códigos de texto y el precio sin IVA por empaque. En Cambios conserva la última fecha por código, elimina repeticiones idénticas y separa los valores contradictorios. Las variantes viajan en la misma parte para que queden como conflictos en Observaciones. Cada parte lleva encabezado y respeta ambos límites del CSV.
 
-### Conector y cron en pausa
+### Cron opcional con sesión guardada
 
-Se conservan el conector, la prueba de disponibilidad y el wrapper
-deploy/cron/casa-alberto.sh. Solo se retomarán si el proveedor ofrece
-acceso sin captcha, por ejemplo un enlace directo o envío por correo.
-Habrá que adaptar y validar la recepción antes de programar el cron.
-No se automatiza ni se intenta eludir reCAPTCHA.
+El ingreso y reCAPTCHA siempre los hace una persona. Para activar o renovar,
+pausá las tres entradas y esperá el fin del proceso en `~/logs/casa-alberto.log`.
+Iniciá sesión a mano, verificá «Mi cuenta» en Descargas y exportá únicamente
+la lista `cookies` de Playwright storageState (JSON UTF-8, máximo 128 KiB,
+campos name, value, domain, path, expires y httpOnly). Usá solo cookies de
+www.cotilloncasaalberto.com.ar y cotilloncasaalberto.com.ar.
+
+1. Guardá el JSON por un canal privado en `/home/pi/.secrets/casa-alberto-sesion.json`.
+   En la misma carpeta creá `casa-alberto.env` con `SUPPLIER_CSV_USER_ID` de un
+   administrador y, opcionalmente, `CASA_ALBERTO_SUPPLIER_ID` (una línea
+   `NOMBRE=número` por ID). Sin ID de proveedor se exige un único Cotillón Alberto
+   activo por nombre normalizado. Carpeta 700, archivos regulares 600 de pi,
+   sin enlaces, usuario ni contraseña del portal. Nunca subirlos a Git.
+2. Con la imagen actualizada, Bash, flock y Python 3.9+ en el host, probá
+   `bash /mnt/datos/docker/arca_dys/deploy/cron/casa-alberto.sh mantener`.
+   El wrapper pasa la sesión por stdin a `fastapi_app` y guarda el JSON de stdout
+   por reemplazo atómico incluso si falla el XLS tras validar. No ejecutes el
+   comando interno con stdout en pantalla. Si vence, conserva el archivo y pide
+   otro ingreso manual. Compará los vencimientos Unix de clients y relogin_token
+   entre visitas en el log. Un valor -1 indica que no se informó vencimiento.
+3. Tras un código 0, incorporá las líneas de `deploy/cron/casa-alberto.crontab`
+   con `crontab -e` de pi, conservando las demás tareas. Verificá ruta y hora
+   de Buenos Aires. Cambios diario 02:15, Precios domingo 03:15 y mantenimiento
+   cada dos horas al minuto 45. Mantener solo visita descarga.php, sin base.
+   Las importaciones registran el intento en **Descargas**, buscan la última
+   publicación del tipo entre hoy y siete días atrás inclusive y reutilizan
+   duplicados por SHA-256. La aprobación sigue siendo manual.
+
+Para desactivar o volver atrás, quitá las tres líneas, esperá el fin del proceso
+y retomá la subida manual del XLS. Podés cerrar la sesión desde el portal y
+retirar el JSON del host. No hay cambios de esquema ni que borrar lotes.
 
 ### Sugerencias y códigos ignorados
 

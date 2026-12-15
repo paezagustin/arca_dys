@@ -1,7 +1,7 @@
-"""Portal mayorista. Una sesión efímera por consulta y ningún acceso a la base."""
+"""Portal mayorista. Sesión efímera o guardada y ningún acceso a la base."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 import os
 import re
@@ -17,6 +17,8 @@ from app.services.supplier_price_format import DownloadProblem
 BASE = "https://www.cotilloncasaalberto.com.ar/pedido/"
 NAMES = {"cambios": "CambiosPrecios", "precios": "Precios", "bultos": "Bultos"}
 OLE = bytes.fromhex("d0 cf 11 e0 a1 b1 1a e1")
+HOST = urlsplit(BASE).hostname
+DOMAIN = HOST.removeprefix("www.")
 MAX_XLS = 6 * 1024 * 1024
 MAX_HTML = 512 * 1024
 
@@ -29,7 +31,7 @@ class Workbook:
 
 
 def _auth_error():
-    return DownloadProblem("authentication_required", "Sesión vencida o credenciales de Casa Alberto rechazadas.")
+    return DownloadProblem("authentication_required", "Sesión vencida o rechazada. Volvé a iniciar sesión a mano en Casa Alberto.")
 
 
 def _format_error():
@@ -123,16 +125,19 @@ class Portal:
     today: date
     deadline: float
 
-    def daily(self, kind):
-        for item in self.publications:
-            if item.kind == kind and item.list_date == self.today:
-                _, body = _request(self.session, self.deadline, item.url, limit=MAX_XLS)
-                if not body.startswith(OLE):
-                    if _Page(body[:MAX_HTML]).has_password:
-                        raise _auth_error()
-                    raise _format_error()
-                return Workbook(item.filename, item.list_date, body)
-        raise DownloadProblem("format_changed", "Falta el archivo del día de Casa Alberto o cambió su enlace.")
+    def daily(self, kind, *, lookback=0):
+        earliest = self.today - timedelta(days=lookback)
+        candidates = (item for item in self.publications
+                      if item.kind == kind and earliest <= item.list_date <= self.today)
+        item = max(candidates, key=lambda pub: pub.list_date, default=None)
+        if item is None:
+            raise DownloadProblem("format_changed", "Falta el archivo de Casa Alberto en el período o cambió su enlace.")
+        _, body = _request(self.session, self.deadline, item.url, limit=MAX_XLS)
+        if not body.startswith(OLE):
+            if _Page(body[:MAX_HTML]).has_password:
+                raise _auth_error()
+            raise _format_error()
+        return Workbook(item.filename, item.list_date, body)
 
 
 def _request(session, deadline, url, *, data=None, limit=MAX_HTML):
@@ -149,7 +154,7 @@ def _request(session, deadline, url, *, data=None, limit=MAX_HTML):
                 raise _auth_error()
             if response.status_code in (301, 302, 303):
                 url = _local_url(url, response.headers.get("Location", ""))
-                if urlsplit(url).path.endswith("/login.php"):
+                if "login" in urlsplit(url).path.lower():
                     raise _auth_error()
                 data = None
                 continue
@@ -204,3 +209,70 @@ def download(kind, *, today=None, session_factory=None):
         raise DownloadProblem("configuration_error", "Revisá el tipo de lista de Casa Alberto.")
     with open_portal(today=today, session_factory=session_factory) as portal:
         return portal.daily(kind)
+
+
+def _allowed(domain):
+    return isinstance(domain, str) and domain.lower().removeprefix(".") in (HOST, DOMAIN)
+
+
+def _load_cookies(jar, cookies):
+    if not isinstance(cookies, list):
+        raise _auth_error()
+    for row in cookies:
+        if not isinstance(row, dict) or not _allowed(row.get("domain")):
+            continue
+        name, value = row.get("name"), row.get("value")
+        path, expires = row.get("path", "/"), row.get("expires", -1)
+        if not (isinstance(name, str) and re.fullmatch(r"[!#$%&'*+.^_`|~0-9a-zA-Z-]+", name)
+                and isinstance(value, str) and re.fullmatch(r"[ -:<-~]*", value)
+                and isinstance(path, str) and path.startswith("/")
+                and type(expires) in (int, float) and -1 <= expires <= 253402300799):
+            raise _auth_error()
+        domain = row["domain"].lower()
+        # CookieJar almacena Domain=... con punto inicial, incluso si el servidor lo omitió.
+        if domain == DOMAIN:
+            domain = "." + domain
+        jar.set(name, value, domain=domain, path=path, expires=None if expires == -1 else int(expires),
+                secure=True, rest={"HttpOnly": None} if row.get("httpOnly") else {})
+    jar.clear_expired_cookies()
+    if not jar:
+        raise _auth_error()
+
+
+def _export_cookies(jar):
+    jar.clear_expired_cookies()
+    return [dict(name=c.name, value=c.value, domain=c.domain, path=c.path,
+                 expires=c.expires if c.expires is not None else -1,
+                 httpOnly=c.has_nonstandard_attr("HttpOnly") or c.has_nonstandard_attr("httponly"))
+            for c in jar if _allowed(c.domain) and c.value is not None]
+
+
+def saved_session(cookies, renewed, *, kind=None, today=None, session_factory=None):
+    """Llena renewed aun si falla el XLS. Una sesión rechazada nunca se persiste."""
+    renewed.clear()
+    if session_factory is None and os.getenv("ENV", os.getenv("ENVIRONMENT")) != "production":
+        raise DownloadProblem("configuration_error", "Revisá el entorno de Casa Alberto.")
+    deadline = monotonic() + 45
+    try:
+        with (session_factory or requests.Session)() as session:
+            session.trust_env = False
+            _load_cookies(session.cookies, cookies)
+            _, files = _request(session, deadline, BASE + "descarga.php")
+            page = _Page(files)
+            if page.has_password or "mi cuenta" not in " ".join(" ".join(page.text).lower().split()):
+                raise _auth_error()
+            validated = True
+            try:
+                if kind is not None:
+                    today = today or datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date()
+                    return Portal(session, list(page.publications()), today, deadline).daily(kind, lookback=7)
+            except DownloadProblem as error:
+                validated = error.state != "authentication_required"
+                raise
+            finally:
+                if validated:
+                    renewed.extend(_export_cookies(session.cookies))
+    except requests.RequestException:
+        raise DownloadProblem("download_error", "No se pudo conectar con Casa Alberto o venció el tiempo.") from None
+    except (ValueError, AssertionError):
+        raise _format_error() from None

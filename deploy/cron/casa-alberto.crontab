@@ -1,0 +1,4 @@
+# Crontab del usuario pi, hora local de Buenos Aires
+15 2 * * * bash /mnt/datos/docker/arca_dys/deploy/cron/casa-alberto.sh cambios
+15 3 * * 0 bash /mnt/datos/docker/arca_dys/deploy/cron/casa-alberto.sh precios
+45 */2 * * * bash /mnt/datos/docker/arca_dys/deploy/cron/casa-alberto.sh mantener

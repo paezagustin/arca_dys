@@ -914,3 +914,18 @@ exacto normalizado cuando falta el ID. En Chrome local con datos ficticios
 se verificó la selección del proveedor, la subida de Precios, la apertura
 del intento y la navegación al segundo lote. Sin acceso real ni Docker.
 Python 3.14 y PostgreSQL 18.1 descartable con integraciones simuladas. Pasaron 49 pruebas de importación, XLS, CSV y conector.
+
+### ARCA-78 · Reutilización de sesión manual
+
+El cron opcional usa cookies por stdin, valida «Mi cuenta» y conserva las
+renovaciones incluso ante fallos posteriores del XLS. La ventana de publicación
+incluye los siete días anteriores. El mantenimiento evita la base. El wrapper
+serializa las ejecuciones y registra los vencimientos sin valores de cookies.
+Activación y reversión en LISTAS_PROVEEDORES.md.
+
+En Windows pasaron 50 pruebas de test_import_casa_alberto, test_alberto_session,
+test_casa_alberto y test_alberto_xls con PostgreSQL 18 descartable, migraciones
+hasta head e integraciones simuladas. También pasaron 42 de ellas sin red ni
+base. Git Bash aprobó test_casa_alberto_cron.sh con Docker, flock y stat
+simulados. Pendientes Docker, permisos y bloqueo Linux, portal y medición de
+la renovación efectiva. No se instaló el cron.

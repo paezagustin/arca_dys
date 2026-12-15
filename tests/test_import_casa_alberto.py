@@ -1,5 +1,8 @@
 from datetime import date
 from hashlib import sha256
+from io import BytesIO, TextIOWrapper
+import json
+import sys
 
 import pytest
 from sqlalchemy import func, select
@@ -147,3 +150,34 @@ def test_web_exact_xls_limit(client, portal):
         supplier = db.scalar(select(Supplier.id))
     content = portal["cambios"].ljust(casa_alberto.MAX_XLS, b"\0")
     assert upload(client, supplier, content, "lista.xls").status_code == 303
+
+
+def test_saved_session_attempts_without_supplier_id(portal, monkeypatch, capsys):
+    monkeypatch.delenv("CASA_ALBERTO_SUPPLIER_ID")
+    cookies = [dict(name="clients", value="secret-test", domain=casa_alberto.HOST)]
+    states = iter(["authentication_required", "format_changed", "imported"])
+
+    def saved(rows, renewed, *, kind):
+        assert rows == cookies and kind == "cambios"
+        state = next(states)
+        if state == "authentication_required":
+            raise casa_alberto.DownloadProblem(state, "Volvé a iniciar sesión a mano.")
+        renewed.extend(cookies)
+        if state == "format_changed":
+            raise casa_alberto.DownloadProblem(state, "Sin publicación.")
+        return casa_alberto.download(kind)
+
+    monkeypatch.setattr(casa_alberto, "saved_session", saved)
+    for index, code in enumerate([1, 1, 0]):
+        monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(json.dumps(cookies).encode())))
+        assert command.main(["--kind", "cambios", "--session-stdin"]) == code
+        out, err = capsys.readouterr()
+        assert "secret-test" not in err
+        if index:
+            assert json.loads(out) == cookies
+        else:
+            assert not out and "a mano" in err
+    with SessionLocal() as db:
+        attempts = db.scalars(select(SupplierPriceDownload).order_by(SupplierPriceDownload.id)).all()
+        assert [a.state for a in attempts] == ["authentication_required", "format_changed", "imported"]
+        assert "a mano" in attempts[0].message
