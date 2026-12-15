@@ -1,9 +1,15 @@
 # Estado de ejecución
 
-Actualizado el 21/11/2026 (America/Buenos_Aires).
+Actualizado el 15/12/2026 (America/Buenos_Aires).
 
 Este registro conserva la evidencia de las entregas. Para pendientes, avance y
 próxima acción, consultar el [proyecto ARCA de Lific](http://127.0.0.1:3456/ARCA/overview).
+
+## ARCA-72 · paso 5 · 15/12/2026
+
+Preparados [overlay, controles y vuelta atrás](../deploy/mostral-pos/README.md).
+Ensayo Docker correcto en TechPaez, incluida la vuelta atrás tras una falla inducida.
+Pendiente la comprobación en la Raspberry y desde un puesto LAN. Sin despliegue.
 
 ## CRUD y Sueldos · desplegado en Raspberry el21/11/2026
 

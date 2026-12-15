@@ -1,0 +1,6 @@
+services:
+  fastapi:
+    environment:
+      MOSTRAL_POS_HOSTS: arcadys.dulceysalado.ar
+      MOSTRAL_POS_CLIENT_NETWORKS: 192.168.0.0/24
+      FORWARDED_ALLOW_IPS: ${POS_PROXY_IP:?Falta la IP observada y validada del proxy}

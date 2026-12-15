@@ -279,3 +279,5 @@ No automatizar despliegue, CRON ni rotación de claves.
 - ARCA-76 · IVA por proveedor, sugerencia a $100 y comparación con DYS.
 
 - ARCA-77 · Sugerencias por código, nombre y empaque con exclusión reversible.
+
+- [ ] ARCA-72 paso 5 · Ensayar y verificar el [acceso LAN de Mostral POS](../deploy/mostral-pos/README.md).
