@@ -213,7 +213,8 @@ def migrate_legacy_mp(target_engine=engine):
                              "0036_pos_catalog_status", "0037_supplier_price_download", "0038_supplier_xls",
                              "0039_supplier_ignored_codes", "0024_restock_simple",
                              SUPPORTED_HEAD}
-        if len(versions) == 1 and versions[0] in checked_revisions:
+        # Entre 0024 y 0040 conviven dos ramas (Faltantes simple y Caja Mostral): hasta dos filas.
+        if versions and set(versions) <= checked_revisions:
             from app.models.mp_identity import MPLegacyTransition
             receipt = connection.scalar(sa.select(MPLegacyTransition.report).where(MPLegacyTransition.id == RECEIPT))
             if receipt is None or receipt != integrity_report(connection):
