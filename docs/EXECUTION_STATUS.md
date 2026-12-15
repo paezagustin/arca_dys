@@ -1,5 +1,24 @@
 # Estado de ejecución
 
+## 15/12/2026 · Vencimientos, etapa 1
+
+Cambios locales en `claude/vencimientos`. Revisión reversible `0043_expiries` sobre
+`0042_supplier_drafts`. El puente MP conserva ambas revisiones. El downgrade
+elimina los controles y sus eventos. No se desplegó ni se accedió a producción.
+
+Ruff, compileall, sintaxis JS y generación de SQL Alembic sin conexión. Simulación con
+SQLite en memoria para fechas, filtros, búsqueda, permisos, CSRF, coincidencias y auditoría.
+Edge móvil emulado (375 px) con datos ficticios para alta, aviso de duplicado, edición y cierre.
+Avisos de 30 y 7 días y vencidos por usuario y navegador. El filtro de 15 días no genera aviso.
+Pasaron las 8 pruebas de tests/test_expiries.py en PostgreSQL 18 descartable con sesión UTC,
+incluidas concurrencia y migración desde 0040. En Windows se permitieron sockets de loopback.
+Node comprobó la no repetición (node --test tests/expiry-alerts.cjs). Edge a 375 px con
+TestClient verificó el aviso en Faltantes, la recarga, el contador y el enlace agrupado.
+Docker rechazó el acceso al motor. Quedan pendientes la suite completa en PostgreSQL 17
+y la prueba en celular físico.
+
+## Registro anterior
+
 Actualizado el 21/11/2026 (America/Buenos_Aires).
 
 Este registro conserva la evidencia de las entregas. Para pendientes, avance y

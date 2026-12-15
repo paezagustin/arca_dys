@@ -101,7 +101,7 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
     assert audit_legacy_mp(scratch_database) == before
     assert fiscal_snapshot(scratch_database) == rows
     with scratch_database.connect() as db:
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0043_expiries"
         assert db.execute(text("SELECT oid,conindid FROM pg_constraint WHERE conrelid='invoices'::regclass AND conname='invoices_invoice_number_key'")).one() == constraint
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity)) == 3828
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity).where(MPPaymentIdentity.legacy_duplicate)) == 40
@@ -122,7 +122,7 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
                                          "0035_supplier_price_publish", "0036_pos_catalog_status",
                                          "0037_supplier_price_download", "0038_supplier_xls",
                                          "0039_supplier_ignored_codes", "0040_merge_restock_simple",
-                                         "0041_manufacturer_code"])
+                                         "0041_manufacturer_code", "0042_supplier_drafts"])
 def test_bridge_retry_preserves_the_previous_release(scratch_database, previous):
     seed_legacy_duplicates(scratch_database)
     receipt = migrate_legacy_mp(scratch_database)

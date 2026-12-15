@@ -13,7 +13,7 @@
       (document.querySelector('dialog[open]') || document.body).append(host);
     }
   }
-  function show(message, {error = false, warning = false} = {}) {
+  function show(message, {error = false, warning = false, duration = 2000} = {}) {
     const toast = document.createElement('div'), content = document.createElement('div');
     toast.className = 'app-notification' + (error ? ' error' : warning ? ' warning' : '');
     toast.setAttribute('role', error || warning ? 'alert' : 'status');
@@ -28,7 +28,7 @@
     };
     close.addEventListener('click', dismiss);
     toast.append(content, close); host.append(toast); raise();
-    const timer = setTimeout(dismiss, 2000);
+    const timer = setTimeout(dismiss, duration);
     return dismiss;
   }
   window.AppNotifications = {show};

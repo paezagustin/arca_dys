@@ -83,6 +83,14 @@ La segunda prueba verifica backup custom, checksum y restauración de datos fict
 - [Fiados por persona](docs/FIADOS.md): opción A, búsqueda sin tildes,
   importes enteros, edición/baja trazables, celular/WhatsApp y revisión humana de los registros anteriores.
 - [Faltantes y pedidos a proveedores](docs/FALTANTES.md): alta rápida, asociaciones, recepción, historial y copia local del catálogo.
+- **Vencimientos** (`/vencimientos`, admin y operador con sesión iniciada). Buscá por nombre o código,
+  elegí la presentación y revisá los abiertos. Usá **Cargar fecha** y **Guardar**. Si indicás cantidad,
+  completá la unidad. Para seguir con la misma ficha, elegí **Otro lote**. Tocá una franja para filtrar
+  y volvé a tocarla para quitar el filtro. **Cerrar** registra el motivo sin descontar stock.
+  El menú cuenta abiertos vencidos o con hasta 30 días restantes. Al abrir o retomar la app
+  aparece un aviso por franja (8 a 30 días, 0 a 7 días y vencidos), agrupado si hay varios.
+  **Ver vencimientos** abre todos los controles del contador. Los avisos vistos se recuerdan
+  por cuenta en este navegador. Si borrás los datos del sitio, volverán a aparecer.
 - [Listas CSV de proveedores](docs/LISTAS_PROVEEDORES.md): carga privada, descarga programada, validación e historial de originales.
 - [Validación ARM y operación](docs/OPERACION_RASPBERRY.md).
 - [PWA y HTTPS en la LAN](docs/PWA_LAN.md).

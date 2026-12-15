@@ -44,7 +44,10 @@ async def require_web_access(request: Request, db: Session = Depends(get_db)):
     request.state.user = Principal(user.id, user.username, user.role) if user else Principal(None, "Local", "guest")
     request.state.csrf_token = session.csrf_token
     request.state.session_hash = session.token_hash
-    if not public_path(path) and request.state.user.role != "admin":
+    expiry_operator = (path == "/vencimientos" or path.startswith("/vencimientos/")) and (
+        user is not None and user.role == "operator"
+    )
+    if not public_path(path) and request.state.user.role != "admin" and not expiry_operator:
         if user is None:
             raise HTTPException(303, headers={"Location": "/login"})
         raise HTTPException(403, "Esta sección requiere una cuenta administradora")
