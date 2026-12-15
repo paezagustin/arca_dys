@@ -14,7 +14,8 @@ from app.models.billing import utcnow
 from app.models.business import Supplier
 from app.models.settings import User
 from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceDownload
-from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
+from app.services.supplier_price_format import DownloadProblem, MAX_FILE_BYTES
+from app.services.supplier_prices import record_price_list
 
 SUCCESS = ("imported", "unchanged")
 CSV_TYPES = {"", "text/csv", "text/plain", "application/csv", "application/octet-stream"}
@@ -58,12 +59,6 @@ class DownloadSettings:
         if any(not 32 <= ord(char) <= 126 for char in cookie):
             raise DownloadConfiguration("Revisá la credencial de sesión para la descarga CSV.")
         return cls(supplier_id, user_id, url, cookie)
-
-
-class DownloadProblem(Exception):
-    def __init__(self, state, message):
-        super().__init__(message)
-        self.state = state
 
 
 def fetch_csv(settings):

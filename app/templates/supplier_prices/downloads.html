@@ -5,6 +5,7 @@
 {{ breadcrumb([('Listas de proveedores', '/listas-de-proveedores'), ('Descargas', none)]) }}
 <div class="page-head business-heading">
   <h1>Descargas de proveedores</h1>
+  {% if intento %}<a class="button quiet" href="/listas-de-proveedores/descargas">Ver todos los intentos</a>{% endif %}
 </div>
 {% include "supplier_prices/download_status.html" %}
 <section class="card" aria-label="Historial de descargas">

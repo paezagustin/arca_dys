@@ -1,7 +1,6 @@
-# Listas CSV de proveedores
+# Listas de proveedores
 
-Ingresá con una cuenta administradora y abrí **Listas de proveedores → Importar
-CSV**. Buscá un proveedor activo, indicá la fecha de la lista, elegí el archivo
+Ingresá con una cuenta administradora y abrí **Listas de proveedores → Subir lista**. Buscá un proveedor activo, indicá la fecha de la lista, elegí el archivo
 y pulsá **Guardar**. Podés registrar su origen, por ejemplo el correo del que
 provino. Guardar valida y registra el lote para revisión.
 
@@ -51,9 +50,9 @@ un archivo. El aviso identifica una sesión vencida, un cambio de formato,
 un error de conexión o un problema de configuración. Un archivo repetido
 figura sin novedades y lleva al lote existente. Los errores conservan el
 último éxito. El importador conserva los CSV rechazados que cumplen el límite
-de bytes y traen fecha de lista. Sigue disponible **Importar CSV**.
+de bytes y traen fecha de lista. Sigue disponible **Subir lista**.
 
-Para los XLS de [Casa Alberto][acceso] usá el conector específico al final de esta guía.
+Para los XLS de [Casa Alberto][acceso] seguí la sección de subida manual al final de esta guía.
 El comando genérico de CSV directo se mantiene para proveedores compatibles.
 
 El comando ejecuta un GET sin seguir redirecciones y acepta una respuesta
@@ -255,28 +254,62 @@ esta revisión exige que el historial de publicaciones esté vacío.
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8
 [acceso]: https://www.cotilloncasaalberto.com.ar/pedido/login.php
 
-## Conector de Casa Alberto
+## Casa Alberto · subida manual del XLS
 
-El conector usa `CASA_ALBERTO_USER` y `CASA_ALBERTO_PASSWORD` del entorno privado. Lee el formulario, conserva campos ocultos y cookies durante la sesión y exige una página restringida antes de descargar. Sólo acepta enlaces HTTPS del portal para CambiosPrecios, Precios o Bultos del día de Buenos Aires. Limita cada página a 512 KiB y el XLS a 6 MiB. En pruebas se inyecta una sesión sintética. Falta cotejar el formulario y las redirecciones con acceso autorizado.
+El [portal][acceso] exige reCAPTCHA v3 con respaldo v2. El ingreso lo hace
+la dueña. La importación nocturna con login queda descartada.
+
+1. Descargá **CambiosPrecios** a diario y **Precios** una vez por semana.
+   También podés subir **Bultos**. Conservá el XLS original, sin convertirlo.
+2. En **Listas de proveedores → Subir lista**, elegí **Cotillón Alberto**.
+   Si el entorno web define CASA_ALBERTO_SUPPLIER_ID, debe coincidir con el
+   proveedor activo elegido. Sin ese ID se exige el nombre exacto normalizado
+   Cotillón Alberto. La hoja identifica el tipo de lista.
+3. Elegí el .xls de hasta 6 MiB y pulsá **Guardar**. Se usa la fecha de
+   Nombre_DDMMAAAA_n.xls, en su defecto la del título (dd/mm/aaaa) y por
+   último la del formulario. El origen queda como «subida manual Casa Alberto».
+4. Revisá el lote. Si hay varias partes se abre el intento en **Descargas**,
+   con enlaces a cada lote. La subida no aprueba ni publica precios.
+
+La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y las partes CSV de cada intento. El historial privado **Descargas** permite bajar el XLS y abrir cada lote, incluso si ya existía por SHA-256. El intento conserva la fecha del XLS aunque un CSV repetido conserve su primera fecha de carga. Los informes de Cambios y los CSV fraccionados quedan fuera del cálculo de ausentes, tanto al consultar la lista como al buscar una referencia anterior.
 
 ### Formatos de Alberto
 
 `xlrd==2.0.2` lee el formato binario BIFF8 que openpyxl no admite. `xlwt` se usa sólo en desarrollo para generar libros ficticios en memoria. La conversión busca los títulos en la hoja correspondiente, omite separadores y secciones y rechaza estructuras inesperadas. Conserva los códigos de texto y el precio sin IVA por empaque. En Cambios conserva la última fecha por código, elimina repeticiones idénticas y separa los valores contradictorios. Las variantes viajan en la misma parte para que queden como conflictos en Observaciones. Cada parte lleva encabezado y respeta ambos límites del CSV.
 
-### Importación programada de Alberto
+### Cron opcional con sesión guardada
 
-La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y las partes CSV de cada intento. El historial privado **Descargas** permite bajar el XLS y abrir cada lote, incluso si ya existía por SHA-256. El intento conserva la fecha del XLS aunque un CSV repetido conserve su primera fecha de carga. Los informes de Cambios y los CSV fraccionados quedan fuera del cálculo de ausentes, tanto al consultar la lista como al buscar una referencia anterior.
+El ingreso y reCAPTCHA siempre los hace una persona. Para activar o renovar,
+pausá las tres entradas y esperá el fin del proceso en `~/logs/casa-alberto.log`.
+Iniciá sesión a mano, verificá «Mi cuenta» en Descargas y exportá únicamente
+la lista `cookies` de Playwright storageState (JSON UTF-8, máximo 128 KiB,
+campos name, value, domain, path, expires y httpOnly). Usá solo cookies de
+www.cotilloncasaalberto.com.ar y cotilloncasaalberto.com.ar.
 
-En el entorno privado de ejecución configurá las dos credenciales del conector, `CASA_ALBERTO_SUPPLIER_ID` con el ID activo de Cotillón Alberto (25 en producción) y `SUPPLIER_CSV_USER_ID` con el ID de la cuenta administradora responsable. Verificá ambos IDs en la instalación de destino. El comando se ejecuta desde la raíz de la aplicación, dentro del entorno del backend. Sin credenciales o en modo de simulación no inicia sesión real. La autorización, los campos del formulario y la disponibilidad a esos horarios requieren cotejo antes de habilitarlo.
+1. Guardá el JSON por un canal privado en `/home/pi/.secrets/casa-alberto-sesion.json`.
+   En la misma carpeta creá `casa-alberto.env` con `SUPPLIER_CSV_USER_ID` de un
+   administrador y, opcionalmente, `CASA_ALBERTO_SUPPLIER_ID` (una línea
+   `NOMBRE=número` por ID). Sin ID de proveedor se exige un único Cotillón Alberto
+   activo por nombre normalizado. Carpeta 700, archivos regulares 600 de pi,
+   sin enlaces, usuario ni contraseña del portal. Nunca subirlos a Git.
+2. Con la imagen actualizada, Bash, flock y Python 3.9+ en el host, probá
+   `bash /mnt/datos/docker/arca_dys/deploy/cron/casa-alberto.sh mantener`.
+   El wrapper pasa la sesión por stdin a `fastapi_app` y guarda el JSON de stdout
+   por reemplazo atómico incluso si falla el XLS tras validar. No ejecutes el
+   comando interno con stdout en pantalla. Si vence, conserva el archivo y pide
+   otro ingreso manual. Compará los vencimientos Unix de clients y relogin_token
+   entre visitas en el log. Un valor -1 indica que no se informó vencimiento.
+3. Tras un código 0, incorporá las líneas de `deploy/cron/casa-alberto.crontab`
+   con `crontab -e` de pi, conservando las demás tareas. Verificá ruta y hora
+   de Buenos Aires. Cambios diario 02:15, Precios domingo 03:15 y mantenimiento
+   cada dos horas al minuto 45. Mantener solo visita descarga.php, sin base.
+   Las importaciones registran el intento en **Descargas**, buscan la última
+   publicación del tipo entre hoy y siete días atrás inclusive y reutilizan
+   duplicados por SHA-256. La aprobación sigue siendo manual.
 
-Propuesta de cron en hora de Buenos Aires, sin instalar. El ejemplo supone que el programador ya tiene el entorno del backend y Python en PATH.
-
-```cron
-15 2 * * * cd /app && python -m scripts.import_casa_alberto --kind cambios
-15 3 * * 0 cd /app && python -m scripts.import_casa_alberto --kind precios
-```
-
-Las dos tareas comparten el bloqueo transaccional por proveedor con la descarga CSV. Un intento simultáneo sale con código 1 y estado `busy`. Una falla de sesión, formato, conexión o configuración también devuelve 1. Los errores previos a identificar un proveedor válido sólo se informan por consola. La importación no aprueba ni publica precios.
+Para desactivar o volver atrás, quitá las tres líneas, esperá el fin del proceso
+y retomá la subida manual del XLS. Podés cerrar la sesión desde el portal y
+retirar el JSON del host. No hay cambios de esquema ni que borrar lotes.
 
 ### Sugerencias y códigos ignorados
 

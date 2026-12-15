@@ -4,6 +4,10 @@ from urllib.parse import parse_qs
 
 import pytest
 import requests
+import xlwt
+
+from scripts import probe_casa_alberto
+from scripts.suppliers import alberto_xls
 
 from scripts.suppliers import casa_alberto as portal
 
@@ -84,3 +88,60 @@ def test_configuration_and_size(connect, monkeypatch):
     with pytest.raises(portal.DownloadProblem, match="acceso"):
         fetch()
     assert len(calls) == 4
+
+
+def _workbook(kind):
+    book = xlwt.Workbook()
+    name, columns = alberto_xls.PROFILES[kind]
+    sheet = book.add_sheet(name)
+    for col, value in enumerate(columns):
+        sheet.write(0, col, value)
+    for i, code in enumerate(("01", "02", "02"), 1):
+        for col, value in enumerate((code, "Producto", i, "14/12/2026")):
+            sheet.write(i, col, value)
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_probe(connect, tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _, replies, calls = connect
+    books = [_workbook(kind) for kind in portal.NAMES]
+    replies[2] = (b'<a href="https://otro.invalid/pedido/descarga_bajar.php?archivo=Precios_14122026_1.xls'
+                  b'&amp;hash=privado">X</a>' + LINKS.replace(b"14122026", b"32122026") + LINKS)
+    replies[3:] = books
+    out = tmp_path / "privado"
+    assert probe_casa_alberto.main(["--out", str(out)], today=DAY) == 0
+    assert len(calls) == 6 and all(call.url.startswith(portal.BASE) for call in calls)
+    output = capsys.readouterr().out
+    assert "32122026" not in output and "Precios_14122026_1.xls" not in output
+    for name, content in zip(portal.NAMES.values(), books):
+        filename = f"{name}_14122026_500.xls"
+        assert (out / filename).read_bytes() == content
+        assert f"{filename} · {DAY} · {len(content)} bytes" in output
+    assert output.count("filas válidas=1 · conflictos=1 · partes CSV=1") == 3
+    assert all(secret not in output for secret in ("hash", "privado", "ficticio", "secreto", "https"))
+
+
+def test_probe_missing_date(connect, tmp_path, capsys):
+    _, replies, calls = connect
+    replies[2] = LINKS.replace(b"CambiosPrecios_14122026", b"CambiosPrecios_13122026")
+    replies[3:] = [_workbook("precios"), _workbook("bultos")]
+    assert probe_casa_alberto.main(["--out", str(tmp_path)], today=DAY) == 1
+    assert "Falta CambiosPrecios del día. Fechas publicadas: 2026-12-13" in capsys.readouterr().err
+    assert len(calls) == 5 and len(list(tmp_path.glob("*.xls"))) == 2
+
+
+@pytest.mark.parametrize("index,reply,state", [
+    (1, FORM, "authentication_required"),
+    (2, requests.Timeout("cookie secreto hash=privado"), "download_error"),
+    (3, b"incorrecto", "format_changed"),
+])
+def test_probe_safe_errors(connect, tmp_path, capsys, index, reply, state):
+    _, replies, _ = connect
+    replies[index] = reply
+    assert probe_casa_alberto.main(["--out", str(tmp_path)], today=DAY) == 1
+    out, err = capsys.readouterr()
+    assert state in err
+    assert all(secret not in out + err for secret in ("hash", "privado", "ficticio", "secreto", "cookie", "https"))

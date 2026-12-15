@@ -894,3 +894,38 @@ Cada directorio de respaldo contiene `database.at-cut.sha256`, la imagen anterio
 Se aprobaron 77 pruebas seleccionadas de Alberto, listas, revisión, catálogo, concurrencia y migraciones en Windows, Python 3.14 y PostgreSQL 18.1 descartable. Una advertencia conocida de Starlette/httpx. Se usaron libros y servicios simulados. Se verificó Chrome 158 en 1366×900 y 390×844, incluida la exclusión y reactivación, la selección y la previsualización. Se confirmó el ejemplo de Moldatte con factores 1 y 12. Se eligió un mínimo orientativo de 75/100 para el nombre.
 
 Alembic check, pip check y pip-audit aprobados. Se comprobó la disponibilidad de la rueda de RapidFuzz para CPython 3.11 Linux ARM64. Sin motor Docker en esta sesión, quedan pendientes ambas suites Docker y la ejecución en ARM64. No se contactaron Casa Alberto ni DYS reales.
+
+### ARCA-78 · Preparación del cron de Alberto
+
+Prueba explícita sin configuración del backend y wrapper del host documentados
+en `LISTAS_PROVEEDORES.md`. En Windows se aprobaron 18 pruebas de conector y
+probe sin DATABASE_URL y 11 de normalización con configuración ficticia,
+sin conexión a PostgreSQL (`pytest --noconftest` con sockets deshabilitados).
+Git Bash aprobó `bash -n` y se verificaron argumentos, bloqueo, permisos y
+código de salida con stat, flock y Docker simulados. Sin ShellCheck ni suite
+Docker. Pendientes el cotejo autorizado del portal, los horarios y la prueba
+en Raspberry. No se instaló el cron.
+
+### Casa Alberto · subida manual del XLS
+
+El portal exige reCAPTCHA. Cron en pausa. La web y el comando comparten
+registro de evidencia y partes. Se conserva la identificación por nombre
+exacto normalizado cuando falta el ID. En Chrome local con datos ficticios
+se verificó la selección del proveedor, la subida de Precios, la apertura
+del intento y la navegación al segundo lote. Sin acceso real ni Docker.
+Python 3.14 y PostgreSQL 18.1 descartable con integraciones simuladas. Pasaron 49 pruebas de importación, XLS, CSV y conector.
+
+### ARCA-78 · Reutilización de sesión manual
+
+El cron opcional usa cookies por stdin, valida «Mi cuenta» y conserva las
+renovaciones incluso ante fallos posteriores del XLS. La ventana de publicación
+incluye los siete días anteriores. El mantenimiento evita la base. El wrapper
+serializa las ejecuciones y registra los vencimientos sin valores de cookies.
+Activación y reversión en LISTAS_PROVEEDORES.md.
+
+En Windows pasaron 50 pruebas de test_import_casa_alberto, test_alberto_session,
+test_casa_alberto y test_alberto_xls con PostgreSQL 18 descartable, migraciones
+hasta head e integraciones simuladas. También pasaron 42 de ellas sin red ni
+base. Git Bash aprobó test_casa_alberto_cron.sh con Docker, flock y stat
+simulados. Pendientes Docker, permisos y bloqueo Linux, portal y medición de
+la renovación efectiva. No se instaló el cron.

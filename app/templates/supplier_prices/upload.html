@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "components.html" import breadcrumb with context %}
-{% block title %}Importar CSV{% endblock %}
+{% block title %}Subir lista{% endblock %}
 {% block content %}
-{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Importar CSV',none)]) }}
-<h1>Importar CSV</h1>
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Subir lista',none)]) }}
+<h1>Subir lista</h1>
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 <form class="card entry-form" method="post" enctype="multipart/form-data" data-busy-label="Validando…">
   <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
@@ -26,10 +26,13 @@
       <input id="price-origin" name="origin" value="{{ origin }}" maxlength="150" placeholder="Ej. correo del proveedor">
     </div>
     <div class="field">
-      <label for="price-csv">Archivo CSV</label>
-      <input id="price-csv" type="file" name="csv_file" accept=".csv,text/csv" aria-describedby="price-csv-format" required>
+      <label for="price-csv">Archivo CSV o XLS</label>
+      <input id="price-csv" type="file" name="csv_file" accept=".csv,.xls" aria-describedby="price-csv-format" required>
     </div>
-    <p class="muted full-width" id="price-csv-format">Hasta 2 MiB y 10.000 filas. Usá UTF-8 o Windows-1252, punto y coma entre campos y coma decimal. La primera fila debe ser <code>Codigo Barra;Descripcion;Precio</code>.</p>
+    <p class="muted full-width" id="price-csv-format">CSV de hasta 2 MiB y 10.000 filas. Usá UTF-8 o Windows-1252, punto y coma entre campos y coma decimal. La primera fila debe ser <code>Codigo Barra;Descripcion;Precio</code>.</p>
+    <p class="muted full-width">Para Cotillón Alberto, subí el .xls tal como lo bajás del portal (hasta 6 MiB).
+      Usá CambiosPrecios a diario y Precios una vez por semana. También se admite Bultos.
+      Se toma la fecha del nombre, luego del título y, si falta, del formulario.</p>
   </div>
   <div class="actions crud-actions">
     <a class="button quiet crud-cancel" href="/listas-de-proveedores">Cancelar</a>

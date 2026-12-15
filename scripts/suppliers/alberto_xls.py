@@ -5,12 +5,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from io import StringIO
 from itertools import chain
+import re
 import unicodedata
 
 import xlrd
 
-from app.services.supplier_price_download import DownloadProblem
-from app.services.supplier_prices import HEADER, MAX_FILE_BYTES, MAX_ROWS, PRICE_LIMIT
+from app.services.supplier_price_format import DownloadProblem, HEADER, MAX_FILE_BYTES, MAX_ROWS, PRICE_LIMIT
 from scripts.suppliers.casa_alberto import MAX_XLS, OLE
 
 PROFILES = {
@@ -38,16 +38,36 @@ def _format_error():
 
 
 def normalize(kind: str, content: bytes) -> PriceList:
-    if not content.startswith(OLE) or len(content) > MAX_XLS or kind not in PROFILES:
+    return read_workbook(content, kind)[2]
+
+
+def _title_date(sheet, header):
+    for i in range(header):
+        for cell in sheet.row_values(i):
+            match = re.search(r"(?<!\d)(\d{2}/\d{2}/\d{4})(?!\d)", str(cell))
+            if match:
+                try:
+                    return datetime.strptime(match[1], "%d/%m/%Y").date()
+                except ValueError:
+                    continue
+    return None
+
+
+def read_workbook(content: bytes, kind: str | None = None) -> tuple[str, date | None, PriceList]:
+    if not content.startswith(OLE) or len(content) > MAX_XLS:
         raise _format_error()
-    name, columns = PROFILES[kind]
     try:
         # xlrd puede emitir diagnósticos con fragmentos del libro dañado.
         with xlrd.open_workbook(file_contents=content, logfile=StringIO(), on_demand=True) as book:
+            if book.biff_version != 80:
+                raise _format_error()
+            if kind is None:
+                kind, = (key for key, (name, _) in PROFILES.items() if name in book.sheet_names())
+            name, columns = PROFILES[kind]
             sheet = book.sheet_by_name(name)
             start = next(i + 1 for i in range(sheet.nrows)
                          if tuple(map(_header, sheet.row_values(i, 0, len(columns)))) == columns)
-            return _articles(sheet, start, kind)
+            return kind, _title_date(sheet, start - 1), _articles(sheet, start, kind)
     except Exception:
         # El lector BIFF también arroja struct.error, IndexError y errores OLE.
         raise _format_error() from None

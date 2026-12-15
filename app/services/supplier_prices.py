@@ -14,13 +14,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models.business import Supplier
+from app.services.supplier_price_format import HEADER, MAX_FILE_BYTES, MAX_ROWS, PRICE_LIMIT
 from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceOriginal, SupplierPriceRow
 
-MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_ROWS = 10_000
-HEADER = ["Codigo Barra", "Descripcion", "Precio"]
 PRICE = re.compile(r"-?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+),[0-9]{2}")
-PRICE_LIMIT = Decimal("10000000000000000")
 
 
 @dataclass
