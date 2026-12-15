@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="{{ asset_url('restock.css') }}">
 <link rel="stylesheet" href="{{ asset_url('expiries.css') }}">
 <script src="{{ asset_url('suggestions.js') }}" defer></script>
+<script src="{{ asset_url('expiry-camera.js') }}" defer></script>
 <script src="{{ asset_url('expiries.js') }}" defer></script>
 {% endblock %}
 {% block content %}
@@ -14,6 +15,7 @@
   <h1>Vencimientos</h1>
   <section class="card">
     {{ picker('expiry-search', 'Buscar producto', '/vencimientos/productos', 'register', 'Nombre o código de barras') }}
+    {% include "expiries/camera.html" %}
     <div id="selection" hidden>
       <h2 id="chosen"></h2>
       <p id="opened"></p>
@@ -35,6 +37,16 @@
         {% for key, label in reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
       </select>
     </div>
+    <button id="share" class="quiet">Compartir resumen</button>
+    <dialog id="preview" aria-labelledby="preview-title">
+      <h2 id="preview-title">Resumen de vencimientos</h2>
+      <p role="status"></p>
+      <div class="actions">
+        <a class="button" target="_blank" rel="noopener noreferrer" hidden>Abrir WhatsApp</a>
+        <button class="quiet" data-send hidden>Compartir…</button>
+        <button class="quiet" data-dismiss>Cerrar</button>
+      </div>
+    </dialog>
     <p role="status" id="summary"></p>
     <div id="controls"></div>
   </section>

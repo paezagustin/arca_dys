@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb with context %}
+{% from "restock/components.html" import csrf with context %}
+{% block title %}Cargar vencimientos{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_url('restock.css') }}">
+<link rel="stylesheet" href="{{ asset_url('expiries.css') }}">
+<script defer src="{{ asset_url('expiry-camera.js') }}"></script>
+<script defer src="{{ asset_url('expiry-order.js') }}"></script>
+{% endblock %}
+{% block content %}
+{% set origin = '/precios-pedidos/' ~ order.id %}
+<div class="restock expiries expiry-order">
+  {{ breadcrumb([('Pedido ' ~ (order.number or 'sin número'), origin), ('Vencimientos', none)]) }}
+  <h1>Cargar vencimientos</h1>
+  <p>{{ supplier }} · {{ order.order_date|local_date }}</p>
+  {% if linked %}
+  <section class="card">
+    <div class="field"><label for="expiry-search">Buscar en el pedido</label>
+      <input id="expiry-search" type="search" placeholder="Nombre o código de barras" autocomplete="off">
+    </div>
+    {% include "expiries/camera.html" %}
+    <p id="progress" role="status"></p>
+  </section>
+  {% endif %}
+  {% for item in linked %}
+  {% set line = item.line %}
+  <details class="card" data-line {% if item.dates or item.skip %}data-done{% endif %} data-search="{{ line.name }} {{ line.code }} {{ item.product.name }} {{ item.product.barcode or '' }}"
+           {% if not item.dates and not item.skip and loop.first %}open{% endif %}>
+    <summary>{{ line.position }} · {{ line.name }}
+      <span class="line-state">{{ item.skip or ('Fechas: ' ~ item.dates|length if item.dates else 'Pendiente') }}</span>
+    </summary>
+    <div class="muted">{{ item.product.name }}{% if item.product.presentation %} · {{ item.product.presentation }}{% endif %} · {{ line.sale_unit }}</div>
+    <div data-dates>
+      {% for date in item.dates %}
+      <p>{{ date.expires_on|local_date }}{% if date.lot %} · Lote {{ date.lot }}{% endif %}
+         {% if date.quantity %} · {{ ("%.3f"|format(date.quantity)).rstrip("0").rstrip(".")|replace(".", ",") }} {{ date.unit }}{% endif %}
+         {% if date.status != 'open' %} · Cerrado{% endif %}</p>
+      {% endfor %}
+    </div>
+    <form method="post" action="/vencimientos/pedido/{{ order.id }}/{{ line.position }}">
+      {{ csrf() }}
+      <input type="hidden" name="version" value="{{ line.version }}">
+      <input type="hidden" name="request_key" value="{{ item.key }}">
+      <fieldset>
+        <div class="field"><label for="date-{{ line.position }}">Vencimiento</label>
+          <input type="date" id="date-{{ line.position }}" name="expires_on" required>
+        </div>
+        <div class="expiry-pair">
+          <label>Lote<input name="lot" maxlength="100" placeholder="Opcional"></label>
+          <label>Cantidad<input name="quantity" maxlength="13" inputmode="decimal" placeholder="{{ line.sale_unit }}"></label>
+        </div>
+        <p role="alert"></p>
+        <button value="date">{{ 'Agregar otra fecha' if item.dates else 'Guardar fecha' }}</button>
+        <div class="actions" data-skip {% if item.dates %}hidden{% endif %}>
+          {% for key, label in skips.items() %}<button class="quiet" value="{{ key }}" formnovalidate>{{ label }}</button>{% endfor %}
+        </div>
+      </fieldset>
+    </form>
+  </details>
+  {% endfor %}
+  {% if pending %}
+  <section class="card">
+    <h2>Sin vincular</h2>
+    {% if not admin %}<p>Pedile a un administrador que vincule las fichas.</p>{% endif %}
+    {% for line in pending %}
+    <p>{{ line.position }} · {{ line.name }} —
+      {% if admin and line.proposed %}<a href="{{ origin }}/aprobar">Vincular en propuestas</a>
+      {% elif admin %}<a href="{{ origin }}#r{{ line.position }}">Cargar propuesta para vincular</a>
+      {% else %}<a href="{{ origin }}#r{{ line.position }}">Ver renglón</a>{% endif %}
+    </p>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <a class="button quiet" href="{{ origin }}">Volver al pedido</a>
+</div>
+{% endblock %}

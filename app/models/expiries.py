@@ -65,3 +65,26 @@ class ExpiryEvent(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     before = Column(JSONB(none_as_null=True))
     after = Column(JSONB, nullable=False)
+
+
+class ExpiryEntry(Base):
+    __tablename__ = "expiry_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "(action = 'date' AND expiry_id IS NOT NULL) OR "
+            "(action IN ('missing', 'exempt') AND expiry_id IS NULL)", name="ck_expiry_entry_action"
+        ),
+        Index("ix_expiry_entry_order", "order_id", "saved_at", "position"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    request_key = Column(UUID, unique=True, nullable=False)
+    order_id = Column(UUID, ForeignKey("supplier_orders_received.id"), nullable=False)
+    saved_at = Column(DateTime(timezone=True), nullable=False)
+    position = Column(Integer, nullable=False)
+    product_id = Column(ForeignKey("restock_products.id"), nullable=False)
+    actor_id = Column(ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    action = Column(String(12), nullable=False)
+    expiry_id = Column(ForeignKey("expiries.id"), unique=True)
+    expiry = relationship("Expiry")

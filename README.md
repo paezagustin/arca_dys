@@ -91,6 +91,13 @@ La segunda prueba verifica backup custom, checksum y restauración de datos fict
   aparece un aviso por franja (8 a 30 días, 0 a 7 días y vencidos), agrupado si hay varios.
   **Ver vencimientos** abre todos los controles del contador. Los avisos vistos se recuerdan
   por cuenta en este navegador. Si borrás los datos del sitio, volverán a aparecer.
+  En **Precios de pedidos**, abrí un pedido guardado y elegí **Cargar vencimientos**.
+  Guardá cada fecha por separado. Lote y cantidad son opcionales. La cantidad usa la unidad
+  del renglón. Podés marcar **No llegó** o **No vence** y volver después. Para vincular una
+  ficha, el administrador revisa la propuesta de precio desde el pedido.
+  **Escanear código** requiere HTTPS y permiso de cámara. También podés escribirlo.
+  **Compartir resumen** muestra todos los abiertos vencidos y hasta 30 días inclusive,
+  sin filtros. Elegí WhatsApp o el menú de compartir y confirmá el envío en la aplicación.
 - [Listas CSV de proveedores](docs/LISTAS_PROVEEDORES.md): carga privada, descarga programada, validación e historial de originales.
 - [Validación ARM y operación](docs/OPERACION_RASPBERRY.md).
 - [PWA y HTTPS en la LAN](docs/PWA_LAN.md).

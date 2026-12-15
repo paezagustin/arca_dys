@@ -187,5 +187,45 @@
       form.querySelectorAll('button').forEach(button => { button.disabled = false; });
     }
   };
+  const preview = find('#preview'), message = preview.querySelector('p');
+  const whatsapp = preview.querySelector('a'), send = find('[data-send]');
+  find('[data-dismiss]').onclick = () => preview.close();
+  send.onclick = async () => {
+    try {
+      await navigator.share({text: message.textContent});
+    } catch (error) {
+      if (error.name !== 'AbortError') window.AppNotifications?.show('Probá con WhatsApp.', {error: true});
+    }
+  };
+  find('#share').onclick = async () => {
+    whatsapp.hidden = send.hidden = true;
+    message.textContent = 'Armando resumen…';
+    preview.showModal();
+    find('#share').disabled = true;
+    try {
+      const {items, today} = await read('/vencimientos?franja=alerts');
+      if (!items.length) {
+        message.textContent = 'No hay vencidos ni vencimientos en los próximos 30 días.';
+        return;
+      }
+      const lines = ['Vencimientos · ' + today.split('-').reverse().join('/')];
+      for (const [title, overdue] of [['Vencidos', true], ['Hoy y próximos 30 días', false]]) {
+        const group = items.filter(row => (row.days < 0) === overdue);
+        lines.push('', title + ' (' + group.length + ')');
+        for (const row of group) {
+          lines.push([date(row), row.product.name, row.product.presentation, row.lot && 'Lote ' + row.lot]
+            .filter(Boolean).join(' · '));
+        }
+      }
+      message.textContent = lines.join('\n');
+      whatsapp.href = 'https://wa.me/?text=' + encodeURIComponent(message.textContent);
+      whatsapp.hidden = false;
+      send.hidden = !navigator.share;
+    } catch {
+      message.textContent = 'No pudimos armar el resumen. Volvé a intentar.';
+    } finally {
+      find('#share').disabled = false;
+    }
+  };
   render(JSON.parse(page.dataset.report));
 })();

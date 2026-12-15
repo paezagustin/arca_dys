@@ -103,6 +103,7 @@
   <div class="sheet-bar">
     <label>Buscar<input type="search" placeholder="Nombre o código" id="find" maxlength="500" value="{{ q }}"></label>
     <label>Recargo para todos %<input id="general" inputmode="decimal" maxlength="8" value="40"></label>
+    {% if request.state.user.role in ('admin', 'operator') %}<a class="button" href="/vencimientos/pedido/{{ order.id }}">Cargar vencimientos</a>{% endif %}
     {% if admin %}<a class="button" href="{{ root }}/{{ order.id }}/aprobar">Revisar propuestas</a>{% endif %}
     <div class="sheet-tabs">
       {% for text in ['Todos','Distintos a hoy','Sin guardar','Falta aprobar'] %}
