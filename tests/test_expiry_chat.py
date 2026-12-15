@@ -1,0 +1,118 @@
+from hashlib import sha256
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.core import expiry_chat
+from app.core.database import SessionLocal
+from app.main import app
+from app.models.expiries import ExpiryEvent
+from app.models.restock import RestockProduct
+from app.models.settings import User
+from app.services import restock
+
+ROOT = "/interno/vencimientos/"
+TOKEN = "a" * 64
+OTHER = "b" * 64
+CREATE = "cargar_vencimientos"
+LIST = "listar_vencimientos"
+SEARCH = "buscar_producto_vencimiento"
+EDIT = "corregir_vencimiento"
+CLOSE = "cerrar_vencimiento"
+
+
+@pytest.fixture
+def chat(monkeypatch, tmp_path):
+    monkeypatch.setenv("VENC_HOST", "fastapi_app:8000")
+    monkeypatch.setenv("VENC_RED", "172.22.0.0/24")
+    monkeypatch.setattr(expiry_chat, "_buckets", {})
+    with SessionLocal() as db:
+        for channel, token in (("CLAUDE", TOKEN), ("CHATGPT", OTHER)):
+            path = tmp_path / channel
+            path.write_text(sha256(token.encode()).hexdigest())
+            monkeypatch.setenv(f"VENC_{channel}_SHA256_FILE", str(path))
+            monkeypatch.setenv(f"VENC_{channel}_USUARIO", channel)
+            db.add(User(username=channel, role="operator", password_hash="!"))
+        product = RestockProduct(**restock.product_fields(
+            {"name": "Harina", "presentation": "1 kg", "barcode": "0012"}
+        ))
+        db.add(product)
+        db.commit()
+        identifier = product.id
+    client = TestClient(app, base_url="http://fastapi_app:8000", client=("172.22.0.7", 1234))
+    return client, identifier
+
+
+def call(client, operation, args, channel="claude", token=TOKEN):
+    return client.post(ROOT + channel + "/" + operation, json=args,
+                       headers={"Authorization": "Bearer " + token}, follow_redirects=False)
+
+
+def test_access(chat, monkeypatch):
+    client, _ = chat
+    path = ROOT + "claude/" + LIST
+    assert client.post(path, json={}).status_code == 401
+    for bad in ("f" * 64, OTHER):
+        assert call(client, LIST, {}, token=bad).status_code == 401
+    assert call(client, LIST, {"actor": 2}).status_code == 422
+    assert call(client, LIST, {"dias": True}).status_code == 422
+    assert call(client, LIST, {"x": "x" * 32768}).status_code == 413
+    assert call(client, CREATE, {"items": [{}] * 21}).status_code == 422
+    assert call(client, LIST, {}).headers.get("set-cookie") is None
+    assert call(client, LIST + "/otro", {}).status_code == 404
+    assert client.get(path).status_code == 405
+    assert client.post("/vencimientos", headers={"Authorization": "Bearer " + TOKEN},
+                       follow_redirects=False).status_code == 303
+    monkeypatch.setenv("VENC_RED", "172.23.0.0/24")
+    assert call(client, LIST, {}).status_code == 404
+    monkeypatch.setenv("VENC_RED", "172.22.0.0/24")
+    monkeypatch.setenv("VENC_CLAUDE_USUARIO", "inexistente")
+    assert call(client, LIST, {}).status_code == 503
+    monkeypatch.delenv("VENC_CLAUDE_SHA256_FILE")
+    assert call(client, LIST, {}).status_code == 404
+
+
+def test_rate_limit(chat, monkeypatch):
+    client, _ = chat
+    monkeypatch.setattr(expiry_chat, "monotonic", lambda: 1)
+    expiry_chat._buckets["claude"] = (0, 1)
+    assert call(client, LIST, {}).status_code == 429
+    assert call(client, LIST, {}, "chatgpt", OTHER).status_code == 200
+
+
+def test_batch(chat):
+    client, identifier = chat
+    item = {"producto_id": identifier, "vence": "2020-02-29", "cantidad": 2, "unidad": "kg"}
+    invalid = [dict(item, vence="2026-02-29"), dict(item, autor=1), dict(item, unidad="")]
+    results = call(client, CREATE, {"items": [*invalid, item, item]}).json()["resultados"]
+    assert all(row["error"] == "datos_invalidos" for row in results[:3])
+    first = results[3]["control"]
+    assert first["aviso"] and results[4]["control"] == first
+    other = dict(item, clave="otra")
+    duplicate = call(client, CREATE, {"items": [other]}).json()["resultados"][0]
+    assert duplicate["existentes"] == [first]
+    assert call(client, LIST, {"incluir_vencidos": False}).json()["controles"] == []
+    product = call(client, SEARCH, {"texto": "0012"}).json()["productos"][0]
+    assert product["abiertos"] == [first] and product["presentacion"] == "1 kg"
+    other["confirmar_duplicado"] = duplicate["confirmar_duplicado"]
+    second = call(client, CREATE, {"items": [other]}).json()["resultados"][0]["control"]
+    assert second["id"] != first["id"]
+    assert call(client, CREATE, {"items": [other]}).json()["resultados"][0]["control"] == second
+    assert len(call(client, LIST, {"producto": identifier}).json()["controles"]) == 2
+
+
+def test_version_and_authors(chat):
+    client, identifier = chat
+    item = {"producto_id": identifier, "vence": "2030-01-01"}
+    first = call(client, CREATE, {"items": [item]}).json()["resultados"][0]["control"]
+    key = {"id": first["id"], "version": 1}
+    assert call(client, EDIT, dict(key, nota="cambio")).json()["control"]["version"] == 2
+    assert call(client, CLOSE, dict(key, motivo="vendido")).json()["error"] == "conflicto"
+    result = call(client, CLOSE, dict(key, version=2, motivo="vendido"), "chatgpt", OTHER)
+    assert result.json()["control"]["estado"] == "vendido"
+    assert call(client, LIST, {}).json()["controles"] == []
+    with SessionLocal() as db:
+        authors = db.scalars(select(User.username).join(ExpiryEvent, ExpiryEvent.actor_id == User.id)
+                             .order_by(ExpiryEvent.id)).all()
+        assert authors == ["CLAUDE", "CLAUDE", "CHATGPT"]

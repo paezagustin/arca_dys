@@ -95,6 +95,16 @@ def snapshot(row):
     }
 
 
+def open_by_product(db, product_ids):
+    grouped = {identifier: [] for identifier in product_ids}
+    if grouped:
+        query = (select(Expiry).where(Expiry.product_id.in_(product_ids), Expiry.status == "open")
+                 .order_by(Expiry.expires_on, Expiry.id))
+        for row in db.scalars(query):
+            grouped[row.product_id].append(snapshot(row))
+    return grouped
+
+
 def listing(db, product_id, status, selected):
     if status not in {"open", "closed", *REASONS} or (selected and selected not in {*BANDS, "alerts"}):
         raise ValueError("Revisá los filtros")

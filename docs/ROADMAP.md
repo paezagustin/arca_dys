@@ -300,3 +300,8 @@ continúan en la bandeja de precios. Ver `LISTAS_PROVEEDORES.md`.
 Implementado localmente el cruce de pedidos y el alta privada con reintento
 por línea (0042). Activación manual en DYS y vinculación posterior separada.
 Ver [guía de listas](LISTAS_PROVEEDORES.md). Sin despliegue.
+
+## Vencimientos por chat
+
+API privada para ambos MCP implementada. Pendientes PostgreSQL y prueba de red con Django.
+Configuración en [README](../README.md#vencimientos-por-chat-opcional).

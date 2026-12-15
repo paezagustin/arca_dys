@@ -979,3 +979,8 @@ Chrome local a 375 y 1366 px con datos ficticios y transporte de prueba.
 En DYS, 388 de 408 pruebas pasaron, 16 omitidas y 4 fallos de archivos en
 Windows (bloqueos, enlaces simbólicos y separadores de ruta). Pendientes las
 suites Docker y la comprobación del proxy en contenedores.
+
+## 15/12/2026 · Vencimientos por chat
+
+API opcional en `claude/vencimientos-chat`, sin migración ni despliegue. Cuatro casos
+locales con SQLite y bloqueos PostgreSQL simulados. Pendiente suite Docker con PostgreSQL.
