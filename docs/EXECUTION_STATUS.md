@@ -894,3 +894,14 @@ Cada directorio de respaldo contiene `database.at-cut.sha256`, la imagen anterio
 Se aprobaron 77 pruebas seleccionadas de Alberto, listas, revisión, catálogo, concurrencia y migraciones en Windows, Python 3.14 y PostgreSQL 18.1 descartable. Una advertencia conocida de Starlette/httpx. Se usaron libros y servicios simulados. Se verificó Chrome 158 en 1366×900 y 390×844, incluida la exclusión y reactivación, la selección y la previsualización. Se confirmó el ejemplo de Moldatte con factores 1 y 12. Se eligió un mínimo orientativo de 75/100 para el nombre.
 
 Alembic check, pip check y pip-audit aprobados. Se comprobó la disponibilidad de la rueda de RapidFuzz para CPython 3.11 Linux ARM64. Sin motor Docker en esta sesión, quedan pendientes ambas suites Docker y la ejecución en ARM64. No se contactaron Casa Alberto ni DYS reales.
+
+### ARCA-78 · Preparación del cron de Alberto
+
+Prueba explícita sin configuración del backend y wrapper del host documentados
+en `LISTAS_PROVEEDORES.md`. En Windows se aprobaron 18 pruebas de conector y
+probe sin DATABASE_URL y 11 de normalización con configuración ficticia,
+sin conexión a PostgreSQL (`pytest --noconftest` con sockets deshabilitados).
+Git Bash aprobó `bash -n` y se verificaron argumentos, bloqueo, permisos y
+código de salida con stat, flock y Docker simulados. Sin ShellCheck ni suite
+Docker. Pendientes el cotejo autorizado del portal, los horarios y la prueba
+en Raspberry. No se instaló el cron.

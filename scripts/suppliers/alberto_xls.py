@@ -9,8 +9,7 @@ import unicodedata
 
 import xlrd
 
-from app.services.supplier_price_download import DownloadProblem
-from app.services.supplier_prices import HEADER, MAX_FILE_BYTES, MAX_ROWS, PRICE_LIMIT
+from app.services.supplier_price_format import DownloadProblem, HEADER, MAX_FILE_BYTES, MAX_ROWS, PRICE_LIMIT
 from scripts.suppliers.casa_alberto import MAX_XLS, OLE
 
 PROFILES = {

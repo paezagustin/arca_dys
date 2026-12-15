@@ -1,4 +1,5 @@
 """Portal mayorista. Una sesión efímera por consulta y ningún acceso a la base."""
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from html.parser import HTMLParser
@@ -11,8 +12,7 @@ from zoneinfo import ZoneInfo
 import requests
 from requests.cookies import extract_cookies_to_jar
 
-from app.core.config import ENV
-from app.services.supplier_price_download import DownloadProblem
+from app.services.supplier_price_format import DownloadProblem
 
 BASE = "https://www.cotilloncasaalberto.com.ar/pedido/"
 NAMES = {"cambios": "CambiosPrecios", "precios": "Precios", "bultos": "Bultos"}
@@ -84,7 +84,7 @@ class _Page(HTMLParser):
                 return _local_url(BASE, action), data
         raise _format_error()
 
-    def daily_link(self, kind, today):
+    def publications(self):
         if self.has_password:
             raise _auth_error()
         for link in self.links:
@@ -95,11 +95,43 @@ class _Page(HTMLParser):
             names = query.get("archivo", [])
             if len(names) != 1 or len(query.get("hash", [])) != 1:
                 continue
-            match = re.fullmatch(NAMES[kind] + r"_([0-9]{8})_[0-9]+\.xls", names[0], re.I)
-            if match:
-                listed = datetime.strptime(match[1], "%d%m%Y").date()
-                if listed == today:
-                    return _local_url(BASE, link), names[0], listed
+            for kind, prefix in NAMES.items():
+                match = re.fullmatch(prefix + r"_([0-9]{8})_[0-9]+\.xls", names[0], re.I)
+                if match:
+                    try:
+                        listed = datetime.strptime(match[1], "%d%m%Y").date()
+                        url = _local_url(BASE, link)
+                    except (ValueError, DownloadProblem):
+                        # Una publicación inválida no debe bloquear los otros libros.
+                        continue
+                    yield Publication(kind, names[0], listed, url)
+                    break
+
+
+@dataclass(frozen=True)
+class Publication:
+    kind: str
+    filename: str
+    list_date: date
+    url: str = field(repr=False)
+
+
+@dataclass
+class Portal:
+    session: requests.Session
+    publications: list[Publication]
+    today: date
+    deadline: float
+
+    def daily(self, kind):
+        for item in self.publications:
+            if item.kind == kind and item.list_date == self.today:
+                _, body = _request(self.session, self.deadline, item.url, limit=MAX_XLS)
+                if not body.startswith(OLE):
+                    if _Page(body[:MAX_HTML]).has_password:
+                        raise _auth_error()
+                    raise _format_error()
+                return Workbook(item.filename, item.list_date, body)
         raise DownloadProblem("format_changed", "Falta el archivo del día de Casa Alberto o cambió su enlace.")
 
 
@@ -136,10 +168,11 @@ def _request(session, deadline, url, *, data=None, limit=MAX_HTML):
     raise _format_error()
 
 
-def download(kind, *, today=None, session_factory=None):
+@contextmanager
+def open_portal(*, today=None, session_factory=None):
     user = os.getenv("CASA_ALBERTO_USER", "").strip()
     password = os.getenv("CASA_ALBERTO_PASSWORD", "")
-    if not user or not password or kind not in NAMES or (ENV != "production" and session_factory is None):
+    if not user or not password:
         raise DownloadProblem("configuration_error", "Revisá el entorno y el acceso configurado para Casa Alberto.")
     today = today or datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date()
     deadline = monotonic() + 45
@@ -154,14 +187,20 @@ def download(kind, *, today=None, session_factory=None):
             if page.has_password or not (restricted or "mi cuenta" in " ".join(" ".join(page.text).lower().split())):
                 raise _auth_error()
             _, files = _request(session, deadline, BASE + "descarga.php")
-            url, name, listed = _Page(files).daily_link(kind, today)
-            _, body = _request(session, deadline, url, limit=MAX_XLS)
-            if not body.startswith(OLE):
-                if _Page(body[:MAX_HTML]).has_password:
-                    raise _auth_error()
-                raise _format_error()
-            return Workbook(name, listed, body)
+            yield Portal(session, list(_Page(files).publications()), today, deadline)
     except requests.RequestException:
         raise DownloadProblem("download_error", "No se pudo conectar con Casa Alberto o venció el tiempo.") from None
     except (ValueError, AssertionError):
         raise _format_error() from None
+
+
+def download(kind, *, today=None, session_factory=None):
+    if session_factory is None:
+        # Sólo el importador necesita la configuración del backend.
+        from app.core.config import ENV
+        if ENV != "production":
+            raise DownloadProblem("configuration_error", "Revisá el entorno de Casa Alberto.")
+    if kind not in NAMES:
+        raise DownloadProblem("configuration_error", "Revisá el tipo de lista de Casa Alberto.")
+    with open_portal(today=today, session_factory=session_factory) as portal:
+        return portal.daily(kind)
