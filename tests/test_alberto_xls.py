@@ -15,11 +15,11 @@ SHEETS = {
 }
 
 
-def xls(kind, rows, *, header=1, wrong=False):
+def xls(kind, rows, *, header=1, wrong=False, title="CAMBIOS DE PRECIOS AL 14/12/2026"):
     name, columns = SHEETS[kind]
     book = xlwt.Workbook()
     sheet = book.add_sheet(name)
-    sheet.write(0, 0, "CAMBIOS DE PRECIOS AL 14/12/2026")
+    sheet.write(0, 0, title)
     for col, title in enumerate(columns):
         sheet.write(header, col, "Otro" if wrong else title)
     sheet.write_merge(header + 2, header + 2, 0, len(columns) - 1, "Sección de prueba")

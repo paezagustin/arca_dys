@@ -280,4 +280,4 @@ No automatizar despliegue, CRON ni rotación de claves.
 
 - ARCA-77 · Sugerencias por código, nombre y empaque con exclusión reversible.
 
-- ARCA-78 · Prueba sin base y wrapper de cron del host. Horarios pendientes de cotejo.
+- ARCA-78 · Prueba sin base y wrapper de cron del host. Cron en pausa por reCAPTCHA. Subida manual de XLS desde Listas de proveedores.

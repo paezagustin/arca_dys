@@ -1,16 +1,12 @@
 """Cron explícito para Casa Alberto. Nunca se ejecuta al iniciar la aplicación."""
 import argparse
 from dataclasses import dataclass
-from hashlib import sha256
 import os
 import sys
 
-from sqlalchemy.dialects.postgresql import insert
-
-from app.models.supplier_prices import SupplierPriceBatch, SupplierPricePart, SupplierPriceWorkbook
-from app.services.supplier_price_download import DownloadConfiguration, DownloadProblem, SUCCESS, run_download
-from app.services.supplier_prices import record_price_list
-from scripts.suppliers import alberto_xls, casa_alberto
+from app.services.alberto_import import register_workbook
+from app.services.supplier_price_download import DownloadConfiguration, SUCCESS, run_download
+from scripts.suppliers import casa_alberto
 
 
 @dataclass(frozen=True)
@@ -32,29 +28,7 @@ class AlbertoSettings:
 
 
 def _register(db, settings, attempt, workbook):
-    digest = sha256(workbook.content).hexdigest()
-    db.execute(insert(SupplierPriceWorkbook).values(sha256=digest, content=workbook.content).on_conflict_do_nothing())
-    attempt.xls_sha256 = digest
-    attempt.xls_filename = workbook.filename
-    attempt.list_date = workbook.list_date
-    parts = alberto_xls.csv_parts(alberto_xls.normalize(settings.kind, workbook.content))
-    partial = settings.kind == "cambios" or len(parts) > 1
-    imported = rejected = False
-    batches = []
-    for number, content in enumerate(parts, 1):
-        batch_id, duplicate = record_price_list(
-            db, supplier_id=settings.supplier_id, uploaded_by=settings.user_id, list_date=workbook.list_date,
-            origin="portal Casa Alberto", filename=f"{workbook.filename[:-4]}-{number}.csv",
-            content=content, commit=False,
-        )
-        batches.append(batch_id)
-        imported |= not duplicate
-        rejected |= db.get(SupplierPriceBatch, batch_id).state == "rejected"
-    attempt.batch_id = batches[0]
-    attempt.state = "format_changed" if rejected else "imported" if imported else "unchanged"
-    result = "Hay partes rechazadas" if rejected else "Lista para revisión" if imported else "Sin novedades"
-    attempt.message = f"{casa_alberto.NAMES[settings.kind]} · {result} ({len(parts)} CSV)."
-    attempt.parts = [SupplierPricePart(number=n, batch_id=batch, partial=partial) for n, batch in enumerate(batches, 1)]
+    register_workbook(db, attempt, workbook, user_id=settings.user_id, kind=settings.kind)
 
 
 def main(argv=None):

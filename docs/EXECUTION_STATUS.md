@@ -905,3 +905,12 @@ Git Bash aprobó `bash -n` y se verificaron argumentos, bloqueo, permisos y
 código de salida con stat, flock y Docker simulados. Sin ShellCheck ni suite
 Docker. Pendientes el cotejo autorizado del portal, los horarios y la prueba
 en Raspberry. No se instaló el cron.
+
+### Casa Alberto · subida manual del XLS
+
+El portal exige reCAPTCHA. Cron en pausa. La web y el comando comparten
+registro de evidencia y partes. Se conserva la identificación por nombre
+exacto normalizado cuando falta el ID. En Chrome local con datos ficticios
+se verificó la selección del proveedor, la subida de Precios, la apertura
+del intento y la navegación al segundo lote. Sin acceso real ni Docker.
+Python 3.14 y PostgreSQL 18.1 descartable con integraciones simuladas. Pasaron 49 pruebas de importación, XLS, CSV y conector.

@@ -16,6 +16,7 @@ from app.models.settings import User
 from app.models.supplier_prices import (
     SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload, SupplierPriceOriginal, SupplierPriceRow, SupplierPriceWorkbook,
 )
+from app.services.alberto_import import upload_workbook
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
@@ -23,6 +24,7 @@ from app.services import supplier_costs, supplier_markups, supplier_price_review
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
+from scripts.suppliers.casa_alberto import MAX_XLS, OLE
 
 router = APIRouter(prefix="/listas-de-proveedores", dependencies=[Depends(require_admin)])
 LineNumber = Annotated[int, Path(ge=1, le=2147483647)]
@@ -75,12 +77,15 @@ def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session
 
 
 @router.get("/descargas")
-def downloads_history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+def downloads_history(request: Request, intento: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+                      page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
     statement = (select(SupplierPriceDownload, Supplier.name).options(selectinload(SupplierPriceDownload.parts))
                  .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
                  .order_by(SupplierPriceDownload.id.desc()))
+    if intento is not None:
+        statement = statement.where(SupplierPriceDownload.id == intento)
     return templates.TemplateResponse(request=request, name="supplier_prices/downloads.html",
-                                      context={"downloads": paginate(db, statement, page, scalars=False),
+                                      context={"intento": intento, "downloads": paginate(db, statement, page, scalars=False),
                                                "latest": _last_downloads(db), "successful_states": SUCCESS})
 
 
@@ -115,15 +120,29 @@ def upload_list(
 ):
     if supplier_id is None:
         return upload_form(request, list_date, origin, error="Elegí un proveedor de la lista.", status_code=422)
-    content = csv_file.file.read(MAX_FILE_BYTES + 1)
+    filename = csv_file.filename or ""
+    prefix = csv_file.file.read(4)
+    is_xls = prefix == OLE[:4] or filename.lower().endswith(".xls")
+    limit = MAX_XLS if is_xls else MAX_FILE_BYTES
+    content = prefix + csv_file.file.read(limit + 1 - len(prefix))
     try:
-        batch_id, duplicate = record_price_list(
-            db, supplier_id=supplier_id, list_date=list_date, uploaded_by=request.state.user.id,
-            origin=origin, filename=csv_file.filename or "", content=content,
-        )
+        if is_xls:
+            if len(content) > MAX_XLS:
+                raise ValueError("El XLS de Casa Alberto admite hasta 6 MiB.")
+            batch_id, duplicate, attempt_id = upload_workbook(
+                db, supplier_id=supplier_id, list_date=list_date, user_id=request.state.user.id,
+                filename=filename, content=content,
+            )
+            if attempt_id:
+                return RedirectResponse(f"{router.prefix}/descargas?intento={attempt_id}", status_code=303)
+        else:
+            batch_id, duplicate = record_price_list(
+                db, supplier_id=supplier_id, list_date=list_date, uploaded_by=request.state.user.id,
+                origin=origin, filename=filename, content=content,
+            )
     except ValueError as exc:
         supplier = db.get(Supplier, supplier_id)
-        status = 413 if len(content) > MAX_FILE_BYTES else 422
+        status = 413 if len(content) > limit else 422
         return upload_form(request, list_date, origin, supplier if supplier and supplier.active else None,
                            error=str(exc), status_code=status)
     suffix = "?repetido=1" if duplicate else ""

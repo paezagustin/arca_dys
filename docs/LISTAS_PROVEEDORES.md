@@ -1,7 +1,6 @@
-# Listas CSV de proveedores
+# Listas de proveedores
 
-Ingresá con una cuenta administradora y abrí **Listas de proveedores → Importar
-CSV**. Buscá un proveedor activo, indicá la fecha de la lista, elegí el archivo
+Ingresá con una cuenta administradora y abrí **Listas de proveedores → Subir lista**. Buscá un proveedor activo, indicá la fecha de la lista, elegí el archivo
 y pulsá **Guardar**. Podés registrar su origen, por ejemplo el correo del que
 provino. Guardar valida y registra el lote para revisión.
 
@@ -51,9 +50,9 @@ un archivo. El aviso identifica una sesión vencida, un cambio de formato,
 un error de conexión o un problema de configuración. Un archivo repetido
 figura sin novedades y lleva al lote existente. Los errores conservan el
 último éxito. El importador conserva los CSV rechazados que cumplen el límite
-de bytes y traen fecha de lista. Sigue disponible **Importar CSV**.
+de bytes y traen fecha de lista. Sigue disponible **Subir lista**.
 
-Para los XLS de [Casa Alberto][acceso] usá el conector específico al final de esta guía.
+Para los XLS de [Casa Alberto][acceso] seguí la sección de subida manual al final de esta guía.
 El comando genérico de CSV directo se mantiene para proveedores compatibles.
 
 El comando ejecuta un GET sin seguir redirecciones y acepta una respuesta
@@ -255,71 +254,36 @@ esta revisión exige que el historial de publicaciones esté vacío.
 [cotejo]: https://lific.dulceysalado.ar/PREC/issues/PREC-8
 [acceso]: https://www.cotilloncasaalberto.com.ar/pedido/login.php
 
-## Conector de Casa Alberto
+## Casa Alberto · subida manual del XLS
 
-El conector usa `CASA_ALBERTO_USER` y `CASA_ALBERTO_PASSWORD` del entorno privado. Lee el formulario, conserva campos ocultos y cookies durante la sesión y exige una página restringida antes de descargar. Sólo acepta enlaces HTTPS del portal para CambiosPrecios, Precios o Bultos del día de Buenos Aires. Limita cada página a 512 KiB y el XLS a 6 MiB. En pruebas se inyecta una sesión sintética. Falta cotejar el formulario y las redirecciones con acceso autorizado.
+El [portal][acceso] exige reCAPTCHA v3 con respaldo v2. El ingreso lo hace
+la dueña. La importación nocturna con login queda descartada.
+
+1. Descargá **CambiosPrecios** a diario y **Precios** una vez por semana.
+   También podés subir **Bultos**. Conservá el XLS original, sin convertirlo.
+2. En **Listas de proveedores → Subir lista**, elegí **Cotillón Alberto**.
+   Si el entorno web define CASA_ALBERTO_SUPPLIER_ID, debe coincidir con el
+   proveedor activo elegido. Sin ese ID se exige el nombre exacto normalizado
+   Cotillón Alberto. La hoja identifica el tipo de lista.
+3. Elegí el .xls de hasta 6 MiB y pulsá **Guardar**. Se usa la fecha de
+   Nombre_DDMMAAAA_n.xls, en su defecto la del título (dd/mm/aaaa) y por
+   último la del formulario. El origen queda como «subida manual Casa Alberto».
+4. Revisá el lote. Si hay varias partes se abre el intento en **Descargas**,
+   con enlaces a cada lote. La subida no aprueba ni publica precios.
+
+La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y las partes CSV de cada intento. El historial privado **Descargas** permite bajar el XLS y abrir cada lote, incluso si ya existía por SHA-256. El intento conserva la fecha del XLS aunque un CSV repetido conserve su primera fecha de carga. Los informes de Cambios y los CSV fraccionados quedan fuera del cálculo de ausentes, tanto al consultar la lista como al buscar una referencia anterior.
 
 ### Formatos de Alberto
 
 `xlrd==2.0.2` lee el formato binario BIFF8 que openpyxl no admite. `xlwt` se usa sólo en desarrollo para generar libros ficticios en memoria. La conversión busca los títulos en la hoja correspondiente, omite separadores y secciones y rechaza estructuras inesperadas. Conserva los códigos de texto y el precio sin IVA por empaque. En Cambios conserva la última fecha por código, elimina repeticiones idénticas y separa los valores contradictorios. Las variantes viajan en la misma parte para que queden como conflictos en Observaciones. Cada parte lleva encabezado y respeta ambos límites del CSV.
 
-### Prueba de disponibilidad sin base de datos
+### Conector y cron en pausa
 
-Con acceso autorizado, exportá sólo `CASA_ALBERTO_USER` y
-`CASA_ALBERTO_PASSWORD` en una terminal privada. Desde la raíz del proyecto
-con las dependencias instaladas, ejecutá la prueba explícita del portal real.
-
-```bash
-umask 077
-python -m scripts.probe_casa_alberto --out "$HOME/privado/alberto"
-```
-
-No requiere `DATABASE_URL`, IDs ni activar el modo productivo del backend.
-Lista los nombres y fechas reconocidos en `descarga.php` y guarda los tres
-XLS del día de Buenos Aires en la carpeta privada. Si repetís la prueba,
-reemplaza archivos del mismo nombre. Informa bytes, filas válidas, códigos
-en conflicto y cantidad de partes CSV en memoria. Si falta una lista indica
-las fechas disponibles, continúa con las otras y devuelve 1. Repetí la prueba
-a distintas horas para elegir el horario de cada tarea.
-
-### Importación programada de Alberto
-
-La revisión `0038_supplier_xls` incorpora los libros originales por SHA-256 y las partes CSV de cada intento. El historial privado **Descargas** permite bajar el XLS y abrir cada lote, incluso si ya existía por SHA-256. El intento conserva la fecha del XLS aunque un CSV repetido conserve su primera fecha de carga. Los informes de Cambios y los CSV fraccionados quedan fuera del cálculo de ausentes, tanto al consultar la lista como al buscar una referencia anterior.
-
-En el host, usá una cuenta con acceso a Docker y `flock`. Verificá que el
-contenedor tenga la revisión indicada y el importador. En simulación el
-importador rechaza el acceso real. Prepará el archivo privado fuera del
-repositorio, con directorio 700 y archivo regular de modo 600. Por defecto
-se lee `/home/pi/.secrets/casa-alberto.env`. Usá el formato de Docker,
-sin `export` ni comillas. Reemplazá los cuatro valores de ejemplo.
-
-```dotenv
-CASA_ALBERTO_USER=usuario_del_portal
-CASA_ALBERTO_PASSWORD=clave_del_portal
-CASA_ALBERTO_SUPPLIER_ID=ID_DEL_PROVEEDOR_ACTIVO
-SUPPLIER_CSV_USER_ID=ID_DE_LA_CUENTA_ADMINISTRADORA
-```
-
-Confirmá ambos IDs en destino (Cotillón Alberto figura con ID 25 en producción).
-El wrapper pasa el archivo a `docker exec --env-file` y bloquea ese mismo
-archivo con `flock` para evitar solapamientos. Podés definir en el crontab,
-antes de las tareas, `CASA_ALBERTO_ENV_FILE` para cambiar la ruta,
-`CASA_ALBERTO_CONTAINER` para cambiar `fastapi_app` y `CASA_ALBERTO_LOG`
-para cambiar `$HOME/logs/casa-alberto.log`. El log registra fecha, tipo y
-resultado. Se omite la salida de Docker para proteger los secretos y se
-devuelve su código de salida.
-
-Horarios tentativos del host en Buenos Aires, a confirmar con la prueba real.
-Reemplazá la ruta por la del repositorio en el host. La primera tarea corre
-todos los días y la segunda los domingos. Para desactivarlas, comentá ambas
-líneas con `#` en `crontab -e`.
-
-```cron
-15 2 * * * /bin/bash /ruta/al/repositorio/arca_dys/deploy/cron/casa-alberto.sh cambios
-15 3 * * 0 /bin/bash /ruta/al/repositorio/arca_dys/deploy/cron/casa-alberto.sh precios
-```
-
-Las dos tareas comparten el bloqueo transaccional por proveedor con la descarga CSV. Un intento simultáneo sale con código 1 y estado `busy`. Una falla de sesión, formato, conexión o configuración también devuelve 1. Los errores previos a identificar un proveedor válido sólo se informan por consola. La importación no aprueba ni publica precios.
+Se conservan el conector, la prueba de disponibilidad y el wrapper
+deploy/cron/casa-alberto.sh. Solo se retomarán si el proveedor ofrece
+acceso sin captcha, por ejemplo un enlace directo o envío por correo.
+Habrá que adaptar y validar la recepción antes de programar el cron.
+No se automatiza ni se intenta eludir reCAPTCHA.
 
 ### Sugerencias y códigos ignorados
 

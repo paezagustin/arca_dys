@@ -13,6 +13,7 @@ from app.services.supplier_prices import record_price_list
 from scripts import import_casa_alberto as command
 from scripts.suppliers import alberto_xls, casa_alberto
 from tests.test_alberto_xls import xls
+from tests.test_supplier_prices import LIST_DATE, add_supplier, upload
 
 ROOT = "/listas-de-proveedores"
 
@@ -84,3 +85,65 @@ def test_errors_last_success_and_lock(client, portal, monkeypatch, capsys):
         assert db.scalar(select(func.count()).select_from(SupplierPriceDownload)) == 4
     stderr = capsys.readouterr().err
     assert "busy" in stderr and "privado" not in stderr
+
+
+@pytest.mark.parametrize("kind,filename,expected", [
+    ("cambios", "CambiosPrecios_13122026_1.xls", date(2026, 12, 13)),
+    ("precios", "lista.xls", date(2026, 12, 14)),
+    ("bultos", "bultos.csv", LIST_DATE),
+])
+def test_web_workbook(client, portal, monkeypatch, kind, filename, expected):
+    with SessionLocal() as db:
+        supplier = db.scalar(select(Supplier.id))
+    if kind == "bultos":
+        monkeypatch.delenv("CASA_ALBERTO_SUPPLIER_ID")
+        portal[kind] = xls(kind, [("04", "Caja", 12)], title="Bultos")
+    response = upload(client, supplier, portal[kind], filename)
+    assert response.status_code == 303, response.text
+    with SessionLocal() as db:
+        attempt = db.scalars(select(SupplierPriceDownload)).one()
+        assert attempt.xls_sha256 == sha256(portal[kind]).hexdigest()
+        assert attempt.list_date == expected
+        assert len(attempt.parts) == (2 if kind == "precios" else 1)
+        for part in attempt.parts:
+            batch = db.get(SupplierPriceBatch, part.batch_id)
+            assert batch.list_date == expected and batch.origin == "subida manual Casa Alberto"
+            assert part.partial == (kind != "bultos")
+        target = response.headers["location"]
+        if kind == "precios":
+            assert target == f"{ROOT}/descargas?intento={attempt.id}"
+            page = client.get(target).text
+            assert "Ver lote 2" in page and "subida manual Casa Alberto" in page
+        else:
+            assert target == f"{ROOT}/{attempt.batch_id}"
+            repeated = upload(client, supplier, portal[kind], filename)
+            assert repeated.headers["location"] == target + "?repetido=1"
+
+
+def test_web_rejects_invalid_xls_supplier_and_csrf(client, portal, monkeypatch):
+    other = add_supplier("Otro")
+    with SessionLocal() as db:
+        supplier = db.scalar(select(Supplier.id).where(Supplier.id != other))
+    content = portal["cambios"]
+    assert upload(client, other, content, "lista.xls").status_code == 422
+    monkeypatch.setenv("CASA_ALBERTO_SUPPLIER_ID", str(other))
+    assert upload(client, supplier, content, "lista.xls").status_code == 422
+    monkeypatch.delenv("CASA_ALBERTO_SUPPLIER_ID")
+    assert upload(client, other, content, "lista.xls").status_code == 422
+    for invalid in (b"no es un XLS", casa_alberto.OLE + b"error", xls("precios", [], wrong=True)):
+        response = upload(client, supplier, invalid, "lista.xls", origin="<script>test</script>")
+        assert response.status_code == 422 and "XLS inválido" in response.text
+        assert "<script>test</script>" not in response.text
+    assert upload(client, supplier, content.ljust(casa_alberto.MAX_XLS + 1, b"x"), "lista.xls").status_code == 413
+    client.headers.pop("x-csrf-token")
+    assert upload(client, supplier, content, "lista.xls", csrf_token="malo").status_code == 403
+    with SessionLocal() as db:
+        assert not db.scalar(select(SupplierPriceDownload))
+        assert not db.scalar(select(SupplierPriceWorkbook))
+
+
+def test_web_exact_xls_limit(client, portal):
+    with SessionLocal() as db:
+        supplier = db.scalar(select(Supplier.id))
+    content = portal["cambios"].ljust(casa_alberto.MAX_XLS, b"\0")
+    assert upload(client, supplier, content, "lista.xls").status_code == 303
