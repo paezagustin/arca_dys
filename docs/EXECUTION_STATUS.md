@@ -2,8 +2,8 @@
 
 ## 15/12/2026 · Vencimientos, etapa 1
 
-Cambios locales en `claude/vencimientos`. Revisión reversible `0041_expiries` sobre
-`0040_merge_restock_simple`. El puente MP conserva ambas revisiones. El downgrade
+Cambios locales en `claude/vencimientos`. Revisión reversible `0043_expiries` sobre
+`0042_supplier_drafts`. El puente MP conserva ambas revisiones. El downgrade
 elimina los controles y sus eventos. No se desplegó ni se accedió a producción.
 
 Ruff, compileall, sintaxis JS y generación de SQL Alembic sin conexión. Simulación con

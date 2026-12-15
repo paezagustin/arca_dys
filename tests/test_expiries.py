@@ -196,13 +196,13 @@ def test_simultaneous_create_and_close(client):
         assert list(db.scalars(select(ExpiryEvent.action).order_by(ExpiryEvent.id))) == ["create", "close"]
 
 
-def test_migrate_from_0040_and_back(scratch_database):  # noqa: F811
-    previous = "0040_merge_restock_simple"
+def test_migrate_from_previous_and_back(scratch_database):  # noqa: F811
+    previous = "0042_supplier_drafts"
     migrate(scratch_database, previous)
     with Session(scratch_database) as db:
         db.add(RestockProduct(**restock.product_fields({"name": "Harina"})))
         db.commit()
-    migrate(scratch_database, "0041_expiries")
+    migrate(scratch_database, "0043_expiries")
     schema = inspect(scratch_database)
     assert schema.has_table("expiry_events")
     assert "ix_expiry_open" in {i["name"] for i in schema.get_indexes("expiries")}
