@@ -1,7 +1,7 @@
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint,
     Index, Integer, JSON, LargeBinary,
-    Numeric, String, UniqueConstraint, Uuid, text,
+    Numeric, String, Text, UniqueConstraint, Uuid, text,
 )
 
 from sqlalchemy.orm import relationship
@@ -220,7 +220,7 @@ class SupplierPriceOperation(Base):
 
     id = Column(BigInteger, primary_key=True)
     operation_id = Column(Uuid, nullable=False, unique=True)
-    decision_id = Column(Uuid, ForeignKey("supplier_price_decisions.id"), nullable=False)
+    decision_id = Column(Uuid, ForeignKey("supplier_price_decisions.id"))
     publication_id = Column(Uuid, ForeignKey("supplier_price_publications.id"), nullable=False)
     product_external_id = Column(BigInteger, nullable=False)
     expected_price = Column(BigInteger, nullable=False)
@@ -271,10 +271,10 @@ class ReceivedOrder(Base):
 
     id = Column(Uuid, primary_key=True)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
-    number = Column(String(40), nullable=False)
+    number = Column(String(40))
     order_date = Column(Date, nullable=False)
-    batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"), nullable=False)
-    saved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    batch_id = Column(Uuid, ForeignKey("supplier_price_batches.id"))
+    saved_by = Column(Integer, ForeignKey("users.id"))
     saved_at = Column(DateTime(timezone=True), nullable=False)
 
 
@@ -288,5 +288,17 @@ class ReceivedOrderLine(Base):
     name = Column(String(500), nullable=False)
     quantity = Column(String(200), nullable=False)
     sale_unit = Column(String(60), nullable=False)
-    sale_price = Column(BigInteger, nullable=False)
+    sale_price = Column(BigInteger)
+    # Unidad del precio vigente: una propuesta puede cambiar sale_unit.
+    price_unit = Column(String(60))
+    cost = Column(Numeric(18, 2))
+    vat_included = Column(Boolean, nullable=False, server_default="false")
+    vat_pct = Column(Numeric(7, 4), nullable=False, server_default="21")
+    factor = Column(Numeric(12, 3), nullable=False, server_default="1")
+    markup = Column(Numeric(7, 4), nullable=False, server_default="40")
+    proposed = Column(BigInteger)
+    version = Column(Uuid, nullable=False, server_default=text("gen_random_uuid()"))
+    operation_id = Column(Uuid, ForeignKey("supplier_price_operations.operation_id"))
+    name_key = Column(Text)
+    changed_at = Column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     product_id = Column(Integer, ForeignKey("restock_products.id"))

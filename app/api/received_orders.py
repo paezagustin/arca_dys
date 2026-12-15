@@ -1,9 +1,14 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.orm import Session
 
+from app.api.access import require_admin
 from app.core.database import get_db
+from app.services.listings import business_today
+from app.services.restock import Conflict
+from app.utils.text import normalized
 from app.services import received_orders
 from app.web import templates
 
@@ -14,6 +19,78 @@ router = APIRouter(prefix="/precios-pedidos")
 def orders(request: Request, page: int = Query(1, ge=1), db: Session = Depends(get_db)):
     return templates.TemplateResponse(request=request, name="received_orders.html",
                                       context={"orders": received_orders.listing(db, page)})
+
+
+def run(action, *args):
+    try:
+        return action(*args)
+    except Conflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.get("/nuevo")
+def new(request: Request):
+    return templates.TemplateResponse(request=request, name="received_orders.html",
+                                      context={"new": True, "today": business_today()})
+
+
+@router.post("/nuevo")
+def create(request: Request, data: received_orders.ManualOrder, db: Session = Depends(get_db)):
+    key = run(received_orders.manual, db, data, request.state.user.id)
+    return {"url": f"/precios-pedidos/{key}"}
+
+
+@router.get("/anterior")
+def previous(supplier_id: int = Query(gt=0, le=2147483647), code: str = Query("", max_length=120),
+             name: str = Query("", max_length=500), db: Session = Depends(get_db)):
+    codes, names = received_orders.history(db, supplier_id, {code.strip()}, {normalized(name)})
+    row = codes.get(code.strip()) or names.get(normalized(name))
+    return {"factor": str(row.factor), "sale_unit": row.sale_unit, "markup": str(row.markup)} if row else {}
+
+
+admin = [Depends(require_admin)]
+
+
+@router.get("/fichas", dependencies=admin)
+def products(q: str = Query(min_length=1, max_length=180), db: Session = Depends(get_db)):
+    return [{"id": p.id, "label": " · ".join(filter(None, (p.name, p.presentation, p.catalog_sale_unit, f"#{p.external_id}")))}
+            for p in run(received_orders.find_products, db, q)]
+
+
+@router.get("/fichas/{product_id}", dependencies=admin)
+def product(request: Request, product_id: Annotated[int, Path(gt=0, le=2147483647)], db: Session = Depends(get_db)):
+    detail, state = run(received_orders.live_product, db, product_id, request.app.state.restock_product_fetch)
+    return {"name": detail.name, "presentation": detail.presentation, "unit": detail.sale_unit,
+            "expected": state.price, "revision": state.revision}
+
+
+@router.get("/{order_id}/aprobar", dependencies=admin)
+def review(request: Request, order_id: UUID, db: Session = Depends(get_db)):
+    header, lines = received_orders.detail(db, order_id, "")
+    if not header:
+        raise HTTPException(404, "No encontramos el pedido.")
+    return templates.TemplateResponse(request=request, name="received_orders.html",
+                                      context={"order": header, "review": True,
+                                               "lines": [line for line in lines if line.proposed]})
+
+
+@router.post("/{order_id}/aprobar", dependencies=admin)
+def approve(request: Request, order_id: UUID, data: received_orders.Approval, db: Session = Depends(get_db)):
+    run(received_orders.approve, db, order_id, data, request.state.user.id, request.app.state.restock_product_fetch)
+    return {"url": f"/precios-pedidos/{order_id}"}
+
+
+@router.post("/{order_id}/{position}/propuesta")
+def propose(order_id: UUID, position: Annotated[int, Path(ge=1, le=1000)], data: received_orders.Proposal, db: Session = Depends(get_db)):
+    run(received_orders.propose, db, order_id, position, data)
+    return {"position": position}
+
+
+@router.post("/{order_id}/{position}/duplicar")
+def duplicate(order_id: UUID, position: Annotated[int, Path(ge=1, le=1000)], data: received_orders.Version, db: Session = Depends(get_db)):
+    return {"position": run(received_orders.duplicate, db, order_id, position, data)}
 
 
 @router.get("/{order_id}")

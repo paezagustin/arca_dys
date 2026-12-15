@@ -1,49 +1,134 @@
 {% extends "base.html" %}
 {% from "components.html" import breadcrumb, pager with context %}
 {% block title %}Precios de pedidos{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ asset_url('bulk-links.css') }}">{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_url('bulk-links.css') }}">
+<link rel="stylesheet" href="{{ asset_url('received-orders.css') }}">
+<script defer src="{{ asset_url('received-orders.js') }}"></script>
+{% endblock %}
 {% block content %}
-{% if order %}
-{{ breadcrumb([('Precios de pedidos','/precios-pedidos'),('Pedido ' ~ order.number,none)]) }}
-<h1 class="wrap">{{ order.supplier }} · Pedido {{ order.number }}</h1>
-<p>{{ order.order_date|local_date }}</p>
+{% set root = '/precios-pedidos' %}
+<div id="received-prices" data-token="{{ request.state.csrf_token }}">
+{% if new or order %}
+{% set title = 'Cargar lo que llegó' if new else 'Pedido ' ~ (order.number or 'sin número') %}
+{{ breadcrumb([('Precios de pedidos',root),(title,none)]) }}
+<h1 class="wrap">{{ title if new else order.supplier ~ ' · ' ~ title }}</h1>
+{% if order %}<p>{{ order.order_date|local_date }}</p>{% endif %}
+{% if not review %}
+<template id="calculation">
+  <div class="price-grid">
+    <label>Costo por bulto ($)<input name="cost" required inputmode="decimal" maxlength="19" placeholder="0,00"></label>
+    <label class="choice"><input type="checkbox" name="vat_included">El costo ya incluye IVA</label>
+    <label>IVA (%)<input name="vat_pct" required inputmode="decimal" value="21" maxlength="8"></label>
+    <div>Costo + IVA<output data-gross></output></div>
+    <label>¿Cuántos salen de cada bulto?<input name="factor" required inputmode="decimal" maxlength="13" value="1"></label>
+    <label>Se vende por<input name="sale_unit" required maxlength="60" value="unidad" placeholder="kg, paquete x25…"></label>
+    <div>Costo con IVA por unidad de venta<output data-unit></output></div>
+    <label>Recargo (%)<input name="markup" required inputmode="decimal" maxlength="8" value="40"></label>
+    <div>Precio con recargo<output data-marked></output></div>
+    <label class="final">Precio final ($) · hacia arriba a $100
+      <input name="proposed" type="number" inputmode="numeric" min="1" max="999999999999" required {% if new %}readonly{% endif %}>
+    </label>
+  </div>
+</template>
+{% endif %}
+{% endif %}
+{% if new %}
+<form id="manual" method="post">
+  <div class="card price-grid">
+    <div class="field supplier-picker" data-supplier-picker>
+      <label for="supplier-search">Proveedor</label><input type="hidden" name="supplier_id">
+      <input id="supplier-search" required type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
+             aria-controls="supplier-options" autocomplete="off" maxlength="150" placeholder="Buscar proveedor…">
+      <ul id="supplier-options" role="listbox" hidden></ul><span class="sr-only" data-supplier-status role="status"></span>
+    </div>
+    <label>Fecha<input name="order_date" type="date" required value="{{ today }}"></label>
+    <label>Número (opcional)<input name="number" maxlength="40"></label>
+  </div>
+  <template id="manual-row">
+    <section class="card" data-line>
+      <div class="price-grid">
+        <label>Producto<input name="name" maxlength="500" required></label>
+        <label>Código (opcional)<input name="code" maxlength="120"></label>
+        <label>Cantidad<input name="quantity" required inputmode="decimal" value="1" maxlength="13"></label>
+      </div>
+      <p role="status"></p>
+      <div data-calc></div>
+      <button type="button" class="quiet" data-remove>Quitar del formulario</button>
+    </section>
+  </template>
+  <div id="rows"></div>
+  <button type="button" class="quiet" data-add>Agregar producto</button>
+  <p role="alert"></p>
+  <div class="actions crud-actions"><a href="{{ root }}" class="button quiet crud-cancel">Cancelar</a><button>Guardar pedido</button></div>
+</form>
+{% elif review %}
+<h2>Aprobar propuestas</h2>
+<form id="approval" method="post">
+  {% for row in lines %}
+  <section class="card" data-review data-position="{{ row.position }}" data-version="{{ row.version }}"
+           data-product="{{ row.product_id or '' }}" data-unit="{{ row.sale_unit }}">
+    <h3>{{ row.name }} · {{ row.sale_unit }}</h3>
+    <p>Vigente {{ row.sale_price|money }}{% if row.sale_price and row.price_unit != row.sale_unit %} por {{ row.price_unit }}{% endif %} · <strong>Propuesto {{ row.proposed|money }}</strong></p>
+    {% if not row.product_id %}
+    <label>Buscar en Dulce y Salado<input type="search" maxlength="180" autocomplete="off"></label>
+    <div data-options></div>
+    {% endif %}
+    <p data-live role="status"></p><strong data-warning></strong>
+    <label class="choice"><input type="checkbox" disabled> Aprobar este precio</label>
+  </section>
+  {% else %}<p>No hay propuestas pendientes.</p>{% endfor %}
+  <p role="alert"></p>
+  <div class="actions crud-actions"><a href="{{ root }}/{{ order.id }}" class="button quiet crud-cancel">Volver</a>
+    {% if lines %}<button>Aprobar selección</button>{% endif %}
+  </div>
+</form>
+{% elif order %}
+{% if admin %}<a class="button" href="{{ root }}/{{ order.id }}/aprobar">Revisar propuestas</a>{% endif %}
+<form action="{{ root }}/{{ order.id }}" method="get" class="card fields filters" data-report-filter>
+  <label>Nombre o código<input type="search" name="q" maxlength="500" value="{{ q }}"></label>
+  <div class="actions"><button>Buscar</button><a class="button quiet" data-report-link href="{{ root }}/{{ order.id }}">Limpiar</a></div>
+</form>
+<section data-report-results="page">
+{% for row in lines %}
+<details class="card" id="r{{ row.position }}" data-position="{{ row.position }}" data-version="{{ row.version }}">
+  <summary><strong>{{ row.name }}</strong> · {{ row.sale_unit }} {% if row.quantity %}· Cantidad {{ row.quantity }}{% endif %}
+    <span>Costo con IVA <b>{{ row.unit_cost|money if row.unit_cost else "sin cargar" }}</b></span>
+    <span>Precio de venta <b>{{ row.sale_price|money }}</b>{% if row.sale_price and row.price_unit != row.sale_unit %} por {{ row.price_unit }}{% endif %}</span>
+    {% if row.proposed %}<span class="pending">Propuesto {{ row.proposed|money }} · falta aprobar</span>{% endif %}
+    {% if row.status %}<span>{{ row.status }}</span>
+    {% elif row.sale_price and not row.product_id %}<span>Solo en ARCA</span>{% endif %}
+  </summary>
+  <form data-editor method="post">
+    <div data-calc data-cost="{{ row.cost or '' }}" data-factor="{{ row.factor }}" data-markup="{{ row.markup }}"
+         data-vat="{{ row.vat_pct }}" data-included="{{ row.vat_included|int }}" data-unit="{{ row.sale_unit }}"
+         data-proposed="{{ row.proposed or '' }}"></div>
+    <p role="alert"></p>
+    <div class="actions"><button type="button" class="quiet" data-copy>Agregar otra forma de venta</button>
+      <button>Guardar propuesta</button></div>
+  </form>
+</details>
+{% else %}<p>No hay productos para esa búsqueda.</p>{% endfor %}
+</section>
 {% else %}
 <h1>Precios de pedidos</h1>
-{% endif %}
-<p>Precio al que hay que vender cada producto de este pedido.</p>
-{% if order %}
-<form action="/precios-pedidos/{{ order.id }}" method="get" class="card fields filters" data-report-filter>
-  <label>Nombre o código<input type="search" name="q" maxlength="500" value="{{ q }}"></label>
-  <div class="actions"><button>Buscar</button><a class="button quiet" data-report-link href="/precios-pedidos/{{ order.id }}">Limpiar</a></div>
-</form>
-{% endif %}
+<a class="button" href="{{ root }}/nuevo">Cargar lo que llegó</a>
 <section class="card bulk-links received-prices" data-report-results="page">
   <div class="table-wrap"><table>
-    {% if order %}
-    <thead><tr><th>Producto</th><th>Cantidad</th><th>Se vende por</th><th>Precio de venta</th></tr></thead>
-    <tbody>
-    {% for row in lines %}
-    <tr>
-      <td class="product" data-label="Producto">{{ row.name }}</td>
-      <td data-label="Cantidad">{{ row.quantity or '—' }}</td>
-      <td data-label="Se vende por">{{ row.sale_unit }}</td>
-      <td data-label="Precio de venta"><strong class="money">{{ row.sale_price|money }}</strong></td>
-    </tr>
-    {% else %}<tr><td colspan="4">No hay productos para esa búsqueda.</td></tr>{% endfor %}
-    {% else %}
     <thead><tr><th>Proveedor</th><th>Número</th><th>Fecha</th><th>Productos</th></tr></thead>
     <tbody>
     {% for row in orders.items %}
     <tr>
       <td data-label="Proveedor">{{ row.supplier }}</td>
-      <td data-label="Número"><a href="/precios-pedidos/{{ row.id }}">Pedido {{ row.number }}</a></td>
+      <td data-label="Número"><a href="{{ root }}/{{ row.id }}">Pedido {{ row.number or 'sin número' }}</a></td>
       <td data-label="Fecha">{{ row.order_date|local_date }}</td>
       <td data-label="Productos">{{ row.products }}</td>
     </tr>
     {% else %}<tr><td colspan="4">Todavía no hay pedidos guardados.</td></tr>{% endfor %}
-    {% endif %}
     </tbody>
   </table></div>
-  {% if orders %}{{ pager(orders) }}{% endif %}
+  {{ pager(orders) }}
 </section>
+{% endif %}
+</div>
 {% endblock %}

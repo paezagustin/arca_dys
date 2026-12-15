@@ -205,7 +205,14 @@ document.querySelectorAll('[data-supplier-picker]').forEach(picker => {
     options.hidden = true; input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant'); active = -1;
   }
-  function choose(item) { input.value = item.name; id.value = item.id; input.setCustomValidity(''); close(); input.focus(); }
+  function choose(item) {
+    input.value = item.name;
+    id.value = item.id;
+    id.dispatchEvent(new Event('change'));
+    input.setCustomValidity('');
+    close();
+    input.focus();
+  }
   function highlight(index) {
     const items = [...options.children].filter(item => item.getAttribute('role') === 'option');
     active = Math.max(0, Math.min(index, items.length - 1));

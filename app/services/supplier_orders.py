@@ -10,7 +10,7 @@ from io import StringIO
 from sqlalchemy import select
 
 from app.models.restock import RestockProduct
-from app.models.supplier_prices import SupplierDraft, SupplierMarkupRevision, SupplierPriceRow
+from app.models.supplier_prices import SupplierDraft, SupplierPriceRow
 from app.services import (
     received_orders,
     supplier_bulk_links,
@@ -163,9 +163,10 @@ def preview(db, batch, supplier, order, drafts, *, suggestions=True):
             groups["review"].append(item)
         else:
             row = match.row
-            factor = supplier_suggestions.pack_factor(row.description) or 1
+            factor = received_orders.suggested_factor(row.description, "", supplier_suggestions.pack_factor(row.description) or 1)
             gross, price = quote(row, supplier, factor)
-            item.update(name=proposed_name(row), factor=factor, gross=gross, price=price)
+            item.update(name=proposed_name(row), factor=factor, gross=gross, price=price,
+                        kg_factor=received_orders.suggested_factor(row.description, "kg", factor))
             groups["new"].append(item)
     if suggestions and groups["new"]:
         products = db.scalars(select(RestockProduct).where(RestockProduct.source == SOURCE)
@@ -207,12 +208,7 @@ def received_lines(db, batch, supplier, order, groups):
 def _batch_lines(db, batch, supplier, order, groups):
     linked = groups["linked"]
     costs = supplier_costs.costs_for_rows(db, batch, [item["match"].row for item in linked])
-    revision = SupplierMarkupRevision
-    markups = dict(db.execute(select(revision.product_id, revision.markup_pct).where(
-        revision.product_id.in_([cost.product.id for cost in costs.values()]),
-        revision.valid_from <= batch.list_date,
-    ).distinct(revision.product_id).order_by(
-        revision.product_id, revision.valid_from.desc(), revision.id.desc())).all()) if costs else {}
+    markups = received_orders.latest_markups(db, batch, costs)
 
     lines = {}
     for item in linked + groups["new"] + groups["review"]:
@@ -221,8 +217,13 @@ def _batch_lines(db, batch, supplier, order, groups):
         if code in costs:
             cost = costs[code]
             pct = markups.get(cost.product.id, supplier_markups.DEFAULT_MARKUP)
-            price = rounded_price(supplier_markups.calculate(cost.effective_cost(row), pct))
             name, unit = cost.product.name, cost.revision.sale_unit
+            terms = cost.revision
+            factor = received_orders.suggested_factor(row.description, unit, terms.conversion)
+            effective = cost.effective_cost(row)
+            if factor != terms.conversion:
+                effective = effective * terms.conversion / factor
+            price = rounded_price(supplier_markups.calculate(effective, pct))
         elif "factor" in item:
             name, price = item["name"], item["price"]
             unit = "unidad" if item["factor"] > 1 else "presentación completa"

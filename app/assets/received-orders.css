@@ -1,0 +1,17 @@
+#received-prices {font-size:1.125rem;overflow-wrap:anywhere}
+#received-prices :is(input,button,.button,label,summary,[role=option]) {font-size:1.125rem;min-height:48px}
+#received-prices :is(button,.button) {white-space:normal;text-align:center;max-width:100%}
+#received-prices .card {margin-block:1rem}
+#received-prices details {padding:1rem;scroll-margin-top:6rem}
+#received-prices summary {cursor:pointer;line-height:1.55}
+#received-prices summary span {display:block}
+#received-prices :is(.pending,[data-warning],[role=alert]) {color:#933c08;font-weight:bold}
+#received-prices .price-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem;align-items:end;margin-block:1rem}
+#received-prices .price-grid > * {min-width:0;font-weight:600}
+#received-prices input:not([type=checkbox]) {display:block;width:100%;min-width:0;margin-top:.35rem}
+#received-prices .choice {display:flex;align-items:center;gap:.65rem;cursor:pointer}
+#received-prices input[type=checkbox] {width:1.6rem;height:1.6rem;flex:none}
+#received-prices output {display:block;font-size:1.35rem;color:#134977;line-height:48px}
+#received-prices .final input {background:#e5f7ff;font-weight:bold;font-size:1.4rem}
+#received-prices [data-options] button {display:block;margin-block:.5rem}
+#received-prices [data-line]:only-child [data-remove] {display:none}

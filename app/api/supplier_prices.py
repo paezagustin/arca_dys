@@ -244,7 +244,10 @@ def save_order(request: Request, batch_id: UUID, data: received_orders.OrderInpu
     try:
         key = received_orders.save(db, supplier=db.get(Supplier, batch.supplier_id), batch=batch,
                                    number=data.number, order_date=data.order_date, lines=data.lines,
-                                   actor_id=request.state.user.id)
+                                   actor_id=request.state.user.id, replace_token=data.replace_token)
+    except received_orders.ConfirmReplacement as error:
+        db.rollback()
+        return {"confirm": str(error)}
     except ValueError as error:
         db.rollback()
         raise HTTPException(400, str(error)) from None

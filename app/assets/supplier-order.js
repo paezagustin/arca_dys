@@ -84,9 +84,18 @@
     const alert = received.querySelector('[role=alert]');
     alert.textContent = '';
     try {
-      const result = await post(received.action, {
+      const payload = {
         number: received.elements.number.value, order_date: received.elements.order_date.value, lines
-      });
+      };
+      let result = await post(received.action, payload);
+      if (result.confirm) {
+        if (!confirm('Hay propuestas sin aprobar. ¿Querés reemplazar todo el pedido y perderlas?')) {
+          button.disabled = false;
+          return;
+        }
+        result = await post(received.action, {...payload, replace_token: result.confirm});
+        if (!result.url) throw new Error();
+      }
       window.location.assign(result.url);
     } catch (error) {
       alert.textContent = 'No se pudo guardar. Revisá el pedido y volvé a intentar.';
@@ -96,11 +105,21 @@
 
   const form = root.querySelector('#drafts');
   if (!form) return;
+  for (const factor of form.querySelectorAll('[data-kg]')) {
+    const unit = factor.closest('tr').querySelector('[name=unit]');
+    unit.addEventListener('change', () => {
+      if (![factor.defaultValue, factor.dataset.kg].includes(factor.value)) return;
+      factor.value = unit.value === 'kg' ? factor.dataset.kg : factor.defaultValue;
+      factor.dispatchEvent(new Event('input'));
+    });
+  }
   const common = form.querySelector('#common');
   const selectedRows = () => [...form.querySelectorAll('[name=line]:checked:enabled')].map(input => input.closest('tr'));
   common.querySelector('button').addEventListener('click', () => {
     for (const select of common.querySelectorAll('select')) {
-      if (select.value) selectedRows().forEach(row => { row.querySelector('[name=' + select.name + ']').value = select.value; });
+      if (select.value) selectedRows().forEach(row => { const target = row.querySelector('[name=' + select.name + ']');
+        target.value = select.value;
+        target.dispatchEvent(new Event('change')); });
     }
   });
   const submit = form.querySelector('[type=submit]');

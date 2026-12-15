@@ -390,8 +390,13 @@ inactivas o múltiples, revisá la línea o entrá a **Vincular en lote**.
 
 En **Guardar para los empleados**, revisá número, fecha, cantidades, unidades y
 precios. Quedan afuera los pendientes sin precio. Guardar otra vez con el mismo
-proveedor y número reemplaza todo el pedido. **Precios de pedidos** permite
-consultarlo sin cuenta y buscar por nombre o código. No cambia precios en DYS.
+proveedor y número pide confirmación si hay propuestas pendientes.
+En **Precios de pedidos** se ven los costos sin cuenta. **Cargar lo que llegó**
+crea un pedido sin reemplazar otro. Abrí cada producto para proponer un precio.
+Solo administración aprueba y envía a Dulce y Salado. Sin ficha queda solo en ARCA.
+La migración 0045 conserva precios vigentes. Antes de volver a 0044, terminá los envíos
+y hacé un respaldo. Se pierden pedidos manuales, propuestas, formas sin precio vigente
+y operaciones de publicación de pedidos. Se conserva el historial de la bandeja.
 
 En **Nuevos**, revisá las coincidencias por barras y nombre en la copia local.
 Corregí el nombre y elegí categoría y unidad. Podés aplicarlas a las filas

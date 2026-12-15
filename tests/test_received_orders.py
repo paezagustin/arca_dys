@@ -2,13 +2,15 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect, select
+import pytest
+from sqlalchemy import inspect, select, text
 
 from app.core.database import SessionLocal
 from app.main import app
 from app.models.settings import User
 from app.models.supplier_prices import ReceivedOrder, ReceivedOrderLine, SupplierPriceDownload, SupplierPricePart
 from app.services.access import COOKIE, start_session
+from app.services import dys_prices, received_orders, supplier_price_publication
 from app.services.dys_prices import MAX_PRICE
 from app.services.restock_catalog import CatalogProduct
 from tests.test_migrations import migrate, scratch_database  # noqa: F401
@@ -22,7 +24,7 @@ LINE = dict(code="001", name="<b>Manga</b>", quantity="3", sale_unit="pack x10",
 ORDER = dict(number="007", order_date="2026-12-01", lines=[LINE])
 
 
-def test_read_only_and_replacement(client):
+def test_public_prices_and_replacement(client):
     url = sample(client)
     save = url + "/pedido/guardar"
     token = client.headers.pop("x-csrf-token")
@@ -50,11 +52,9 @@ def test_read_only_and_replacement(client):
             assert "/listas-de-proveedores" not in html and "/settings" not in html
         for html in (client.get(ROOT).text, admin):
             assert "/listas-de-proveedores" in html and "/settings" in html and "/page/payments" in html
-        for html in (listing.text, page.text, admin):
-            assert "IVA" not in html
-            for private in ("costo", "recargo", "precio de lista", "total del pedido", "batch_id",
-                            url.split("/")[-1], "774,66"):
-                assert private not in html.lower()
+        assert "Costo por bulto" in page.text and "Revisar propuestas" not in page.text
+        assert "Revisar propuestas" in admin
+        assert "batch_id" not in page.text and url.split("/")[-1] not in page.text
         for q in ("001", "manga"):
             assert "Manga" in guest.get(detail, params={"q": q}).text
         assert "Manga" not in guest.get(detail, params={"q": "%"}).text
@@ -150,7 +150,150 @@ def test_upgrade_downgrade(scratch_database):  # noqa: F811
     tables = {"supplier_orders_received", "supplier_order_received_lines"}
     migrate(scratch_database, "0043_expiries")
     migrate(scratch_database, "0044_received_orders")
+    with scratch_database.begin() as conn:
+        conn.execute(text("INSERT INTO suppliers(name,name_key,active,contact,notes,version) "
+                          "VALUES ('Demo','demo',true,'','',1)"))
+        conn.execute(text("INSERT INTO users(username,password_hash,role) VALUES ('demo','demo','admin')"))
+        conn.execute(text("INSERT INTO supplier_price_batches(id,supplier_id,uploaded_by,list_date,uploaded_at,"
+                          "origin,filename,sha256,state,row_count,candidate_count) "
+                          "VALUES (gen_random_uuid(),1,1,current_date,now(),'Demo','Demo','demo','validated',1,1)"))
+        conn.execute(text("INSERT INTO supplier_orders_received(id,supplier_id,number,order_date,saved_at,batch_id,saved_by) "
+                          "SELECT gen_random_uuid(),1,'123',current_date,now(),id,1 FROM supplier_price_batches"))
+        conn.execute(text("INSERT INTO supplier_order_received_lines(order_id,position,code,name,quantity,sale_unit,sale_price) "
+                          "SELECT id,1,'abc','Demo','1','kg',1500 FROM supplier_orders_received"))
+    migrate(scratch_database)
+    with scratch_database.begin() as conn:
+        assert conn.scalar(text("SELECT sale_price FROM supplier_order_received_lines")) == 1500
+        conn.execute(text("INSERT INTO supplier_orders_received(id,supplier_id,order_date,saved_at) "
+                          "SELECT gen_random_uuid(), id, current_date,now() FROM suppliers"))
+        conn.execute(text("INSERT INTO supplier_order_received_lines(order_id,position,code,name,quantity,sale_unit) "
+                          "SELECT id,1,'','Demo','2','kg' FROM supplier_orders_received WHERE batch_id IS NULL"))
+    migrate(scratch_database, "0044_received_orders", downgrade=True)
+    with scratch_database.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM supplier_orders_received")) == 1
+        assert conn.scalar(text("SELECT sale_price FROM supplier_order_received_lines")) == 1500
     assert tables.issubset(inspect(scratch_database).get_table_names())
     migrate(scratch_database, "0043_expiries", downgrade=True)
     assert tables.isdisjoint(inspect(scratch_database).get_table_names())
     assert inspect(scratch_database).has_table("expiries")
+
+
+ROCKLETS = dict(cost="134183,23", factor="10", sale_unit="kg")
+MANUAL = dict(name="Rockléts", quantity="2", code="R1", **ROCKLETS)
+
+
+def test_calculations():
+    calc = received_orders.Calculation
+    assert calc(**ROCKLETS).price() == 22800
+    assert calc(cost="12715,64", factor=40, sale_unit="paquete x25").price() == 600
+    assert calc(cost=1000, vat_included=True, sale_unit="unidad").price() == 1400
+    for value in ("0", "-1", "1,0001", "1e3"):
+        with pytest.raises(ValueError):
+            calc(cost=123, factor=value, sale_unit="kg")
+    factor = received_orders.suggested_factor
+    assert factor("bulto x10kg", "kg", 1) == 10
+    assert factor("bulto 20ux100 grs", "unidad", 1) == 20
+    assert factor("x600grs (bulto x10paq)", "kg", 1) == 6
+    assert factor("x600grs (bulto x10paq)", "unidad", 1) == 10
+
+
+def manual_data(**changes):
+    return dict(supplier_id=add_supplier(), order_date="2026-12-15", number="123", lines=[MANUAL]) | changes
+
+
+def test_guest_manual_and_admin_only(client):
+    data = manual_data()
+    new = ROOT + "/nuevo"
+    with TestClient(app) as guest:
+        page = guest.get(new)
+        assert page.status_code == 200
+        assert guest.post(new, json=data).status_code == 403
+        guest.headers["x-csrf-token"] = page.context["request"].state.csrf_token
+        url = guest.post(new, json=data).json()["url"]
+        assert guest.post(new, json=data).status_code == 409
+        for extra in ({"product_id": 2}, {"sale_price": 500}, {"factor": "0.0001"}):
+            assert guest.post(new, json=dict(data, lines=[MANUAL | extra])).status_code == 422
+        row = guest.get(url).context["lines"][0]
+        assert not row.sale_price and row.proposed == 22800
+        version = str(row.version)
+        review = url + "/aprobar"
+        for route in (review, ROOT + "/fichas?q=abc", ROOT + "/fichas/1"):
+            assert guest.get(route).status_code == 403
+        assert guest.post(review, json={"lines": [{"position": 1, "version": version}]}).status_code == 403
+        proposal = url + "/1/propuesta"
+        values = dict(ROCKLETS, version=version, proposed=22222, factor="9.125", markup=30)
+        assert guest.post(proposal, json=dict(values, product_id=1)).status_code == 422
+        assert guest.post(proposal, json=values).status_code == 200
+        assert guest.post(proposal, json=values).status_code == 409
+        assert guest.post(url + "/1/duplicar", json={"version": version}).status_code == 409
+        for params in ({"code": "R1"}, {"name": " ROCKLETS "}):
+            memory = guest.get(ROOT + "/anterior", params=dict(params, supplier_id=data["supplier_id"])).json()
+            assert memory == {"sale_unit": "kg", "markup": "30.0000", "factor": "9.125"}
+        row = client.get(review).context["lines"][0]
+        assert row.proposed == 22222 and row.sale_price is None
+        decision = {"lines": [{"position": 1, "version": str(row.version)}]}
+        assert client.post(review, json=decision).status_code == 200
+        assert client.post(review, json=decision).status_code == 409
+        page = guest.get(url)
+        assert "Solo en ARCA" in page.text
+        row = page.context["lines"][0]
+        assert row.sale_price == 22222 and not row.proposed
+        assert guest.post(url + "/1/duplicar", json={"version": str(row.version)}).status_code == 200
+        copy = client.get(url).context["lines"][1]
+        assert not copy.product_id and not copy.sale_price and copy.factor == row.factor
+
+
+@pytest.mark.parametrize("status", ["applied", "conflict"])
+def test_order_publication(client, monkeypatch, status):
+    class Fake:
+        price = 300
+
+        def product(self, product_id):
+            return dys_prices.PriceState(product_id, self.price, "a"*64, True)
+
+        def reconcile(self, batch_id, operations):
+            op, = operations
+            assert op["expected_price_ars"] == 300 and op["expected_revision"] == "a"*64
+            assert op["new_price_ars"] == 22800
+            return {"results": [{"operation_id": op["operation_id"], "status": status}]}
+
+    fake = Fake()
+    monkeypatch.setattr(dys_prices, "configured_client", lambda: fake)
+    product = CatalogProduct("60", "Rocklets", sale_unit="unidad")
+    monkeypatch.setattr(app.state, "restock_product_fetch", lambda key: product)
+    key = seed_presentations(product)["60"][0]
+    data = manual_data(lines=[MANUAL, MANUAL])
+    url = client.post(ROOT + "/nuevo", json=data).json()["url"]
+    assert client.get(ROOT + "/fichas?q=rock").json()[0]["id"] == key
+    live = client.get(ROOT + f"/fichas/{key}").json()
+    review = url + "/aprobar"
+    lines = [dict(position=r.position, version=str(r.version), product_id=key, expected=live["expected"],
+                  unit=live["unit"], revision=live["revision"]) for r in client.get(review).context["lines"]]
+    assert client.post(review, json={"lines": lines}).status_code == 409
+    payload = {"lines": lines[:1]}
+    fake.price += 1
+    assert client.post(review, json=payload).status_code == 409
+    fake.price -= 1
+    with monkeypatch.context() as patch:
+        patch.setattr(app.state, "restock_product_fetch", lambda key: None)
+        assert client.post(review, json=payload).status_code == 400
+    assert client.post(review, json=payload).status_code == 200
+    assert "Publicando" in client.get(url).text
+    assert supplier_price_publication.process_one() and supplier_price_publication.process_one()
+    assert not supplier_price_publication.process_one()
+    assert ("Publicado" if status == "applied" else "Rechazado · Conflicto") in client.get(url).text
+    next_url = client.post(ROOT + "/nuevo", json=dict(data, number="", lines=[MANUAL])).json()["url"]
+    assert client.get(next_url).context["lines"][0].product_id == key
+
+
+def test_confirm_pending(client):
+    save = sample(client) + "/pedido/guardar"
+    detail = client.post(save, json=ORDER).json()["url"]
+    row = client.get(detail).context["lines"][0]
+    assert str(row.cost) == "774.66" and row.factor == 10 and row.vat_pct == 21
+    assert client.post(detail + "/1/propuesta", json=dict(ROCKLETS, version=str(row.version))).is_success
+    token = client.post(save, json=ORDER).json()["confirm"]
+    row = client.get(detail).context["lines"][0]
+    assert row.proposed == 22800 and row.sale_price == 1400
+    assert row.sale_unit == "kg" and "por pack x10" in client.get(detail).text
+    assert client.post(save, json=dict(ORDER, replace_token=token)).json()["url"] == detail

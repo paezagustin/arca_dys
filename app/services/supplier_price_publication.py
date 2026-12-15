@@ -55,7 +55,7 @@ def external_id(value):
     return int(value)
 
 
-def _attempt(operation, publication):
+def attempt(operation, publication):
     identifier = str(operation.operation_id)
     result = next((row for row in (publication.receipt or {}).get("results", ())
                    if row["operation_id"] == identifier), None)
@@ -69,7 +69,7 @@ def attempts(db, decision_ids, *, latest=False):
     ).order_by(operation.decision_id, operation.id.desc())
     if latest:
         query = query.distinct(operation.decision_id)
-    return [_attempt(row, publication) for row, publication in db.execute(query)]
+    return [attempt(row, publication) for row, publication in db.execute(query)]
 
 
 def queue(db, rows, actor_id):

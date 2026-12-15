@@ -137,7 +137,7 @@
         {% for p in item.similar %}<a href="{{ base }}/filas/{{ row.line_number }}" target="_blank" rel="noopener">Similar · {{ p.name }} · {{ p.presentation }} · DYS {{ p.external_id }}{% if not p.available %} (inactiva){% endif %}</a>{% endfor %}
       </td>
       <td data-label="Ficha"><label>Nombre<input name="name" maxlength="180" value="{{ item.name }}"></label>{{ selectors() }}</td>
-      <td data-label="Venta"><label>Factor <input inputmode="decimal" maxlength="16" name="factor" data-gross="{{ item.gross }}" data-markup="{{ markup }}" value="{{ item.factor }}"></label>
+      <td data-label="Venta"><label>Factor <input inputmode="decimal" maxlength="16" name="factor" data-kg="{{ item.kg_factor }}" data-gross="{{ item.gross }}" data-markup="{{ markup }}" value="{{ item.factor }}"></label>
       <output>{{ item.price|money }}</output><span data-result aria-live="polite"></span></td>
     </tr>
     {% endfor %}
