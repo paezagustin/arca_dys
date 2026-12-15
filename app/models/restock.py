@@ -20,6 +20,7 @@ class RestockProduct(Base):
             name="ck_restock_product_source",
         ),
         Index("ix_restock_product_name", "name_key", "id"),
+        Index("ix_restock_product_manufacturer_code", "manufacturer_code"),
         Index("ix_restock_product_barcode", "barcode"),
     )
 
@@ -35,6 +36,7 @@ class RestockProduct(Base):
     source = Column(String(40))
     external_id = Column(String(160))
     catalog_status = Column(String(10))
+    manufacturer_code = Column(String(100))
     catalog_sale_unit = Column(String(20))
     catalog_product_active = Column(Boolean)
     catalog_category_id = Column(BigInteger)

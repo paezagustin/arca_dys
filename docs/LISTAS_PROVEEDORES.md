@@ -334,3 +334,36 @@ en las listas existentes y futuras. Se conserva en **Todas**, con la opción
 filas, vínculos ni aprobaciones. La revisión `0039_supplier_ignored_codes`
 guarda la preferencia con cuenta, fecha y fila de referencia. Las reversiones
 de 0039 y 0038 se bloquean si se perderían preferencias o evidencia de descarga.
+
+
+## Vincular en lote por código de fábrica
+
+Para habilitar el cruce, actualizá la API privada de DYS y aplicá en ARCA
+`python -m alembic upgrade head` (0041). Con la conexión privada habitual
+configurada, ejecutá una vez en el entorno de ARCA
+`python -m app.manage sync-restock-catalog --full`. Así se recuperan también
+las fichas sin cambios recientes. Después alcanza la sincronización habitual.
+Una API anterior que omite el campo conserva la última copia. Un valor nulo o
+vacío explícito borra el código local. El cruce usa la última copia sincronizada.
+
+En el detalle de la lista, abrí **Vincular en lote**. El código debe coincidir
+exactamente con el de fábrica de DYS, incluidos ceros y mayúsculas. No se
+transforman códigos de barras ni se sube otro archivo.
+
+- **Listos para confirmar** muestra hasta 50 filas por página. Verificá que
+  correspondan al proveedor. El mismo código puede existir en distintos orígenes.
+  Si se vende el pack cotizado (por ejemplo, manga x10u en pack), el factor es 1.
+  Para venta por unidad se propone 10 y la fila queda sin marcar. Podés editar
+  cada divisor y seleccionar todos los visibles, incluidas las filas sin marcar.
+  Costo e IVA corresponden al empaque. El precio sugerido por base de venta usa
+  el IVA del proveedor, el recargo recordado o 40 % y redondeo hacia arriba a $100.
+- **Ya vinculados** conserva equivalencias vigentes utilizables.
+- **Para revisar uno por uno** muestra el motivo, por ejemplo códigos ausentes
+  o múltiples, conflictos, ficha inactiva, unidad desconocida, empaque dudoso,
+  proveedor preferido distinto o similitud de nombre inferior a 75/100.
+  Abrí la línea candidata para revisar la equivalencia y sus condiciones.
+
+**Guardar** revalida la selección y guarda equivalencias y costos en una
+transacción. Informa las líneas que cambiaron o ya se procesaron y las omite.
+Un factor inválido cancela la operación completa. No cambia preferencias.
+Para aprobar o publicar precios, continuá por **Revisar precios**.

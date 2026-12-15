@@ -281,3 +281,10 @@ No automatizar despliegue, CRON ni rotación de claves.
 - ARCA-77 · Sugerencias por código, nombre y empaque con exclusión reversible.
 
 - ARCA-78 · Prueba sin base y wrapper de cron del host. Cron opcional con sesión iniciada a mano y medición de vencimientos, pendiente de validación real. Subida manual de XLS desde Listas de proveedores.
+
+
+## Listas de proveedores · 15/12/2026
+
+Implementada en el árbol local la vinculación por código de fábrica de DYS con
+confirmación por página y revisión individual. La aprobación y publicación
+continúan en la bandeja de precios. Ver `LISTAS_PROVEEDORES.md`.

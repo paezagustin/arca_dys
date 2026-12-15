@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% from "restock/components.html" import csrf with context %}
+{% set base = '/listas-de-proveedores/' ~ batch.id %}
+{% block title %}Vincular en lote{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_url('bulk-links.css') }}">
+<script src="{{ asset_url('bulk-links.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+{{ breadcrumb([('Listas de proveedores','/listas-de-proveedores'),('Lote',base),('Vincular en lote',none)]) }}
+<div class="page-head business-heading">
+  <h1>Vincular en lote</h1>
+  <a class="button quiet" href="{{ base }}/precios">Revisar precios</a>
+</div>
+<p class="wrap"><strong>{{ supplier.name }}</strong> · {{ batch.list_date|local_date }}</p>
+{% if error %}<p class="notice error" role="alert">{{ error }} No se guardó la selección.</p>{% endif %}
+{% if saved is defined %}<p class="notice" role="status">Equivalencias guardadas · {{ saved }}. No se aprobaron ni publicaron precios.</p>{% endif %}
+{% if skipped %}<p class="notice error" role="alert">Estas líneas cambiaron o ya se procesaron y se omitieron · {{ skipped|join(', ') }}</p>{% endif %}
+<nav class="actions" aria-label="Grupos">
+  {% for key, title in groups.items() %}
+  <a href="{{ base }}/vincular?grupo={{ key }}" class="button{% if key != group %} quiet{% endif %}" {% if key == group %}aria-current="page"{% endif %}>{{ title }} ({{ counts[key] }})</a>
+  {% endfor %}
+</nav>
+<form class="card bulk-links" method="post" action="{{ base }}/vincular">
+  {{ csrf() }}
+  {% set ready = group == 'listos' and rows.items %}
+  {% if ready %}
+  <p>Confirmá el origen y cuántas unidades de venta rinde cada empaque. Guardar solo registra la equivalencia y el costo.</p>
+  <label><input type="checkbox" data-all> Seleccionar todos los visibles</label>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lista</th><th>DYS</th>
+        {% if ready %}<th>Factor</th><th>Costo</th><th>Costo + IVA</th><th>Recargo</th><th>Precio sugerido</th>
+        {% else %}<th>Estado</th>{% endif %}
+      </tr></thead>
+      <tbody>
+      {% for item in rows.items %}
+        {% set row = item.row %}
+        {% set line = row.line_number %}
+        <tr>
+          <td class="wrap" data-label="Lista">
+            {% if ready %}<input type="checkbox" name="line" value="{{ line }}" aria-label="Vincular línea {{ line }}"{% if item.factor == 1 and not error %} checked{% endif %}>
+            <input type="hidden" name="version_{{ line }}" value="{{ item.version }}">{% endif %}
+            <strong>{{ row.code or '—' }}</strong> · {{ row.description or 'Sin nombre' }}
+            {% if row.state == 'candidate' %}<a href="{{ base }}/filas/{{ line }}">Revisar línea {{ line }}</a>{% else %}Línea {{ line }}{% endif %}
+          </td>
+          <td class="wrap" data-label="DYS">{% if item.product %}{{ item.product.name }} · <strong>{{ item.product.catalog_sale_unit or 'Sin unidad' }}</strong>
+            <small>ID {{ item.product.external_id }}{% if item.product.description %} · {{ item.product.description|truncate(150) }}{% endif %}</small>{% else %}—{% endif %}</td>
+          {% if ready %}
+          <td data-label="Factor"><input inputmode="decimal" name="factor_{{ line }}" value="{{ item.factor }}" maxlength="16"
+            aria-label="Factor línea {{ line }}" data-gross="{{ item.gross }}" data-markup="{{ item.markup }}">
+            {% if item.reason %}<small>{{ item.reason }} · verificá el factor</small>{% endif %}</td>
+          <td data-label="Costo">{{ row.list_cost|exact_money }}</td>
+          <td data-label="Costo + IVA">{{ item.gross|exact_money }}</td>
+          <td data-label="Recargo">{{ display_percent(item.markup) }}%</td>
+          <td data-label="Precio sugerido"><output>{{ item.price|exact_money }}</output></td>
+          {% else %}<td data-label="Estado">{{ item.reason }}</td>{% endif %}
+        </tr>
+      {% else %}<tr><td colspan="3" class="empty">No hay filas en este grupo.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if ready %}<div class="actions crud-actions">
+    <a class="button quiet crud-cancel" href="{{ base }}">Cancelar</a>
+    <button type="submit">Guardar</button>
+  </div>{% endif %}
+  {{ pager(rows) }}
+</form>
+{% endblock %}

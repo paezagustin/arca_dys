@@ -20,7 +20,7 @@ from app.services.alberto_import import upload_workbook
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
+from app.services import supplier_bulk_links, supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
@@ -187,6 +187,51 @@ def download_original(batch_id: UUID, db: Session = Depends(get_db)):
                     headers={"Content-Disposition": f'attachment; filename="lista-{batch_id}.csv"'})
 
 
+def _bulk_batch(db, batch_id):
+    batch = db.get(SupplierPriceBatch, batch_id)
+    if batch is None:
+        raise HTTPException(404, "No encontramos la lista.")
+    return batch
+
+
+def _bulk_view(request, db, batch, group, page, **feedback):
+    supplier = db.get(Supplier, batch.supplier_id)
+    counts, rows = supplier_bulk_links.page(db, batch, supplier, group, page)
+    return templates.TemplateResponse(
+        request=request, name="supplier_prices/bulk_links.html",
+        context=dict(batch=batch, supplier=supplier, group=group, groups=supplier_bulk_links.GROUPS,
+                     counts=counts, rows=rows, display_percent=supplier_markups.display_percent, **feedback),
+        status_code=400 if feedback.get("error") else 200,
+    )
+
+
+@router.get("/{batch_id}/vincular")
+def bulk_links(request: Request, batch_id: UUID, grupo: Literal["listos", "vinculados", "revisar"] = "listos",
+               page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+    return _bulk_view(request, db, _bulk_batch(db, batch_id), grupo, page)
+
+
+async def _bulk_form(request: Request):
+    return await request.form()
+
+
+@router.post("/{batch_id}/vincular")
+def confirm_links(request: Request, batch_id: UUID, form=Depends(_bulk_form), db: Session = Depends(get_db)):
+    batch = _bulk_batch(db, batch_id)
+    selections = {}
+    try:
+        for raw in form.getlist("line"):
+            if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) in selections:
+                raise ValueError("Selección inválida o repetida.")
+            selections[int(raw)] = (form.get(f"version_{raw}"), form.get(f"factor_{raw}", ""))
+        skipped = supplier_bulk_links.confirm(db, batch, selections, request.state.user.id)
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        return _bulk_view(request, db, batch, "listos", 1, error=str(error))
+    return _bulk_view(request, db, batch, "listos", 1, saved=len(selections) - len(skipped), skipped=skipped)
+
+
 def row_context(db, batch_id, line):
     row = db.get(SupplierPriceRow, (batch_id, line))
     if row is None or row.state != "candidate":
@@ -245,6 +290,8 @@ def review_form(
             factor = supplier_suggestions.pack_factor(row.description)
         else:
             suggestions = supplier_costs.presentation_matches(db, code=row.code, description=row.description)
+            reasons = {p.id: f"Código de fábrica exacto · {row.code}" for p in suggestions
+                       if p.manufacturer_code == row.code}
     previous = []
     for past_batch, past_row in supplier_costs.previous_rows(db, batch, row):
         past_cost = supplier_costs.costs_for_rows(db, past_batch, [past_row]).get(row.code)

@@ -1,4 +1,4 @@
-"""Indicios para la revisión humana de presentaciones de Cotillón Alberto."""
+"""Indicios para revisar nombres, empaques y presentaciones de proveedores."""
 import re
 
 from rapidfuzz import fuzz, process
@@ -50,6 +50,11 @@ def _tokens(text):
     return " ".join(re.findall(r"[a-z0-9]+", text))
 
 
+def similar_name(description, product):
+    brand = product.presentation.partition(" · ")[2]
+    return fuzz.token_set_ratio(_tokens(description), _tokens(f"{product.name} {brand}")) >= MIN_SCORE
+
+
 def suggest(db, row):
     codes = barcode_options(row.code)
     fetch = dys_catalog.configured_barcode_fetch()
@@ -62,11 +67,13 @@ def suggest(db, row):
     products = select(RestockProduct).where(RestockProduct.source == SOURCE, available_product())
     names, strong = {}, {}
     # En la copia de catálogo, presentation se arma como «unidad · marca».
-    for key, external, barcode, name, presentation in db.execute(products.with_only_columns(
+    for key, external, barcode, factory, name, presentation in db.execute(products.with_only_columns(
         RestockProduct.id, RestockProduct.external_id, RestockProduct.barcode,
-        RestockProduct.name, RestockProduct.presentation,
+        RestockProduct.manufacturer_code, RestockProduct.name, RestockProduct.presentation,
     ).order_by(RestockProduct.id)):
-        if remote is not None and external in remote:
+        if factory == row.code:
+            strong[key] = f"Código de fábrica exacto · {factory}"
+        elif remote is not None and external in remote:
             strong[key] = f"Código de barras en DYS · {remote[external]}"
         elif remote is None and barcode in codes:
             strong[key] = f"Código de barras en la copia local · {barcode}"

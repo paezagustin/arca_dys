@@ -60,7 +60,9 @@ def api_product(values):
         return CatalogProduct(str(api_id(values["id"])), name, " · ".join(filter(None, (unit, brand))),
                               api_text(values["description"], 65536, nullable=True),
                               api_text(values["barcode"], 100, nullable=True), api_flag(values["is_active"]), group,
-                              sale_unit=unit)
+                              sale_unit=unit,
+                              manufacturer_code=(api_text(values["manufacturer_code"], 100, nullable=True)
+                                                 if "manufacturer_code" in values else None))
     except (KeyError, TypeError, ValueError):
         raise invalid_reply() from None
 
