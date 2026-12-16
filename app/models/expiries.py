@@ -32,6 +32,7 @@ class Expiry(Base):
             "(quantity IS NULL AND unit = '') OR (quantity IS NOT NULL AND quantity > 0 AND unit <> '')",
             name="ck_expiry_quantity",
         ),
+        CheckConstraint("notice_days BETWEEN 1 AND 365", name="ck_expiry_notice_days"),
         Index("ix_expiry_open", "expires_on", "id", postgresql_where=text("status = 'open'")),
         Index("ix_expiry_product", "product_id"),
     )
@@ -40,6 +41,7 @@ class Expiry(Base):
     request_key = Column(UUID, unique=True, nullable=False)
     product_id = Column(ForeignKey("restock_products.id"), nullable=False)
     expires_on = Column(Date, nullable=False)
+    notice_days = Column(Integer)
     lot = Column(String(100), nullable=False)
     location = Column(String(160), nullable=False)
     quantity = Column(Numeric(12, 3))

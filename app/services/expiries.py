@@ -1,13 +1,18 @@
 """Controles manuales de vencimiento, sin movimientos de stock."""
 
+import re
 from datetime import timedelta
+from decimal import Decimal
+from math import ceil
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Integer, and_, cast, column, func, or_, select, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import joinedload
 
 from app.models.billing import utcnow
 from app.models.expiries import Expiry, ExpiryEvent
+from app.models.mostral_pos import PosCashShift, PosSale, PosSaleCorrection
 from app.models.restock import RestockProduct
 from app.services import restock, restock_catalog
 from app.services.business import record_date
@@ -28,6 +33,83 @@ REASONS = {"sold": "Vendido", "removed": "Retirado", "discarded": "Descartado"}
 
 def today():
     return utcnow().astimezone(restock.LOCAL_ZONE).date()
+
+
+def _recent_sales(db, day, references):
+    """Una sola lectura de los 60 días comerciales para todo el lote."""
+    if not references:
+        return {}
+    lines = func.jsonb_array_elements(PosSale.snapshot["lines"]).table_valued(
+        column("item", JSONB)
+    ).render_derived().lateral("lines")
+    item = lines.c.item
+    ref = item["presentation_id"].astext
+    query = (
+        select(ref, func.sum(cast(item["units"].astext, Integer)),
+               func.sum(cast(item["net_grams"].astext, Integer)))
+        .select_from(PosSale).join(PosCashShift, PosCashShift.id == PosSale.shift_id)
+        .join(lines, true())
+        .where(PosCashShift.business_date.between(day - timedelta(days=59), day),
+               ~select(PosSaleCorrection.id).where(PosSaleCorrection.sale_id == PosSale.id).exists(),
+               ref.in_(references))
+        .group_by(ref)
+    )
+    return {key: (units or 0, grams or 0) for key, units, grams in db.execute(query)}
+
+
+def _suggest(day, sales, quantity, unit, expires_on):
+    remaining = (record_date(expires_on) - day).days
+    days, daily, duration = NOTICE_DAYS, None, None
+    reason = "Sin cantidad, se sugieren 30 días."
+    if quantity is not None:
+        quantity = restock.purchase_fields({"quantity": quantity})["quantity"]
+        if quantity is None:
+            raise ValueError("Cantidad inválida")
+        units, grams = sales
+        label = normalized(unit or "").rstrip(".")
+        if label in {"kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos"}:
+            sold, threshold = Decimal(grams) / 1000, 5
+        elif label in {"g", "gr", "grs", "gramo", "gramos"}:
+            sold, threshold = grams, 5000
+        elif label in {"u", "un", "ud", "uds", "unidad", "unidades"}:
+            sold, threshold = units, 12
+        else:
+            sold, threshold = 0, 12
+        if sold:
+            # Calcular con el total sin redondear la tasa diaria antes del techo.
+            daily = float(Decimal(sold) / 60)
+            duration = quantity * 60 / sold
+            days = min(120, max(15, 15 * ceil(duration * Decimal("1.5") / 15)))
+            reason = "Según las ventas de Mostral en 60 días, con un margen del 50 %."
+            duration = float(duration)
+        else:
+            days = 90 if quantity >= threshold else NOTICE_DAYS
+            reason = ("La unidad no es comparable con la venta registrada." if units or grams
+                      else "Sin ventas registradas en Mostral en los últimos 60 días.")
+            reason += f" Por la cantidad se sugieren {days} días."
+    if remaining <= days:
+        days = max(0, remaining)
+        reason += f" Quedan {days} días como máximo. Ya entra en aviso."
+        if remaining < 0:
+            reason += " La fecha ya pasó."
+    return dict(dias=days, motivo=reason, venta_diaria=daily, dias_para_vender=duration)
+
+
+def suggest_notices(db, items):
+    day = today()
+    ids = {item["product_id"] for item in items}
+    query = select(RestockProduct).where(RestockProduct.id.in_(ids), restock.available_product())
+    products = {p.id: p.external_id if p.source == restock_catalog.SOURCE else None for p in db.scalars(query)}
+    if products.keys() != ids:
+        raise ValueError("Revisá las presentaciones.")
+    refs = {products[i["product_id"]] for i in items if i["quantity"] is not None} - {None}
+    sales = _recent_sales(db, day, refs)
+    return [_suggest(day, sales.get(products[i["product_id"]], (0, 0)), i["quantity"], i["unit"], i["expires_on"])
+            for i in items]
+
+
+def suggest_notice(db, product_id, quantity, unit, expires_on):
+    return suggest_notices(db, [dict(product_id=product_id, quantity=quantity, unit=unit, expires_on=expires_on)])[0]
 
 
 def offer_suggestions(db):
@@ -68,8 +150,11 @@ def pos_summary(db, presentation_id):
             "days": (expires - day).days if expires else None}
 
 
-def upcoming(day, limit):
-    return (select(Expiry).where(Expiry.status == "open", Expiry.expires_on <= day + timedelta(days=limit))
+def upcoming(day, limit=None):
+    # Mostral conserva su horizonte fijo de consulta.
+    cutoff = (day + func.coalesce(Expiry.notice_days, NOTICE_DAYS) if limit is None
+              else day + timedelta(days=limit))
+    return (select(Expiry).where(Expiry.status == "open", Expiry.expires_on <= cutoff)
             .order_by(Expiry.expires_on, Expiry.id))
 
 
@@ -92,11 +177,12 @@ def notices(db):
     groups = [
         ("Vencidos", "urgent", []), ("Vencen hoy", "urgent", []),
         (f"En los próximos {URGENT_DAYS} días", "week", []), (f"En los próximos {NOTICE_DAYS} días", "month", []),
+        ("Avisos anticipados", "month", []),
     ]
-    for row in db.scalars(upcoming(day, NOTICE_DAYS).options(joinedload(Expiry.product))):
+    for row in db.scalars(upcoming(day).options(joinedload(Expiry.product))):
         days = (row.expires_on - day).days
         product = row.product
-        index = 0 if days < 0 else 1 if not days else 2 if days <= URGENT_DAYS else 3
+        index = sum(days > boundary for boundary in (-1, 0, URGENT_DAYS, NOTICE_DAYS))
         when = ("Venció hace 1 día" if days == -1 else f"Venció hace {-days} días" if days < 0 else
                 "Vence hoy" if not days else "Mañana" if days == 1 else f"En {days} días")
         offer = None
@@ -105,15 +191,16 @@ def notices(db):
         details = [product.presentation, row.lot and f"Lote {row.lot}",
                    row.quantity and f"{row.quantity.normalize():f} {row.unit}".replace(".", ",", 1), row.location]
         groups[index][2].append((row, " · ".join(filter(None, details)), when, offer))
-    late, due, week, month = [len(group[2]) for group in groups]
+    late, due, week, month, early = [len(group[2]) for group in groups]
     summary = [late and f"{late} vencido{'s' if late > 1 else ''}", due and f"{due} hoy",
-               week and f"{week} esta semana", month and f"{month} en {NOTICE_DAYS} días"]
+               week and f"{week} esta semana", month and f"{month} en {NOTICE_DAYS} días",
+               early and f"{early} con aviso anticipado"]
     return dict(groups=groups, summary=" · ".join(filter(None, summary)))
 
 
 def alerts(db):
     day = today()
-    query = upcoming(day, NOTICE_DAYS).join(Expiry.product).with_only_columns(
+    query = upcoming(day).join(Expiry.product).with_only_columns(
         Expiry.id, Expiry.expires_on, RestockProduct.name
     )
     items = []
@@ -121,6 +208,8 @@ def alerts(db):
         days = (expires - day).days
         # La división intermedia de la lista no genera otro aviso.
         stage = band(days) if days <= URGENT_DAYS else str(NOTICE_DAYS)
+        if days > NOTICE_DAYS:
+            stage = "anticipado"
         items.append({
             "id": identifier, "expires_on": expires.isoformat(), "name": name, "days": days, "stage": stage,
         })
@@ -150,6 +239,7 @@ def snapshot(row):
         "id": row.id,
         "product_id": row.product_id,
         "expires_on": row.expires_on.isoformat(),
+        "notice_days": row.notice_days,
         "lot": row.lot,
         "location": row.location,
         "notes": row.notes,
@@ -193,7 +283,7 @@ def listing(db, product_id, status, selected):
         key = band(days)
         if status == "open":
             counts[key] += 1
-        if not selected or key == selected or (selected == "alerts" and status == "open" and days <= NOTICE_DAYS):
+        if not selected or key == selected or (selected == "alerts" and status == "open" and days <= (row.notice_days or NOTICE_DAYS)):
             items.append(dict(snapshot(row), product=product_data(row.product), days=days, band=key))
     return {"items": items, "counts": counts, "today": day.isoformat()}
 
@@ -223,12 +313,16 @@ def check_matches(db, product_id, fields, location, values, skip=None):
 
 
 def editable(values):
+    notice = values.get("notice_days")
+    if notice not in (None, "") and (not re.fullmatch(r"[0-9]{1,3}", str(notice)) or not 1 <= int(notice) <= 365):
+        raise ValueError("Ingresá una anticipación de 1 a 365 días.")
     fields = restock.purchase_fields(values)
     fields.setdefault("unit", "")
     if bool(fields["unit"]) != (fields["quantity"] is not None):
         raise ValueError("Completá cantidad y unidad juntas, o dejá las dos vacías.")
     return dict(
         fields,
+        notice_days=int(notice) if notice else None,
         expires_on=record_date(values.get("expires_on")),
         lot=restock.checked_text(values.get("lot"), "el lote", 100),
     )
@@ -262,7 +356,7 @@ def create(db, values, actor, *, require_new=False):
         submitted["expires_on"] = fields["expires_on"].isoformat()
         if fields["quantity"] is not None:
             submitted["quantity"] = format(fields["quantity"].normalize(), "f")
-        if not original or any(original[name] != value for name, value in submitted.items()):
+        if not original or any(original.get(name) != value for name, value in submitted.items()):
             raise restock.Conflict("Ese formulario ya se usó. Actualizá la página.")
         return snapshot(existing)
     # Serializa las altas y correcciones de la misma ficha antes de buscar coincidencias.

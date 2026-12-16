@@ -1,5 +1,14 @@
 # Estado de ejecución
 
+## 16/12/2026 · ARCA-92
+
+0049 agrega el aviso por lote. Sugerencias de Mostral y egresos por chat opcionales.
+Docker sin acceso. En Windows con PostgreSQL 18 descartable, integraciones simuladas
+y sockets limitados a loopback pasaron 89 pruebas seleccionadas de ARCA y 4 de Node.
+Edge a 375 px verificó alta, edición, borrado del plazo y filtro. Se probó el cliente
+DYS contra FastAPI con transporte en memoria. Sin despliegue ni prueba en Claude
+o de entrega Push real. Ver [activación](../README.md#egresos-por-claude-opcional).
+
 ## 16/12/2026 · ARCA-88
 
 Cambios locales en Avisos, campana y Web Push opcional (0048, ver [PWA](PWA_LAN.md)).

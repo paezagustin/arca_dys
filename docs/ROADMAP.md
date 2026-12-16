@@ -1,5 +1,9 @@
 # Roadmap y condiciones de salida
 
+## ARCA-92 · Aviso por lote y egresos por chat
+
+Implementación local en 0049. Pendiente la actualización coordinada con DYS y la prueba en Claude.
+
 ## Avisos de vencimientos · ARCA-88
 
 Centro de avisos, Web Push opcional y consulta de 15 días para Mostral.

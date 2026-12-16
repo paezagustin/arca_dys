@@ -32,7 +32,7 @@
     <div class="field"><label for="status">Mostrar</label>
       <select id="status">
         <option value="open">Abiertos</option>
-        <option value="alerts">Vencidos y próximos {{ notice_days }} días</option>
+        <option value="alerts">Vencidos y en aviso por lote</option>
         <option value="closed">Cerrados</option>
         {% for key, label in reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
       </select>
@@ -71,6 +71,10 @@
           <div class="expiry-pair">
             <div class="field"><label for="quantity">Cantidad</label><input id="quantity" inputmode="decimal" name="quantity" maxlength="13"></div>
             <div class="field"><label for="unit">Unidad</label><input id="unit" name="unit" maxlength="160" placeholder="Ej. kg"></div>
+          </div>
+          <div class="field">
+            <label for="notice_days">Avisar con anticipación (días)</label>
+            <input id="notice_days" name="notice_days" type="number" inputmode="numeric" min="1" max="365" placeholder="{{ notice_days }}">
           </div>
           <div class="field"><label for="notes">Nota</label><textarea id="notes" name="notes" maxlength="1000" rows="2"></textarea></div>
         </details>

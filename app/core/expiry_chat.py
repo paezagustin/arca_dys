@@ -1,4 +1,4 @@
-"""Transporte exclusivo del enlace Docker de vencimientos."""
+"""Transporte exclusivo del enlace Docker de chat."""
 import hashlib
 import hmac
 import os
@@ -13,12 +13,17 @@ from fastapi import HTTPException
 CHANNELS = ("claude", "chatgpt")
 OPERATIONS = (
     "buscar_producto_vencimiento", "cargar_vencimientos", "listar_vencimientos",
-    "corregir_vencimiento", "cerrar_vencimiento", "sugerir_ofertas",
+    "corregir_vencimiento", "cerrar_vencimiento", "sugerir_ofertas", "sugerir_aviso",
 )
+EXPENSE_OPERATIONS = ("buscar_proveedor", "registrar_egreso", "listar_egresos")
 ROUTES = {
     f"/interno/vencimientos/{channel}/{operation}": (channel, operation)
     for channel in CHANNELS for operation in OPERATIONS
 }
+ROUTES.update({
+    f"/interno/egresos/{channel}/{operation}": (channel, operation)
+    for channel in CHANNELS for operation in EXPENSE_OPERATIONS
+})
 MAX_BODY = 32 * 1024
 _lock = Lock()
 _buckets = {}
@@ -51,6 +56,10 @@ def _private(request):
 
 def authenticate(request, channel):
     missing = HTTPException(404, "No disponible")
+    if request.scope["path"].startswith("/interno/egresos/"):
+        enabled = {name.strip() for name in os.getenv("EGRESOS_CANALES", "").split(",")}
+        if channel not in enabled:
+            raise missing
     if not _private(request):
         raise missing
     users = {}

@@ -49,7 +49,7 @@ def check_version(row, value):
         raise ValueError("Este registro cambió en otra ventana. Volvé a abrirlo antes de corregirlo")
 
 
-def save_entry(db, values, actor, entry_id=None):
+def save_entry(db, values, actor, entry_id=None, *, origin="manual"):
     row = db.scalar(select(BusinessEntry).where(BusinessEntry.id == entry_id).with_for_update()) if entry_id else None
     if entry_id and (row is None or not row.active):
         raise ValueError("Registro no encontrado")
@@ -97,7 +97,7 @@ def save_entry(db, values, actor, entry_id=None):
             if all(getattr(existing, key) == value for key, value in data.items()):
                 return existing
             raise ValueError("El formulario ya fue utilizado. Abrí uno nuevo")
-        row = BusinessEntry(entry_key=key, origin="manual", version=1, **data)
+        row = BusinessEntry(entry_key=key, origin=origin, version=1, **data)
         db.add(row)
     else:
         for key, value in data.items():

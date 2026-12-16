@@ -87,8 +87,9 @@ La segunda prueba verifica backup custom, checksum y restauración de datos fict
   elegí la presentación y revisá los abiertos. Usá **Cargar fecha** y **Guardar**. Si indicás cantidad,
   completá la unidad. Para seguir con la misma ficha, elegí **Otro lote**. Tocá una franja para filtrar
   y volvé a tocarla para quitar el filtro. **Cerrar** registra el motivo sin descontar stock.
-  El menú cuenta abiertos vencidos o con hasta 30 días restantes. Al abrir o retomar la app
-  aparece un aviso por franja (8 a 30 días, 0 a 7 días y vencidos), agrupado si hay varios.
+  En **Lote, cantidad y otros datos** elegí de 1 a 365 días de anticipación. Vacío equivale a 30.
+  El contador y **En aviso** usan el plazo de cada lote, incluidos los vencidos. Las franjas
+  visuales siguen en 7, 15 y 30 días. La consulta de Mostral conserva su propio plazo.
   **Ver vencimientos** abre todos los controles del contador. Los avisos vistos se recuerdan
   por cuenta en este navegador. Si borrás los datos del sitio, volverán a aparecer.
   En **Precios de pedidos**, abrí un pedido guardado y elegí **Cargar vencimientos**.
@@ -96,7 +97,7 @@ La segunda prueba verifica backup custom, checksum y restauración de datos fict
   del renglón. Podés marcar **No llegó** o **No vence** y volver después. Para vincular una
   ficha, el administrador revisa la propuesta de precio desde el pedido.
   **Escanear código** requiere HTTPS y permiso de cámara. También podés escribirlo.
-  **Compartir resumen** muestra todos los abiertos vencidos y hasta 30 días inclusive,
+  **Compartir resumen** muestra todos los abiertos en aviso, incluidos los vencidos,
   sin filtros. Elegí WhatsApp o el menú de compartir y confirmá el envío en la aplicación.
 - [Listas CSV de proveedores](docs/LISTAS_PROVEEDORES.md): carga privada, descarga programada, validación e historial de originales.
 - [Validación ARM y operación](docs/OPERACION_RASPBERRY.md).
@@ -128,7 +129,7 @@ ejecución para la evidencia realizada y los límites de la validación.
 
 ## Vencimientos por chat (opcional)
 
-Requiere la revisión existente `0043_expiries`. En FastAPI ejecutá una vez
+Aplicá `alembic upgrade head` (0049) antes de iniciar los servicios. En FastAPI ejecutá una vez
 `python -m app.manage create-user --username venc-claude --role operator` y repetí con
 `venc-chatgpt`. Usá contraseñas aleatorias distintas en el prompt privado de `app/manage.py`.
 
@@ -144,6 +145,23 @@ Requiere la revisión existente `0043_expiries`. En FastAPI ejecutá una vez
    con JSON `{}`. Debe dar 401 sin Bearer o con el de ChatGPT, 200 con el propio y 404 fuera
    de la red o sin configuración. Para desactivar quitá las variables y recreá el servicio.
 
-Sólo los cinco nombres MCP y la lectura privada de DYS `sugerir_ofertas` en `/interno/vencimientos/{canal}/{herramienta}` admiten POST JSON
+Las seis herramientas de vencimientos y la lectura privada de DYS `sugerir_ofertas` en `/interno/vencimientos/{canal}/{herramienta}` admiten POST JSON
 sin sesión. Máximo 32 KiB y 120 llamadas/min por canal y proceso con ráfaga de 60.
 Cada alta confirma su propia transacción. Conservá la misma clave tras un corte.
+
+`sugerir_aviso` consulta hasta 20 presentaciones. Usa los últimos 60 días comerciales de
+Mostral, incluido hoy, sin ventas con correcciones o anulaciones. Compara unidades con
+unidades y convierte gramos y kg. El plazo cubre el tiempo para vender más 50 %, redondeado
+hacia arriba a 15 días, entre 15 y 120. Sin rotación comparable se sugieren 90 días desde
+12 unidades o 5 kg y 30 en los demás casos. Se limita a los días restantes. Si devuelve
+0 (hoy o vencido), omití `avisar_dias`. El listado devuelve el plazo efectivo y `en_aviso`.
+
+## Egresos por Claude (opcional)
+
+Definí `EGRESOS_CANALES=claude` en FastAPI y en Django. La lista separada por comas
+queda vacía por defecto. Los POST a `/interno/egresos/{canal}/` admiten sólo
+`buscar_proveedor`, `registrar_egreso` y `listar_egresos`, con la misma autenticación
+y límites que vencimientos. Un canal no habilitado recibe 404. El origen es `chat`.
+Reutilizá la clave al reintentar y cambiala para otra operación idéntica. Sin clave se
+deduplica por canal, operador y datos. El informe incluye egresos activos, hasta 93 días
+inclusive, con importes decimales en pesos. Por defecto toma el mes calendario actual.

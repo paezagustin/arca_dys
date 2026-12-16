@@ -9,7 +9,10 @@ from app.services.mostral_pos_access import Permission, provision_operator
 from app.services.restock_catalog import CatalogProduct
 from test_expiries import DAY, payload, post
 from test_mostral_pos_access import PASSWORD, credentials, identities, pos, token
+from test_mostral_pos_cash import desks, open_desk
+from test_mostral_pos_corrections import allocation, correction, correction_path
 from test_mostral_pos_restock import seed
+from test_mostral_pos_sales import SALES, sale, seller_desk
 
 
 URL = PREFIX + "/expiries/"
@@ -51,3 +54,32 @@ def test_expiry_summary(pos, identities, client, monkeypatch, offsets, count, da
     missing = pos.get(URL + "99", headers=headers)
     assert missing.status_code == 200
     assert missing.json() == {"presentation_id": "99", "count": 0, "days": None, "expires_on": None}
+
+
+def test_notice_sales_by_presentation_and_unit(pos, desks, identities, monkeypatch):
+    front, back, _ = desks
+    shift = open_desk(pos, front)
+    seller = seller_desk(pos, front, identities[2])
+    original = sale(seller, shift)
+    assert pos.post(SALES, headers=seller.headers, json=original).status_code == 201
+    ids = seed(CatalogProduct("00012", "Granel"), CatalogProduct("00030", "Paquetes"))
+    day = expiries.today()
+    expiry = day + timedelta(days=200)
+    with SessionLocal() as db:
+        by_unit = expiries.suggest_notice(db, ids["00030"], 1, "unidades", expiry)
+        assert by_unit["dias"] == 45 and by_unit["dias_para_vender"] == 30
+        assert by_unit["venta_diaria"] == pytest.approx(2 / 60)
+        weight = expiries.suggest_notice(db, ids["00012"], 0.051, "kg", expiry)
+        assert weight["venta_diaria"] == 0.0025 and weight["dias_para_vender"] == 20.4
+        assert weight["dias"] == 45
+        assert expiries.suggest_notice(db, ids["00012"], 5, "g", expiry)["dias"] == 15
+        assert expiries.suggest_notice(db, ids["00012"], 5, "kg", expiry)["dias"] == 120
+        mismatch = expiries.suggest_notice(db, ids["00030"], 5, "kg", expiry)
+        assert mismatch["dias"] == 90 and "no es comparable" in mismatch["motivo"]
+        with monkeypatch.context() as patch:
+            patch.setattr(expiries, "today", lambda: day + timedelta(days=60))
+            assert expiries.suggest_notice(db, ids["00030"], 1, "u", expiry)["dias"] == 30
+    refund = correction(back, shift, original, [(1, 50)], [allocation(1, "50.01")])
+    assert pos.post(correction_path(original), headers=back.headers, json=refund).status_code == 201
+    with SessionLocal() as db:
+        assert expiries.suggest_notice(db, ids["00012"], 5, "kg", expiry)["dias"] == 90
