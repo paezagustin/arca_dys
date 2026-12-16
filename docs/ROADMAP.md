@@ -1,5 +1,9 @@
 # Roadmap y condiciones de salida
 
+## Vencimientos · ARCA-81
+
+Aviso opcional en Mostral al agregar una ficha. Pendiente validar con PostgreSQL y en caja.
+
 ## Vencimientos · Etapa 2
 
 Carga parcial desde pedidos guardados, cámara y resumen manual. Queda probar la cámara

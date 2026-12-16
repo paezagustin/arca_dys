@@ -66,6 +66,7 @@ distintas. Una cuenta web administradora se autentica por su propio flujo.
 | --- | --- |
 | `sell` | Registrar ventas y consultar o reportar el estado de catálogo del puesto. Habilita la ventana de efectivo |
 | `sell_on_account` | Agregar un componente fiado. Requiere también `sell` |
+| `read_expiries` | Consultar el resumen de vencimientos urgentes por ficha |
 | `read_credit` | Consultar cuentas y movimientos de Fiados |
 | `create_credit_customer` | Dar de alta personas en Fiados y recuperar los recibos de alta propios |
 | `collect_credit` | Cobrar saldos existentes |
@@ -77,6 +78,12 @@ distintas. Una cuenta web administradora se autentica por su propio flujo.
 | `close_cash` | Cerrar turno de caja |
 | `read_costs` | Consultar costos |
 | `approve_prices` | Aprobar propuestas de precios |
+
+Los puestos y operadores existentes conservan sus permisos. Para habilitar el aviso,
+usá `set-permissions` con el UUID del operador, **todos** sus permisos actuales y
+`read_expiries`. Por ejemplo, si solo tenía `sell`, usá
+`set-permissions UUID sell read_expiries`. El operador debe volver a iniciar sesión.
+Los permisos son cadenas en la base y el comando los valida contra `Permission`.
 
 Las próximas rutas POS deben exigir `Depends(require_permission(...))` en el
 servidor. Usar `principal.require(...)` cuando el permiso adicional depende del

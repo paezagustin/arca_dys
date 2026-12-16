@@ -1178,6 +1178,52 @@
       "title": "Error",
       "type": "object"
     },
+    "ExpirySummary": {
+      "additionalProperties": false,
+      "properties": {
+        "presentation_id": {
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "title": "Presentation Id",
+          "type": "string"
+        },
+        "count": {
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "expires_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires On"
+        },
+        "days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Days"
+        }
+      },
+      "required": [
+        "presentation_id",
+        "count",
+        "expires_on",
+        "days"
+      ],
+      "title": "ExpirySummary",
+      "type": "object"
+    },
     "MPPaymentStatus": {
       "additionalProperties": false,
       "properties": {

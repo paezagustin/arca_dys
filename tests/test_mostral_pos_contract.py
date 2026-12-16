@@ -10,7 +10,7 @@ from unittest import TestCase
 from pydantic import ValidationError
 
 from contracts.mostral_pos.v1.models import (
-    REQUESTS, CashShift, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Error, Receipt, SaleCommand,
+    REQUESTS, CashShift, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Error, ExpirySummary, Receipt, SaleCommand,
     SaleRecord, WeightLine, contract_schema,
 )
 
@@ -61,6 +61,7 @@ class MostralPosContractTests(TestCase):
         self.assertEqual(published, contract_schema())
 
     def test_examples_match_command_and_response_shapes(self):
+        self.assertEqual(parse(ExpirySummary, EXAMPLES["expiries"]).count, 2)
         for name in EXAMPLES["commands"]:
             with self.subTest(name=name):
                 command(name)

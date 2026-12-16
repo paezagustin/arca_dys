@@ -12,6 +12,18 @@ y POS 37 el reporte de revisión aplicada y pendientes por puesto.
 [Acceso de puestos y operadores](MOSTRAL_POS_ACCESO.md)
 [ARCA-52](https://lific.dulceysalado.ar/ARCA/issues/ARCA-52)
 
+## Vencimientos en caja
+
+`GET /api/mostral/pos/v1/expiries/{presentation_id}` requiere `read_expiries`.
+El ID es el de la ficha de Dulce y Salado en texto decimal positivo, igual que en
+Faltantes. Se consulta la copia local por origen y código externo.
+
+El 200 devuelve `presentation_id`, `count` (controles abiertos con vencimiento
+hasta hoy + 7 días inclusive), `expires_on` (la fecha más temprana, AAAA-MM-DD)
+y `days` (días desde hoy en Buenos Aires, negativo si ya venció).
+Sin coincidencias, incluso si falta la ficha, devuelve cero y ambos campos de fecha
+y días en `null`. Esta consulta opcional no condiciona la venta ni cambia sus mensajes.
+
 ## Intercambio y compatibilidad
 
 - Prefijo privado `/api/mostral/pos/v1`. Peticiones y respuestas JSON UTF-8.

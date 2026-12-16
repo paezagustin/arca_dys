@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from app.models.billing import utcnow
 from app.models.expiries import Expiry, ExpiryEvent
 from app.models.restock import RestockProduct
-from app.services import restock
+from app.services import restock, restock_catalog
 from app.services.business import record_date
 from app.utils.text import normalized
 
@@ -37,6 +37,19 @@ def band(days):
         if days <= limit:
             return str(limit)
     return "later"
+
+
+def pos_summary(db, presentation_id):
+    day = today()
+    query = (
+        select(func.count(Expiry.id), func.min(Expiry.expires_on))
+        .join(Expiry.product)
+        .where(RestockProduct.source == restock_catalog.SOURCE, RestockProduct.external_id == presentation_id,
+               Expiry.status == "open", Expiry.expires_on <= day + timedelta(days=URGENT_DAYS))
+    )
+    count, expires = db.execute(query).one()
+    return {"presentation_id": presentation_id, "count": count, "expires_on": expires,
+            "days": (expires - day).days if expires else None}
 
 
 def alerts(db):

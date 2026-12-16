@@ -431,6 +431,13 @@ class CreditMovements(ContractModel):
     next_cursor: Reference | None
 
 
+class ExpirySummary(ContractModel):
+    presentation_id: CatalogPresentationId
+    count: Annotated[int, Field(ge=0)]
+    expires_on: date | None
+    days: int | None
+
+
 class Error(ContractModel):
     code: Literal[
         "invalid_request", "line_amount_mismatch", "sale_total_mismatch", "payment_total_mismatch",
@@ -461,7 +468,7 @@ def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
                      CashShift, CashShiftReport, CatalogStatusReceipt, CreditAccount,
-                     CreditAccounts, CreditMovements, Error)
+                     CreditAccounts, CreditMovements, ExpirySummary, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],
         title="ARCA DyS · Mostral POS v1",

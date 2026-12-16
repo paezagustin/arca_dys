@@ -13,6 +13,7 @@ from app.api.invoice import invoice_pdf_response
 from app.core.database import get_db
 from app.core.mostral_pos import PREFIX
 from app.models.invoice import Invoice
+from app.services import expiries
 from app.services.billing import BillingConflict, BillingService, get_billing_service
 from app.services.mostral_pos_access import (
     AccessDenied, Permission, Principal, authenticate_session, authenticate_station, end_session, start_session,
@@ -31,7 +32,7 @@ from app.services.mostral_pos_restock import notice_state, register_notice
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CatalogStatusReceipt, CatalogStatusReport,
-    CheckpointCommand, CloseShiftCommand, CreateCustomerCommand,
+    CatalogPresentationId, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand, ExpirySummary,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
     MPPaymentStatus, OnAccount, OpenShiftCommand, Receipt, Reference, SaleCommand, SaleCorrectionCommand,
     SaleCorrections, SaleInvoice, SalePayments, SaleRecord, RestockNotice, RestockNoticeCommand,
@@ -389,6 +390,11 @@ def get_restock_notice(operation_id: Id, principal: Principal = Depends(require_
     if receipt.operation_type != "restock_notice":
         raise PosCashError(404, "not_found", "No encontramos ese aviso.")
     return notice_state(db, receipt)
+
+
+@router.get("/expiries/{presentation_id}", dependencies=[Depends(require_permission(Permission.READ_EXPIRIES))])
+def get_expiries(presentation_id: CatalogPresentationId, db: Session = Depends(get_db)) -> ExpirySummary:
+    return ExpirySummary(**expiries.pos_summary(db, presentation_id))
 
 
 @router.get("/credit-customers", dependencies=[Depends(require_permission(Permission.READ_CREDIT))])

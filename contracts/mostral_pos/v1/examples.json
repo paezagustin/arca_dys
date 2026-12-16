@@ -167,6 +167,9 @@
     ],
     "next_cursor": null
   },
+  "expiries": {
+    "presentation_id": "42", "count": 2, "expires_on": "2026-12-18", "days": 3
+  },
   "credit_customer_creation": {
     "receipt": {
       "operation_id": "10000000-0000-4000-8000-000000000002",

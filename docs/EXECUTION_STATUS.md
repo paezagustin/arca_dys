@@ -1,5 +1,11 @@
 # Estado de ejecución
 
+## 15/12/2026 · ARCA-81
+
+Consulta privada de vencimientos por ficha con permiso explícito `read_expiries`.
+Sin migración. Pasaron las 14 pruebas del contrato v1. Quedan pendientes las pruebas
+con PostgreSQL y la verificación integrada en caja.
+
 ## 15/12/2026 · Vencimientos, etapa 2
 
 Rama local `claude/vencimientos-recepcion`. La revisión `0047_expiry_entries` agrega
