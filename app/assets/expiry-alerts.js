@@ -2,6 +2,8 @@
   'use strict';
   const counter = document.querySelector('[data-expiry-count]');
   if (!counter) return;
+  const bell = document.querySelector('.expiry-bell');
+  const badge = bell.querySelector('span');
   let revision = 0;
 
   function message(items) {
@@ -21,11 +23,11 @@
     const previous = new Set(seen);
     const current = items.map(item => item.id + ':' + item.expires_on + ':' + item.stage);
     const fresh = items.filter((item, index) => !previous.has(current[index]));
-    if (fresh.length) {
+    if (fresh.length && window.location.pathname !== '/vencimientos/notificaciones') {
       const content = document.createElement('span');
       const link = document.createElement('a');
-      link.href = '/vencimientos?franja=alerts';
-      link.textContent = 'Ver vencimientos';
+      link.href = '/vencimientos/notificaciones';
+      link.textContent = 'Ver avisos';
       content.append(message(fresh) + ' ', link);
       window.AppNotifications.show(content, {warning: true, duration: 10000});
     }
@@ -44,6 +46,10 @@
       if (id !== revision) return;
       counter.hidden = !items.length;
       counter.textContent = items.length ? ' (' + items.length + ')' : '';
+      badge.hidden = !items.length;
+      badge.textContent = items.length > 99 ? '99+' : String(items.length);
+      badge.classList.toggle('urgent', items.some(item => item.days <= 7));
+      bell.setAttribute('aria-label', 'Avisos de vencimiento, ' + items.length + ' pendientes');
       const key = 'expiry-alerts:' + user;
       const show = () => { if (id === revision && !document.hidden) display(key, items); };
       if (navigator.locks) await navigator.locks.request(key, show);

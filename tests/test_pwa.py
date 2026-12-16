@@ -8,6 +8,12 @@ from app.main import app
 
 def test_pwa_assets_are_available_without_creating_a_session():
     with TestClient(app) as browser:
+        worker = browser.get("/sw.js")
+        assert worker.status_code == 200 and "set-cookie" not in worker.headers
+        assert worker.headers["content-type"].startswith("application/javascript")
+        assert worker.headers["cache-control"] == "no-store"
+        assert worker.headers["service-worker-allowed"] == "/"
+        assert "fetch" not in worker.text and "caches" not in worker.text
         response = browser.get("/assets/manifest.json")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("application/json")

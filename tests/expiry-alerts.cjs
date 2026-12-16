@@ -9,15 +9,17 @@ test('avisos por cuenta, control, fecha y franja entre cargas', async () => {
   const storage = new Map();
   const item = {id: 1, name: 'Alfajor X', expires_on: '2027-01-14'};
   const counter = {};
-  async function load(items, user = 1) {
+  const badge = {classList: {toggle(_, value) { badge.urgent = value; }}};
+  const bell = {querySelector: () => badge, setAttribute(_, value) { this.label = value; }};
+  async function load(items, user = 1, pathname = '/') {
     const messages = [];
     let refresh;
     vm.runInNewContext(source, {
       document: {
-        querySelector: () => counter, addEventListener() {},
+        querySelector: selector => selector === '.expiry-bell' ? bell : counter, addEventListener() {},
         createElement: () => ({append(text, link) { this.text = text; this.link = link; }})
       },
-      window: {
+      window: {location: {pathname},
         addEventListener(event, handler) { if (event === 'pageshow') refresh = handler; },
         AppNotifications: {show: content => messages.push(content)}
       },
@@ -27,6 +29,9 @@ test('avisos por cuenta, control, fecha y franja entre cargas', async () => {
     });
     await refresh();
     assert.equal(counter.hidden, !items.length);
+    assert.equal(badge.hidden, !items.length);
+    assert.equal(badge.urgent, items.some(item => item.days <= 7));
+    assert.equal(bell.label, 'Avisos de vencimiento, ' + items.length + ' pendientes');
     return messages;
   }
   assert.equal((await load([])).length, 0);
@@ -43,7 +48,10 @@ test('avisos por cuenta, control, fecha y franja entre cargas', async () => {
   const group = [expired, {...late, id: 2}];
   const messages = await load(group, 2);
   assert.equal(messages.length, 1);
-  assert.equal(messages[0].link.href, '/vencimientos?franja=alerts');
+  assert.equal(messages[0].link.href, '/vencimientos/notificaciones');
+  assert.equal(messages[0].link.textContent, 'Ver avisos');
+  assert.equal((await load(Array(100).fill(month), 3, '/vencimientos/notificaciones')).length, 0);
+  assert.equal(badge.textContent, '99+');
   assert.equal((await load(group, 2)).length, 0);
   assert.match((await load(group))[0].text, /vence en 4 días/);
   assert.equal((await load([{...late, id: 2, expires_on: '2027-01-15'}])).length, 1);

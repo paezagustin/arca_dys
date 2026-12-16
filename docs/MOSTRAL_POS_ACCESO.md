@@ -66,7 +66,7 @@ distintas. Una cuenta web administradora se autentica por su propio flujo.
 | --- | --- |
 | `sell` | Registrar ventas y consultar o reportar el estado de catálogo del puesto. Habilita la ventana de efectivo |
 | `sell_on_account` | Agregar un componente fiado. Requiere también `sell` |
-| `read_expiries` | Consultar el resumen de vencimientos urgentes por ficha |
+| `read_expiries` | Consultar avisos a 15 días y el resumen de vencimientos urgentes por ficha |
 | `read_credit` | Consultar cuentas y movimientos de Fiados |
 | `create_credit_customer` | Dar de alta personas en Fiados y recuperar los recibos de alta propios |
 | `collect_credit` | Cobrar saldos existentes |

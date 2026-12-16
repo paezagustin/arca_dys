@@ -118,8 +118,10 @@ def test_receipt_access_and_skips(client):
 
 def test_receipt_migration(scratch_database):  # noqa: F811
     migrate(scratch_database, "0046_order_sheet")
-    migrate(scratch_database, "0047_expiry_entries")
+    migrate(scratch_database, "0048_push_subscriptions")
+    assert inspect(scratch_database).has_table("push_subscriptions")
     assert inspect(scratch_database).has_table("expiry_entries")
     migrate(scratch_database, "0046_order_sheet", downgrade=True)
+    assert not inspect(scratch_database).has_table("push_subscriptions")
     assert not inspect(scratch_database).has_table("expiry_entries")
     assert inspect(scratch_database).has_table("expiries")

@@ -1178,6 +1178,72 @@
       "title": "Error",
       "type": "object"
     },
+    "ExpiryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "presentation": {
+          "title": "Presentation",
+          "type": "string"
+        },
+        "expires_on": {
+          "format": "date",
+          "title": "Expires On",
+          "type": "string"
+        },
+        "days": {
+          "maximum": 15,
+          "title": "Days",
+          "type": "integer"
+        },
+        "lot": {
+          "title": "Lot",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "presentation",
+        "expires_on",
+        "days",
+        "lot"
+      ],
+      "title": "ExpiryItem",
+      "type": "object"
+    },
+    "ExpiryList": {
+      "additionalProperties": false,
+      "properties": {
+        "days_limit": {
+          "const": 15,
+          "title": "Days Limit",
+          "type": "integer"
+        },
+        "total": {
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ExpiryItem"
+          },
+          "maxItems": 100,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "days_limit",
+        "total",
+        "items"
+      ],
+      "title": "ExpiryList",
+      "type": "object"
+    },
     "ExpirySummary": {
       "additionalProperties": false,
       "properties": {

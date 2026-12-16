@@ -3,8 +3,40 @@
 La dirección prevista es `https://arcadys.dulceysalado.ar`. La instalación abre
 Facturación en modo standalone en los navegadores compatibles. Gestión, Resumen,
 Sueldos y Fiados conservan el acceso familiar. El manifiesto y los iconos son
-estáticos. La app usa la red para todos los datos y formularios, sin service
-worker ni caché offline. Las páginas, la sesión y los PDF conservan `no-store`.
+estáticos. La app usa la red para todos los datos y formularios, sin caché offline. Las páginas, la sesión y los PDF conservan `no-store`.
+
+## Avisos al celular
+
+Con la migración 0048 aplicada, `/sw.js` es público, tiene alcance raíz y solo
+atiende `push` y `notificationclick`. No intercepta pedidos ni almacena respuestas.
+La campana y la lista funcionan aun sin Web Push.
+
+Para habilitarlo, en un directorio privado fuera del repositorio y del contexto
+de Docker, creá una única clave EC P-256 sin contraseña. Conservá un respaldo
+privado y evitá sobrescribirla al actualizar.
+
+```sh
+umask 077
+test ! -e vapid.pem && openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem
+```
+
+Montá el PEM de solo lectura, accesible por el usuario de la aplicación.
+Definí `PUSH_VAPID_PRIVATE_KEY_FILE=/run/secrets/vapid.pem` con la ruta
+interna del montaje y reiniciá la aplicación. La pública se deriva del PEM.
+Si falta o es ilegible, los envíos quedan apagados. Se requiere HTTPS en el
+navegador y salida HTTPS desde el servidor hacia los servicios push.
+
+En Avisos, activá el dispositivo y usá **Enviar prueba**. En iOS abrí primero
+la app desde el icono agregado a inicio. Los avisos pueden mostrar nombres
+de productos en la pantalla bloqueada. Desactivá el dispositivo si lo compartís.
+Cada cuenta admite hasta diez dispositivos. La activación en otra cuenta
+transfiere la suscripción del navegador.
+
+El worker revisa una vez por minuto de 9 a 21 (hora argentina, fin excluido).
+Agrupa novedades de 30, 7, hoy y vencido según el plazo elegido. Con 15 días
+la primera etapa empieza a los 15. Reserva el envío antes de contactar al
+proveedor. Una falla puede perder el aviso. Las pruebas manuales son independientes.
+La entrega final depende del navegador y puede demorar hasta 12 horas.
 
 ## Auditoría previa al despliegue
 

@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## Avisos de vencimientos · ARCA-88
+
+Centro de avisos, Web Push opcional y consulta de 15 días para Mostral.
+Pendientes el ensayo en PostgreSQL aislado y la recepción con la app cerrada en un celular.
+
 ## Vencimientos · ARCA-81
 
 Aviso opcional en Mostral al agregar una ficha. Pendiente validar con PostgreSQL y en caja.

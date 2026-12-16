@@ -1132,3 +1132,23 @@ form[data-report-filter] > .actions { margin:0; flex-wrap:nowrap; }
 }
 
 .match-reason,.factor-hint{display:block;color:var(--brand);margin:.25rem 0 .65rem;overflow-wrap:anywhere}
+
+.expiry-bell {
+  display:grid; place-items:center; width:44px; height:44px; color:inherit;
+  position:absolute; top:24px; left:12px; border-radius:50%;
+}
+.expiry-bell:hover { background:#80808025; }
+.expiry-bell span {
+  position:absolute; right:0; top:0; min-width:18px; padding:0 4px; text-align:center;
+  font:bold 11px/18px system-ui; border-radius:12px; color:white; background:#087cad;
+}
+.expiry-bell span.urgent { background:#c2264b; }
+.sidebar-collapsed .expiry-bell { position:relative; inset:auto; flex:none; }
+@media (max-width:900px) {
+  .site-header:has(.expiry-bell) { display:grid; grid-template-columns:minmax(0,1fr); }
+  .expiry-bell + .sidebar-content:not([hidden]) { display:contents; }
+  .expiry-bell + .sidebar-content .brand { grid-row:1; }
+  .expiry-bell + .sidebar-content .site-menu { grid-area:2/1; }
+  .expiry-bell + .sidebar-content summary { margin-right:52px; }
+  .expiry-bell { grid-area:2/1; justify-self:end; position:relative; inset:auto; z-index:1; }
+}

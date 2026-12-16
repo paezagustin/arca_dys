@@ -8,6 +8,7 @@
 {% set admin = request.state.user is defined and request.state.user.role == 'admin' %}
 {% set links = [('/page/invoice','Facturación'),('/business','Gestión'),('/dashboard','Resumen'),('/salaries','Sueldos'),('/fiados','Fiados'),('/faltantes','Faltantes'),('/precios-pedidos','Precios de pedidos')] %}
 {% if request.state.user is defined and request.state.user.id is not none and request.state.user.role in ('admin', 'operator') %}
+{% set show_bell = true %}
 {% set links = links + [('/vencimientos','Vencimientos')] %}
 <script src="{{ asset_url('expiry-alerts.js') }}" defer></script>
 {% endif %}
@@ -26,6 +27,14 @@
       <path class="sidebar-close-icon" d="m16 9-3 3 3 3"/><path class="sidebar-open-icon" d="m13 9 3 3-3 3"/>
     </svg>
   </button>
+  {% endif %}
+  {% if show_bell %}
+  <a class="expiry-bell" href="/vencimientos/notificaciones" aria-label="Avisos de vencimiento, 0 pendientes">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.5 2.5 0 0 0 4 0"/>
+    </svg>
+    <span hidden></span>
+  </a>
   {% endif %}
   <div class="sidebar-content" id="sidebar-content">
     <a class="brand" href="/page/invoice"><img src="/assets/pwa/arca-dys-192.png" alt="ARCA DYS"><span>Dulce y Salado{% if not operational %}<small>Facturación y gestión</small>{% endif %}</span></a>

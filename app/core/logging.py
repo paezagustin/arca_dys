@@ -19,6 +19,8 @@ class RedactWebhookPath(logging.Filter):
         return True
 
 def setup_logging():
+    # El nivel DEBUG de urllib3 incluye la ruta privada del dispositivo.
+    logging.getLogger("urllib3.connectionpool").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").addFilter(RedactWebhookPath())
     formatter = logging.Formatter(
         "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"

@@ -431,6 +431,20 @@ class CreditMovements(ContractModel):
     next_cursor: Reference | None
 
 
+class ExpiryItem(ContractModel):
+    name: str
+    presentation: str
+    expires_on: date
+    days: Annotated[int, Field(le=15)]
+    lot: str
+
+
+class ExpiryList(ContractModel):
+    days_limit: Literal[15]
+    total: Annotated[int, Field(ge=0)]
+    items: Annotated[list[ExpiryItem], Field(max_length=100)]
+
+
 class ExpirySummary(ContractModel):
     presentation_id: CatalogPresentationId
     count: Annotated[int, Field(ge=0)]
@@ -468,7 +482,7 @@ def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
                      CashShift, CashShiftReport, CatalogStatusReceipt, CreditAccount,
-                     CreditAccounts, CreditMovements, ExpirySummary, Error)
+                     CreditAccounts, CreditMovements, ExpiryList, ExpirySummary, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],
         title="ARCA DyS · Mostral POS v1",

@@ -68,13 +68,53 @@ def pos_summary(db, presentation_id):
             "days": (expires - day).days if expires else None}
 
 
+def upcoming(day, limit):
+    return (select(Expiry).where(Expiry.status == "open", Expiry.expires_on <= day + timedelta(days=limit))
+            .order_by(Expiry.expires_on, Expiry.id))
+
+
+def pos_alerts(db):
+    day = today()
+    query = upcoming(day, MID_DAYS).join(Expiry.product).with_only_columns(
+        RestockProduct.name, RestockProduct.presentation, Expiry.expires_on, Expiry.lot, func.count().over()
+    )
+    rows = db.execute(query.limit(100)).all()
+    return {"days_limit": MID_DAYS, "total": rows[0][-1] if rows else 0, "items": [
+        dict(name=name, presentation=presentation, expires_on=expires, days=(expires - day).days, lot=lot)
+        for name, presentation, expires, lot, _ in rows
+    ]}
+
+
+def notices(db):
+    from app.services.dys_drafts import admin_base
+
+    day, base = today(), admin_base()
+    groups = [
+        ("Vencidos", "urgent", []), ("Vencen hoy", "urgent", []),
+        (f"En los próximos {URGENT_DAYS} días", "week", []), (f"En los próximos {NOTICE_DAYS} días", "month", []),
+    ]
+    for row in db.scalars(upcoming(day, NOTICE_DAYS).options(joinedload(Expiry.product))):
+        days = (row.expires_on - day).days
+        product = row.product
+        index = 0 if days < 0 else 1 if not days else 2 if days <= URGENT_DAYS else 3
+        when = ("Venció hace 1 día" if days == -1 else f"Venció hace {-days} días" if days < 0 else
+                "Vence hoy" if not days else "Mañana" if days == 1 else f"En {days} días")
+        offer = None
+        if base and product.source == restock_catalog.SOURCE and product.external_id and 1 <= days <= MID_DAYS:
+            offer = f"{base}{product.external_id}/change/"
+        details = [product.presentation, row.lot and f"Lote {row.lot}",
+                   row.quantity and f"{row.quantity.normalize():f} {row.unit}".replace(".", ",", 1), row.location]
+        groups[index][2].append((row, " · ".join(filter(None, details)), when, offer))
+    late, due, week, month = [len(group[2]) for group in groups]
+    summary = [late and f"{late} vencido{'s' if late > 1 else ''}", due and f"{due} hoy",
+               week and f"{week} esta semana", month and f"{month} en {NOTICE_DAYS} días"]
+    return dict(groups=groups, summary=" · ".join(filter(None, summary)))
+
+
 def alerts(db):
     day = today()
-    query = (
-        select(Expiry.id, Expiry.expires_on, RestockProduct.name)
-        .join(Expiry.product)
-        .where(Expiry.status == "open", Expiry.expires_on <= day + timedelta(days=NOTICE_DAYS))
-        .order_by(Expiry.expires_on, Expiry.id)
+    query = upcoming(day, NOTICE_DAYS).join(Expiry.product).with_only_columns(
+        Expiry.id, Expiry.expires_on, RestockProduct.name
     )
     items = []
     for identifier, expires, name in db.execute(query):

@@ -32,7 +32,7 @@ from app.services.mostral_pos_restock import notice_state, register_notice
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CatalogStatusReceipt, CatalogStatusReport,
-    CatalogPresentationId, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand, ExpirySummary,
+    CatalogPresentationId, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand, ExpiryList, ExpirySummary,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
     MPPaymentStatus, OnAccount, OpenShiftCommand, Receipt, Reference, SaleCommand, SaleCorrectionCommand,
     SaleCorrections, SaleInvoice, SalePayments, SaleRecord, RestockNotice, RestockNoticeCommand,
@@ -390,6 +390,11 @@ def get_restock_notice(operation_id: Id, principal: Principal = Depends(require_
     if receipt.operation_type != "restock_notice":
         raise PosCashError(404, "not_found", "No encontramos ese aviso.")
     return notice_state(db, receipt)
+
+
+@router.get("/expiries", dependencies=[Depends(require_permission(Permission.READ_EXPIRIES))])
+def get_expiry_list(db: Session = Depends(get_db)) -> ExpiryList:
+    return ExpiryList(**expiries.pos_alerts(db))
 
 
 @router.get("/expiries/{presentation_id}", dependencies=[Depends(require_permission(Permission.READ_EXPIRIES))])

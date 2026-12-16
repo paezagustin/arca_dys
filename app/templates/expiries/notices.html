@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb with context %}
+{% block title %}Avisos{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_url('expiries.css') }}">
+{% if public_key %}<script src="{{ asset_url('expiry-push.js') }}" defer></script>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="expiries notices">
+  {{ breadcrumb([('Vencimientos', '/vencimientos'), ('Avisos', none)]) }}
+  <h1>Avisos</h1>
+  {% if summary %}<p class="muted">{{ summary }}</p>
+  {% else %}
+  <section class="card">
+    <p>No hay productos por vencer en los próximos 30 días.</p>
+    <a href="/vencimientos">Cargar vencimientos</a>
+  </section>
+  {% endif %}
+  {% for title, color, rows in groups if rows %}
+  <section class="card notice-group {{ color }}">
+    <h2>{{ title }} <span>{{ rows|length }}</span></h2>
+    {% for row, detail, when, offer in rows %}
+    <div class="notice-row">
+      <div><strong>{{ row.product.name }}</strong>{% if detail %}<small>{{ detail }}</small>{% endif %}</div>
+      <div class="notice-date"><strong>{{ when }}</strong><small>{{ row.expires_on.strftime('%d/%m/%Y') }}</small></div>
+      <div class="notice-actions">
+        <a class="button quiet" href="/vencimientos?producto={{ row.product_id }}">Ver control</a>
+        {% if offer %}<a class="button" href="{{ offer }}" target="_blank" rel="noopener">Armar oferta</a>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <section class="card" id="push" data-key="{{ public_key }}" data-csrf="{{ request.state.csrf_token }}">
+    <h2>Avisos en este celular</h2>
+    {% if public_key %}
+    <p>Recibí un aviso por día, a las 9, cuando un producto entra en plazo. Llega aunque ARCA DYS esté cerrado.</p>
+    <p id="push-status" role="status"></p>
+    <button id="activate" hidden>Activar en este dispositivo</button>
+    <div class="notice-actions" id="enabled" hidden>
+      <label>Avisar desde
+        <select id="push-days">{% for n in [30,15,7] %}<option value="{{ n }}">{{ n }} días</option>{% endfor %}</select>
+      </label>
+      <button id="try-push">Enviar prueba</button>
+      <button class="quiet" id="deactivate">Desactivar</button>
+    </div>
+    {% else %}
+    <p>Los avisos al celular todavía no están activados en el servidor.</p>
+    {% endif %}
+    {% for device in devices %}
+    <div class="push-device" data-id="{{ device.id }}" data-hash="{{ device.fingerprint }}" data-days="{{ device.days }}">
+      <span>{{ device.label }} · desde {{ device.days }} días</span>
+      <form method="post" action="/vencimientos/notificaciones/dispositivos/{{ device.id }}/quitar">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <button class="quiet">Quitar</button>
+      </form>
+    </div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

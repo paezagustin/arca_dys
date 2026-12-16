@@ -167,6 +167,10 @@
     ],
     "next_cursor": null
   },
+  "expiry_list": {
+    "days_limit": 15, "total": 1,
+    "items": [{"name": "Harina", "presentation": "1 kg", "expires_on": "2026-12-18", "days": 3, "lot": "A"}]
+  },
   "expiries": {
     "presentation_id": "42", "count": 2, "expires_on": "2026-12-18", "days": 3
   },

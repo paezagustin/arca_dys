@@ -14,6 +14,14 @@ y POS 37 el reporte de revisión aplicada y pendientes por puesto.
 
 ## Vencimientos en caja
 
+`GET /api/mostral/pos/v1/expiries` requiere `read_expiries`. Devuelve `ExpiryList`
+(ejemplo `expiry_list`), con `days_limit` fijo en 15 y `total` de controles abiertos
+vencidos o que vencen hasta hoy + 15 días inclusive, también de productos locales.
+`items` contiene los primeros 100 por fecha e ID ascendente. Cada fila incluye
+`name`, `presentation`, `expires_on` (AAAA-MM-DD), `days` (diferencia en días
+respecto de hoy en Buenos Aires) y `lot`. Los textos sin cargar son cadenas vacías.
+Sin controles se devuelven cero y una lista vacía. Sin permiso se devuelve 403.
+
 `GET /api/mostral/pos/v1/expiries/{presentation_id}` requiere `read_expiries`.
 El ID es el de la ficha de Dulce y Salado en texto decimal positivo, igual que en
 Faltantes. Se consulta la copia local por origen y código externo.

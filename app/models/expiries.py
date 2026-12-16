@@ -88,3 +88,20 @@ class ExpiryEntry(Base):
     action = Column(String(12), nullable=False)
     expiry_id = Column(ForeignKey("expiries.id"), unique=True)
     expiry = relationship("Expiry")
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (CheckConstraint("days IN (30,15,7)"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    endpoint = Column(Text, unique=True, nullable=False)
+    p256dh = Column(Text, nullable=False)
+    auth = Column(Text, nullable=False)
+    label = Column(String(80), nullable=False)
+    days = Column(Integer, nullable=False, server_default="30")
+    notified = Column(JSONB, nullable=False, server_default="[]")
+    last_sent_on = Column(Date)
+    failures = Column(Integer, nullable=False, server_default="0")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("now()"))

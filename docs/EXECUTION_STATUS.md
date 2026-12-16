@@ -1,5 +1,17 @@
 # Estado de ejecución
 
+## 16/12/2026 · ARCA-88
+
+Cambios locales en Avisos, campana y Web Push opcional (0048, ver [PWA](PWA_LAN.md)).
+Mostral suma la consulta de 15 días con `read_expiries`. Pasaron compileall,
+5 pruebas Node, 14 pruebas del contrato y pip-audit. Se descargaron wheels para
+Python 3.11 amd64 y arm64. En Chrome con datos ficticios se comprobó la campana
+a 320, 559, 900 y 1200 px, incluida la barra contraída, sin desborde horizontal.
+Se simuló el ciclo de activación, cambio de plazo, prueba y baja en Chrome,
+y el avance de etapas del worker con envío y base simulados.
+Sin Docker solo se recolectaron los pytest de integración. Quedan por ejecutar
+PostgreSQL, migración y envío a celular. Sin claves generadas ni despliegue.
+
 ## 15/12/2026 · ARCA-81
 
 Consulta privada de vencimientos por ficha con permiso explícito `read_expiries`.

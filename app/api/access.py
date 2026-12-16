@@ -22,6 +22,9 @@ class Principal:
     role: str
 
 
+NOTICES = "/vencimientos/notificaciones"
+
+
 def public_path(path):
     return path in {"/", "/logout"} or path in {"/page/invoice", "/page/invoice/manual", "/page/billing-requests"} or any(
         path == prefix or path.startswith(prefix + "/") for prefix in ("/ARCA", "/business", "/dashboard", "/salaries", "/fiados", "/faltantes", "/precios-pedidos"))
@@ -31,13 +34,14 @@ async def require_web_access(request: Request, db: Session = Depends(get_db)):
     path = request.scope["path"]
     if request.method == "POST" and path in ROUTES:
         return
-    if (path in {"/login", "/health"} or path.startswith("/mp/webhook")
+    if (path in {"/login", "/health", "/sw.js"} or path.startswith("/mp/webhook")
             or path.startswith("/assets/") or is_pos_path(path)):
         return
+    login_url = "/login?next=" + NOTICES if path == NOTICES else "/login"
     identity = lookup_session(db, request.cookies.get(COOKIE))
     if not identity:
         if not public_path(path):
-            raise HTTPException(303, headers={"Location": "/login"})
+            raise HTTPException(303, headers={"Location": login_url})
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             raise HTTPException(403, "Actualizá la página y volvé a guardar el formulario.")
         token, _ = start_session(db)
@@ -52,7 +56,7 @@ async def require_web_access(request: Request, db: Session = Depends(get_db)):
     )
     if not public_path(path) and request.state.user.role != "admin" and not expiry_operator:
         if user is None:
-            raise HTTPException(303, headers={"Location": "/login"})
+            raise HTTPException(303, headers={"Location": login_url})
         raise HTTPException(403, "Esta sección requiere una cuenta administradora")
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         token = request.headers.get("x-csrf-token")
@@ -88,7 +92,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Usuario o contraseña inválidos")
     user = authenticate(db, username, password, request.client.host if request.client else "unknown")
     if user is None:
-        return templates.TemplateResponse(request=request, name="login.html", context={"login_csrf": nonce,
+        return templates.TemplateResponse(request=request, name="login.html", context={"login_csrf": nonce, "return_to": form.get("next"),
             "error": "No pudimos ingresar. Revisá usuario y contraseña; si hubo muchos intentos, esperá 10 minutos."}, status_code=401)
     token, _ = start_session(db, user)
     # Al ingresar se renueva la identidad y se revoca la sesión anónima anterior.
@@ -96,7 +100,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
     if previous:
         db.delete(previous[0])
         db.commit()
-    response = RedirectResponse("/page/invoice", status_code=303)
+    response = RedirectResponse(NOTICES if form.get("next") == NOTICES else "/page/invoice", status_code=303)
     response.set_cookie(COOKIE, token, max_age=43200, httponly=True, secure=cookie_secure(request, production=config.ENV == "production"), samesite="lax")
     response.delete_cookie("arca_login_csrf")
     return response
