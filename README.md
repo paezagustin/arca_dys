@@ -144,6 +144,6 @@ Requiere la revisión existente `0043_expiries`. En FastAPI ejecutá una vez
    con JSON `{}`. Debe dar 401 sin Bearer o con el de ChatGPT, 200 con el propio y 404 fuera
    de la red o sin configuración. Para desactivar quitá las variables y recreá el servicio.
 
-Sólo los cinco nombres MCP en `/interno/vencimientos/{canal}/{herramienta}` admiten POST JSON
+Sólo los cinco nombres MCP y la lectura privada de DYS `sugerir_ofertas` en `/interno/vencimientos/{canal}/{herramienta}` admiten POST JSON
 sin sesión. Máximo 32 KiB y 120 llamadas/min por canal y proceso con ráfaga de 60.
 Cada alta confirma su propia transacción. Conservá la misma clave tras un corte.

@@ -13,7 +13,7 @@ from fastapi import HTTPException
 CHANNELS = ("claude", "chatgpt")
 OPERATIONS = (
     "buscar_producto_vencimiento", "cargar_vencimientos", "listar_vencimientos",
-    "corregir_vencimiento", "cerrar_vencimiento",
+    "corregir_vencimiento", "cerrar_vencimiento", "sugerir_ofertas",
 )
 ROUTES = {
     f"/interno/vencimientos/{channel}/{operation}": (channel, operation)

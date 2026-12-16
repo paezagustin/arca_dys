@@ -1008,3 +1008,7 @@ suites Docker y la comprobación del proxy en contenedores.
 
 API opcional en `claude/vencimientos-chat`, sin migración ni despliegue. Cuatro casos
 locales con SQLite y bloqueos PostgreSQL simulados. Pendiente suite Docker con PostgreSQL.
+
+
+## ARCA-82
+Lectura agregada sin migración. Pruebas de acceso y fechas escritas, pendientes en PostgreSQL.

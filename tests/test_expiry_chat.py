@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from hashlib import sha256
 
 import pytest
@@ -116,3 +117,31 @@ def test_version_and_authors(chat):
         authors = db.scalars(select(User.username).join(ExpiryEvent, ExpiryEvent.actor_id == User.id)
                              .order_by(ExpiryEvent.id)).all()
         assert authors == ["CLAUDE", "CLAUDE", "CHATGPT"]
+
+
+def test_offer_suggestions(chat, monkeypatch):
+    client, local = chat
+    operation = "sugerir_ofertas"
+    day = date(2026, 12, 15)
+    monkeypatch.setattr("app.services.expiries.today", lambda: day)
+    assert call(client, operation, {}, token=OTHER).status_code == 401
+    assert call(client, operation, {"dias": 30}).status_code == 422
+    items = [{"producto_id": local, "vence": "2026-12-16"}]
+    with SessionLocal() as db:
+        for key, offsets in enumerate(((1, 3), (15,), (16,), (0, 2), (-1, 2), (4,)), 1):
+            product = RestockProduct(source="dulce-salado", external_id=str(key),
+                                     catalog_status="active", name=f"Ficha {key}",
+                                     name_key=str(key), search_text=str(key))
+            db.add(product)
+            db.flush()
+            for offset in offsets:
+                items.append({"producto_id": product.id, "vence": (day + timedelta(days=offset)).isoformat()})
+        db.commit()
+    results = call(client, CREATE, {"items": items}).json()["resultados"]
+    closed = results[-1]["control"]
+    assert "control" in call(client, CLOSE, {"id": closed["id"], "version": closed["version"],
+                                             "motivo": "vendido"}).json()
+    assert call(client, operation, {}).json() == {"productos": [
+        {"external_id": "1", "vence": "2026-12-16", "dias": 1},
+        {"external_id": "2", "vence": "2026-12-30", "dias": 15},
+    ]}

@@ -319,3 +319,7 @@ Ver [guía de listas](LISTAS_PROVEEDORES.md). Sin despliegue.
 
 API privada para ambos MCP implementada. Pendientes PostgreSQL y prueba de red con Django.
 Configuración en [README](../README.md#vencimientos-por-chat-opcional).
+
+
+## ARCA-82 · Ofertas por vencimiento
+Lectura privada de sugerencias de 1 a 15 días. DYS decide precio y vigencia con aprobación humana.

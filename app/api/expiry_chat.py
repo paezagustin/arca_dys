@@ -167,6 +167,9 @@ def endpoint(params: Annotated[tuple, Depends(payload)], db: Annotated[Session, 
             return search(db, Search.model_validate(data))
         if operation == "listar_vencimientos":
             return listing(db, Listing.model_validate(data))
+        if operation == "sugerir_ofertas":
+            Input.model_validate(data)
+            return {"productos": expiries.offer_suggestions(db)}
         if operation == "cargar_vencimientos":
             return {"resultados": [write(db, actor, Item, item) for item in Batch.model_validate(data).items]}
         return write(db, actor, Close if operation == "cerrar_vencimiento" else Correction, data)

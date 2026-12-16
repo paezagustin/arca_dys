@@ -30,6 +30,22 @@ def today():
     return utcnow().astimezone(restock.LOCAL_ZONE).date()
 
 
+def offer_suggestions(db):
+    day = today()
+    nearest = func.min(Expiry.expires_on)
+    # Filtrar después de agrupar para que hoy y los vencidos excluyan toda la ficha.
+    query = (
+        select(RestockProduct.external_id, nearest)
+        .join(Expiry, Expiry.product_id == RestockProduct.id)
+        .where(RestockProduct.source == restock_catalog.SOURCE, Expiry.status == "open")
+        .group_by(RestockProduct.external_id)
+        .having(nearest > day, nearest <= day + timedelta(days=MID_DAYS))
+        .order_by(nearest, RestockProduct.external_id)
+    )
+    return [{"external_id": key, "vence": date.isoformat(), "dias": (date - day).days}
+            for key, date in db.execute(query)]
+
+
 def band(days):
     if days < 0:
         return "overdue"
