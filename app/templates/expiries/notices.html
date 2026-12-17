@@ -12,7 +12,7 @@
   {% if summary %}<p class="muted">{{ summary }}</p>
   {% else %}
   <section class="card">
-    <p>No hay productos por vencer en los próximos 30 días.</p>
+    <p>No hay vencimientos en aviso.</p>
     <a href="/vencimientos">Cargar vencimientos</a>
   </section>
   {% endif %}
@@ -34,7 +34,7 @@
   <section class="card" id="push" data-key="{{ public_key }}" data-csrf="{{ request.state.csrf_token }}">
     <h2>Avisos en este celular</h2>
     {% if public_key %}
-    <p>Recibí un aviso por día, a las 9, cuando un producto entra en plazo. Llega aunque ARCA DYS esté cerrado.</p>
+    <p>Recibí un aviso por día, a las 9, cuando un producto entra en plazo. Llega aunque ARCA DYS esté cerrado. Los lotes con más de 30 días de anticipación también generan un aviso al entrar en plazo.</p>
     <p id="push-status" role="status"></p>
     <button id="activate" hidden>Activar en este dispositivo</button>
     <div class="notice-actions" id="enabled" hidden>

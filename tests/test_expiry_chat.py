@@ -145,3 +145,82 @@ def test_offer_suggestions(chat, monkeypatch):
         {"external_id": "1", "vence": "2026-12-16", "dias": 1},
         {"external_id": "2", "vence": "2026-12-30", "dias": 15},
     ]}
+
+
+def test_notice_batch_and_correction(chat, monkeypatch):
+    client, product = chat
+    day = date(2026, 12, 16)
+    monkeypatch.setattr("app.services.expiries.today", lambda: day)
+    item = dict(producto_id=product, vence="2027-06-01")
+    items = [item, dict(item, cantidad=12, unidad="unidades"), dict(item, cantidad=5, unidad="kg"),
+             dict(item, cantidad=4.9, unidad="kg"), dict(item, vence="2026-12-20"), dict(item, vence="2026-12-15")]
+    assert call(client, "sugerir_aviso", {"items": items}, token=OTHER).status_code == 401
+    for invalid in ([], [item] * 21, [dict(item, avisar_dias=2)], [dict(item, vence="2026-02-29")]):
+        assert call(client, "sugerir_aviso", {"items": invalid}).status_code == 422
+    results = call(client, "sugerir_aviso", {"items": items}).json()["resultados"]
+    assert [r["dias"] for r in results] == [30, 90, 90, 30, 4, 0]
+    assert "Sin ventas" in results[1]["motivo"] and "entra en aviso" in results[-1]["motivo"]
+    assert call(client, LIST, {}).json()["controles"] == []
+    item.update(vence="2027-02-01", avisar_dias=60)
+    for bad in (0, 366, 1.5, True, "12"):
+        assert "error" in call(client, CREATE, {"items": [dict(item, avisar_dias=bad)]}).json()["resultados"][0]
+    row = call(client, CREATE, {"items": [item]}).json()["resultados"][0]["control"]
+    assert row["en_aviso"] and row["avisar_dias"] == 60
+    args = {"id": row["id"], "version": row["version"], "avisar_dias": 10}
+    assert not call(client, EDIT, args).json()["control"]["en_aviso"]
+    row = call(client, LIST, {"dias": 60}).json()["controles"][0]
+    assert not row["en_aviso"] and row["avisar_dias"] == 10
+    with SessionLocal() as db:
+        event = db.scalar(select(ExpiryEvent).where(ExpiryEvent.action == "edit"))
+        assert event.before["notice_days"] == 60 and event.after["notice_days"] == 10
+
+
+def test_expenses_access_and_retries(chat, monkeypatch):
+    from app.models.business import BusinessEntry, Supplier
+    from app.services.listings import business_today
+
+    client, _ = chat
+    day = business_today().isoformat()
+
+    def expense(name, args, channel="claude", token=TOKEN):
+        return client.post(f"/interno/egresos/{channel}/{name}", json=args,
+                           headers={"Authorization": "Bearer " + token})
+
+    monkeypatch.delenv("EGRESOS_CANALES", raising=False)
+    for op in expiry_chat.EXPENSE_OPERATIONS:
+        assert expense(op, {}).status_code == 404
+    monkeypatch.setenv("EGRESOS_CANALES", "otro, claude ")
+    register, listing = "registrar_egreso", "listar_egresos"
+    assert expense(listing, {}, "chatgpt", OTHER).status_code == 404
+    assert expense(listing, {}, token=OTHER).status_code == 401
+    with SessionLocal.begin() as db:
+        db.add_all([Supplier(name="Casa A", name_key="casa a"), Supplier(name="Casa B", name_key="casa b", active=False)])
+        db.add(BusinessEntry(kind="sale", amount=300, entry_date=business_today(), entry_key="test-sale"))
+    result = expense("buscar_proveedor", {"texto": "CASA"}).json()
+    assert result == {"proveedores": [{"id": 1, "nombre": "Casa A"}]}
+    data = dict(fecha=day, monto=123.45, tipo="blanco", proveedor_id=1, descripcion="Flete")
+    for bad in (dict(tipo="otro"), dict(proveedor_id=2), dict(monto=0), dict(monto=1.001), dict(monto=True),
+                dict(monto="12"), dict(fecha="2026-02-29"), dict(descripcion=" "), dict(kind="sale"), dict(id=1)):
+        assert expense(register, data | bad).status_code == 422
+    for args in (data, dict(data, clave="otro")):
+        first = expense(register, args)
+        assert first.status_code == 200
+        assert first.json()["ya_registrado"] is False
+        again = expense(register, args).json()
+        assert again["ya_registrado"] is True and again["egreso"] == first.json()["egreso"]
+    assert expense(register, dict(data, clave="otro", monto=42)).status_code == 422
+    assert expense(listing, dict(desde="2026-01-01", hasta="2026-04-04")).status_code == 422
+    assert expense(listing, dict(desde="2026-01-01", hasta="2026-04-03")).status_code == 200
+    report = expense(listing, {}).json()
+    assert report["total"] == "246.90" and len(report["filas"]) == 2
+    assert report["filas"][0]["proveedor"] == "Casa A"
+    with SessionLocal.begin() as db:
+        row = db.get(BusinessEntry, report["filas"][0]["id"])
+        assert row.origin == "chat" and row.kind == "expense" and row.expense_type == "white"
+        row.active = False
+    assert expense(register, dict(data, clave="otro")).status_code == 422
+    assert expense(listing, {}).json()["total"] == "123.45"
+    other = dict(fecha=day, tipo="negro", monto=25, descripcion="Traslado")
+    assert expense(register, other).json()["egreso"]["tipo"] == "negro"
+    assert expense(register, dict(other, monto=25.0)).status_code == 200
+    assert expense(listing, {}).json()["total"] == "148.45"

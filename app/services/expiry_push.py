@@ -145,6 +145,8 @@ def message(items):
         lines.append(f"{' '.join(item['name'].split())[:160]} · {when}")
     if count > 3:
         lines.append(f"y {count - 3} más")
+    if all(i["stage"] == "anticipado" for i in items):
+        title = "Aviso anticipado" if count == 1 else f"{count} avisos anticipados"
     return {"title": title, "body": "\n".join(lines)}
 
 
@@ -171,12 +173,15 @@ def process(sender=None):
                 continue
             current = {
                 f"{i['id']}:{i['expires_on']}:{i['stage'] if i['days'] else 'hoy'}": i
-                for i in items if i["days"] <= device.days
+                for i in items if i["stage"] == "anticipado" or i["days"] <= device.days
             }
             seen = set(device.notified)
             fresh = [item for token, item in current.items() if token not in seen]
             if not fresh:
                 db.rollback()
                 continue
-            device.notified, device.last_sent_on = list(current), day
+            # Acortar y volver a ampliar el plazo no debe repetir el aviso anticipado.
+            cutoff = (day + timedelta(days=expiries.NOTICE_DAYS)).isoformat()
+            previous = {token for token in seen if token.endswith(":anticipado") and token.split(":")[1] > cutoff}
+            device.notified, device.last_sent_on = sorted(previous.union(current)), day
             deliver(db, device, message(fresh), key, sender or send)

@@ -13,7 +13,9 @@
   const label = p => [p.name, p.presentation, p.barcode].filter(Boolean).join(' · ');
   const date = row => row.expires_on.split('-').reverse().join('/');
   const details = row => [row.lot && 'Lote ' + row.lot, row.location,
-    row.quantity && row.quantity.replace('.', ',') + ' ' + row.unit, row.notes].filter(Boolean).join(' · ');
+    row.quantity && row.quantity.replace('.', ',') + ' ' + row.unit,
+    row.notice_days && row.notice_days !== 30 && 'Aviso con ' + row.notice_days + (row.notice_days === 1 ? ' día' : ' días'),
+    row.notes].filter(Boolean).join(' · ');
   const description = row => [date(row), details(row)].filter(Boolean).join(' · ');
 
   function render(report) {
@@ -123,7 +125,7 @@
     find('details').open = Boolean(row && details(row));
     find('#location').readOnly = Boolean(row);
     if (row) {
-      for (const name of ['expires_on', 'lot', 'quantity', 'unit', 'notes', 'location']) {
+      for (const name of ['expires_on', 'lot', 'quantity', 'unit', 'notes', 'location', 'notice_days']) {
         form.elements[name].value = row[name] ?? '';
       }
     }
@@ -205,11 +207,11 @@
     try {
       const {items, today} = await read('/vencimientos?franja=alerts');
       if (!items.length) {
-        message.textContent = 'No hay vencidos ni vencimientos en los próximos 30 días.';
+        message.textContent = 'No hay vencimientos en aviso.';
         return;
       }
       const lines = ['Vencimientos · ' + today.split('-').reverse().join('/')];
-      for (const [title, overdue] of [['Vencidos', true], ['Hoy y próximos 30 días', false]]) {
+      for (const [title, overdue] of [['Vencidos', true], ['Hoy y próximos en aviso', false]]) {
         const group = items.filter(row => (row.days < 0) === overdue);
         lines.push('', title + ' (' + group.length + ')');
         for (const row of group) {

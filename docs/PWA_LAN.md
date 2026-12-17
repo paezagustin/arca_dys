@@ -7,7 +7,7 @@ estáticos. La app usa la red para todos los datos y formularios, sin caché off
 
 ## Avisos al celular
 
-Con la migración 0048 aplicada, `/sw.js` es público, tiene alcance raíz y solo
+Con la migración 0049 aplicada, `/sw.js` es público, tiene alcance raíz y solo
 atiende `push` y `notificationclick`. No intercepta pedidos ni almacena respuestas.
 La campana y la lista funcionan aun sin Web Push.
 
@@ -33,6 +33,8 @@ Cada cuenta admite hasta diez dispositivos. La activación en otra cuenta
 transfiere la suscripción del navegador.
 
 El worker revisa una vez por minuto de 9 a 21 (hora argentina, fin excluido).
+El plazo por lote determina cuándo entra en aviso. Si supera 30 días hay un aviso
+anticipado único por dispositivo, control y fecha, además del plazo del dispositivo.
 Agrupa novedades de 30, 7, hoy y vencido según el plazo elegido. Con 15 días
 la primera etapa empieza a los 15. Reserva el envío antes de contactar al
 proveedor. Una falla puede perder el aviso. Las pruebas manuales son independientes.

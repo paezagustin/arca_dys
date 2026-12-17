@@ -157,3 +157,45 @@ def test_offer_link(client, monkeypatch):
         post(client, payload(identifier, expires_on=(DAY + timedelta(days=n)).isoformat()))
     html = client.get(PAGE).text
     assert html.count('href="https://example.invalid/admin/catalog/product/42/change/"') == 2
+
+
+def test_custom_window_and_early_push_once(client, device, monkeypatch):
+    now = datetime(2026, 12, 31, 12, tzinfo=UTC)
+    monkeypatch.setattr(push, "utcnow", lambda: now)
+    monkeypatch.setattr(expiries, "utcnow", lambda: now)
+    product_id = product()
+    for days, notice in ((61, 60), (10, 3)):
+        post(client, payload(product_id, expires_on=(DAY + timedelta(days=days)).isoformat(), notice_days=notice))
+    messages = []
+
+    def sender(info, message, key):
+        messages.append(message)
+        return 201
+
+    push.process(sender)
+    assert not messages and not client.get(ROOT + "?franja=alerts").json()["items"]
+    now += timedelta(days=1)
+    report = client.get(ROOT + "?franja=alerts").json()
+    assert [r["days"] for r in report["items"]] == [60]
+    assert report["counts"]["later"] == report["counts"]["15"] == 1
+    assert "Avisos anticipados" in client.get(PAGE).text
+    push.process(sender)
+    assert messages[0]["title"] == "Aviso anticipado"
+    now += timedelta(days=1)
+    push.process(sender)
+    assert len(messages) == 1
+    post(client, {"version": 1, "notice_days": 30}, "/1/editar")
+    post(client, {"version": 1, "notice_days": 15}, "/2/editar")
+    push.process(sender)
+    assert len(messages) == 2
+    post(client, {"version": 2, "reason": "sold"}, "/2/cerrar")
+    post(client, {"version": 2, "notice_days": 90}, "/1/editar")
+    now += timedelta(days=1)
+    push.process(sender)
+    assert len(messages) == 2
+    now += timedelta(days=28)
+    push.process(sender)
+    assert len(messages) == 3 and "30 días" in messages[-1]["body"]
+    now += timedelta(days=1)
+    push.process(sender)
+    assert len(messages) == 3

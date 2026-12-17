@@ -211,3 +211,28 @@ def test_migrate_from_previous_and_back(scratch_database):  # noqa: F811
     with scratch_database.connect() as db:
         assert db.scalar(text("SELECT name FROM restock_products")) == "Harina"
         assert db.scalar(text("SELECT version_num FROM alembic_version")) == previous
+
+
+def test_notice_form_limits_and_reset(client, monkeypatch):
+    monkeypatch.setattr(expiries, "today", lambda: DAY)
+    identifier = product()
+    for bad in ("-1", "0", "366", "1.1", "abc"):
+        post(client, payload(identifier, notice_days=bad), status=422)
+    data = payload(identifier, expires_on="2027-02-01", notice_days=365)
+    row = post(client, data)["item"]
+    assert post(client, data)["item"] == row
+    assert row["notice_days"] == 365
+    edited = post(client, dict(version=1, notice_days=""), f"/{row['id']}/editar")["item"]
+    assert edited["notice_days"] is None and not client.get(ROOT + "?franja=alerts").json()["items"]
+    html = client.get(ROOT, headers={"accept": "text/html"}).text
+    assert 'name="notice_days"' in html and "Avisar con anticipación (días)" in html
+
+
+def test_migrate_notice_days(scratch_database):  # noqa: F811
+    migrate(scratch_database, "0048_push_subscriptions")
+    migrate(scratch_database, "0049_expiry_notice_days")
+    schema = inspect(scratch_database)
+    assert next(c["nullable"] for c in schema.get_columns("expiries") if c["name"] == "notice_days")
+    assert "ck_expiry_notice_days" in {c["name"] for c in schema.get_check_constraints("expiries")}
+    migrate(scratch_database, "0048_push_subscriptions", downgrade=True)
+    assert "notice_days" not in {c["name"] for c in inspect(scratch_database).get_columns("expiries")}
