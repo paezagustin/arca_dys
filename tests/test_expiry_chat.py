@@ -205,7 +205,9 @@ def test_expenses_access_and_retries(chat, monkeypatch):
     for args in (data, dict(data, clave="otro")):
         first = expense(register, args)
         assert first.status_code == 200
-        assert expense(register, args).json() == first.json()
+        assert first.json()["ya_registrado"] is False
+        again = expense(register, args).json()
+        assert again["ya_registrado"] is True and again["egreso"] == first.json()["egreso"]
     assert expense(register, dict(data, clave="otro", monto=42)).status_code == 422
     assert expense(listing, dict(desde="2026-01-01", hasta="2026-04-04")).status_code == 422
     assert expense(listing, dict(desde="2026-01-01", hasta="2026-04-03")).status_code == 200

@@ -51,8 +51,12 @@ def _register(db, channel, actor, args):
     identity = ["clave", args.clave] if args.clave else ["datos", values]
     key = uuid5(NAMESPACE_URL, json.dumps(["expense", channel, actor, identity], sort_keys=True, default=str))
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"expense:{key}", 0))))
+    existed = db.scalar(select(BusinessEntry.id).where(BusinessEntry.entry_key == str(key))) is not None
     row = business.save_entry(db, dict(values, entry_key=key), actor, origin="chat")
-    return {"egreso": _expense(row)}
+    if existed:
+        return {"egreso": _expense(row), "ya_registrado": True,
+                "mensaje": "Ya había un egreso idéntico. No se guardó otro. Si es un egreso distinto, repetí con una clave nueva."}
+    return {"egreso": _expense(row), "ya_registrado": False}
 
 
 def _listing(db, args):
