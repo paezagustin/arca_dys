@@ -247,7 +247,7 @@ def test_guest_manual_and_admin_only(client):
         for extra in ({"product_id": 2}, {"sale_price": 500}, {"factor": "0.0001"}):
             assert guest.post(new, json=dict(data, lines=[MANUAL | extra])).status_code == 422
         row = guest.get(url).context["lines"][0]
-        assert not row.sale_price and row.vat_pct == 0 and row.proposed == 18800
+        assert not row.sale_price and row.vat_pct == 21 and row.proposed == 22800
         version = str(row.version)
         review = url + "/aprobar"
         for route in (review, ROOT + "/fichas?q=abc", ROOT + "/fichas/1"):
@@ -291,7 +291,7 @@ def test_order_publication(client, monkeypatch, status):
         def reconcile(self, batch_id, operations):
             op, = operations
             assert op["expected_price_ars"] == 300 and op["expected_revision"] == "a"*64
-            assert op["new_price_ars"] == 18800
+            assert op["new_price_ars"] == 22800
             return {"results": [{"operation_id": op["operation_id"], "status": status}]}
 
     fake = Fake()
@@ -342,9 +342,10 @@ def test_approved_child_counts_until_another_proposal_overwrites_terms(client, m
     key = seed_presentations(product)["60"][0]
     url = client.post(ROOT + "/nuevo", json=manual_data()).json()["url"]
     parent = client.get(url).context["lines"][0]
-    child = client.post(url + "/1/duplicar", json={"version": str(parent.version)}).json()
+    assert client.post(url + "/1/duplicar", json={"version": str(parent.version)}).is_success
+    child = client.get(url).context["lines"][1]
     terms = dict(cost=100, factor=3, vat_included=True, markup=55, sale_unit="unidad")
-    assert client.post(url + "/2/propuesta", json=dict(terms, version=child["version"])).is_success
+    assert client.post(url + "/2/propuesta", json=dict(terms, version=str(child.version))).is_success
     row = client.get(url).context["lines"][1]
     review = dict(position=2, version=str(row.version), product_id=key, expected=300,
                   revision="a" * 64, unit="unidad")
