@@ -20,7 +20,7 @@ from app.core.mostral_pos import is_pos_path, private_transport_allowed
 from app.services.dys_catalog import configured_fetch, configured_product_fetch
 from app.api import expiry_chat, expiry_notices, invoice, mp, page, page_reports_statistics
 from app.api import access, business, dashboard, registers, credits, expiries, restock, settings as settings_routes
-from app.api import mostral_pos, mostral_pos_web, received_orders, supplier_price_review, supplier_prices
+from app.api import mostral_pos, mostral_pos_web, received_orders, supplier_price_review, supplier_prices, suppliers_hub
 from app.services.mostral_pos_access import AccessDenied
 from app.services.mostral_pos_cash import PosCashError
 
@@ -79,6 +79,7 @@ app.include_router(expiries.router)
 app.include_router(expiry_chat.router)
 app.include_router(mostral_pos.router)
 app.include_router(mostral_pos_web.router)
+app.include_router(suppliers_hub.router)
 app.include_router(supplier_prices.router)
 app.include_router(received_orders.router)
 app.include_router(supplier_price_review.router)

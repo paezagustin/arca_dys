@@ -11,6 +11,7 @@ from app.services.listings import business_today
 from app.services.restock import Conflict
 from app.utils.text import normalized
 from app.services import received_orders, supplier_current
+from app.services.supplier_hub import preselected_supplier
 from app.web import templates
 
 router = APIRouter(prefix="/precios-pedidos")
@@ -32,9 +33,10 @@ def run(action, *args):
 
 
 @router.get("/nuevo")
-def new(request: Request):
+def new(request: Request, proveedor: str | None = None, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request=request, name="received_orders.html",
-                                      context={"new": True, "today": business_today()})
+                                      context={"new": True, "today": business_today(),
+                                               "supplier": preselected_supplier(db, proveedor)})
 
 
 @router.post("/nuevo")

@@ -123,11 +123,14 @@ def _headers():
                   ReceivedOrder.order_date).join_from(ReceivedOrder, Supplier)
 
 
-def listing(db, page):
+def listing(db, page, supplier_id=None):
     statement = (_headers().add_columns(func.count(ReceivedOrderLine.position).label("products"))
                  .join(ReceivedOrderLine, ReceivedOrderLine.order_id == ReceivedOrder.id)
                  .group_by(ReceivedOrder.id, Supplier.name)
                  .order_by(ReceivedOrder.order_date.desc(), ReceivedOrder.saved_at.desc(), ReceivedOrder.id))
+    if supplier_id is not None:
+        statement = statement.where(ReceivedOrder.supplier_id == supplier_id).add_columns(
+            func.count(ReceivedOrderLine.proposed).label("pending"))
     return paginate(db, statement, page, scalars=False)
 
 

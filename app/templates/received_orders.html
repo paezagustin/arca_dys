@@ -44,8 +44,8 @@
 <form id="manual" method="post">
   <div class="card price-grid">
     <div class="field supplier-picker" data-supplier-picker>
-      <label for="supplier-search">Proveedor</label><input type="hidden" name="supplier_id">
-      <input id="supplier-search" required type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
+      <label for="supplier-search">Proveedor</label><input type="hidden" name="supplier_id" value="{{ supplier.id if supplier else '' }}">
+      <input id="supplier-search" value="{{ supplier.name if supplier else '' }}" required type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
              aria-controls="supplier-options" autocomplete="off" maxlength="150" placeholder="Buscar proveedor…">
       <ul id="supplier-options" role="listbox" hidden></ul><span class="sr-only" data-supplier-status role="status"></span>
     </div>

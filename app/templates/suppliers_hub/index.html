@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Proveedores{% endblock %}
+{% block content %}
+<div class="page-head business-heading"><h1>Proveedores</h1></div>
+<section class="card">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Pedidos y cambios por proveedor">
+    <table>
+      <thead><tr><th>Proveedor</th><th>Actualiza</th><th>Pedidos con propuestas</th><th>Cambios pendientes</th>
+        <th>Última lista</th><th>Último intento</th><th>Último éxito</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        {% set url = '/proveedores/' ~ row.supplier.id %}
+        <tr>
+          <th scope="row" class="wrap"><a href="{{ url }}">{{ row.supplier.name }}</a></th>
+          <td>{{ row.mode }}</td>
+          <td><a href="{{ url }}?pestana=pedidos">{{ row.pending_orders }}</a></td>
+          <td><a href="{{ url }}?pestana=cambios">{{ row.changes }}</a></td>
+          <td>{{ row.latest.list_date|local_date if row.latest else '—' }}</td>
+          <td>{% if row.attempt %}<a href="/listas-de-proveedores/descargas?intento={{ row.attempt.id }}">{{ row.attempt.attempted_at|local_date }}</a>{% else %}—{% endif %}</td>
+          <td>{{ row.success|local_date if row.success else '—' }}</td>
+        </tr>
+      {% else %}<tr><td colspan="7" class="empty">No hay proveedores activos con listas o pedidos.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

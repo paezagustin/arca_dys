@@ -1,5 +1,18 @@
 # Listas de proveedores
 
+## Pedidos y cambios por proveedor
+
+En **Proveedores**, con cuenta administradora, elegí un proveedor activo con listas
+o pedidos. **Actualiza** indica si tiene descargas registradas, solo cargas manuales
+o únicamente pedidos. El contador de pedidos cuenta cada pedido una vez, aunque
+tenga varias propuestas sin aprobar.
+
+Si hay cambios pendientes se abre **Cambios de precio**. Se toma la última carga
+no rechazada y se muestran enlaces por lote si la descarga tiene varias partes.
+Las candidatas sin vincular son filas pendientes sin equivalencia a la fecha de lista.
+La aprobación sigue siendo manual. En **Pedidos** podés abrir la planilla o cargar
+lo recibido con el proveedor ya seleccionado.
+
 Ingresá con una cuenta administradora y abrí **Listas de proveedores → Subir lista**. Buscá un proveedor activo, indicá la fecha de la lista, elegí el archivo
 y pulsá **Guardar**. Podés registrar su origen, por ejemplo el correo del que
 provino. Guardar valida y registra el lote para revisión.

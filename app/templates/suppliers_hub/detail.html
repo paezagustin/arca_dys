@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% from "supplier_prices/components.html" import batch_status %}
+{% block title %}{{ supplier.name }} · Proveedores{% endblock %}
+{% block content %}
+{{ breadcrumb([('Proveedores', '/proveedores'), (supplier.name, none)]) }}
+<h1 class="wrap">{{ supplier.name }}</h1>
+<p>{{ summary.mode }}{% if not supplier.active %} · Archivado{% endif %}
+  · Pedidos con propuestas sin aprobar ({{ summary.pending_orders }}) · Cambios pendientes ({{ summary.changes }})</p>
+<nav class="actions" aria-label="Secciones del proveedor">
+  {% for key, label in [('pedidos', 'Pedidos'), ('cambios', 'Cambios de precio')] %}
+    <a href="?pestana={{ key }}" class="button{% if tab != key %} quiet{% endif %}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if tab == 'pedidos' %}
+  {% if supplier.active %}
+  <div class="actions">
+    <a class="button" href="/precios-pedidos/nuevo?proveedor={{ supplier.id }}">Cargar lo que llegó</a>
+    {% if summary.latest %}
+      <a class="button quiet" href="/listas-de-proveedores/{{ summary.latest.id }}/pedido">Cargar pedido desde la lista</a>
+    {% endif %}
+  </div>
+  {% endif %}
+  <section class="card">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Pedidos del proveedor">
+      <table>
+        <thead><tr><th>Número</th><th>Fecha</th><th>Productos</th><th>Propuestas pendientes</th><th>Planilla</th></tr></thead>
+        <tbody>
+        {% for row in orders.items %}
+          <tr><th scope="row">{{ row.number or 'Sin número' }}</th><td>{{ row.order_date|local_date }}</td>
+            <td>{{ row.products }}</td><td>{{ row.pending }}</td><td><a href="/precios-pedidos/{{ row.id }}">Abrir planilla</a></td></tr>
+        {% else %}<tr><td colspan="5" class="empty">Todavía no hay pedidos.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ pager(orders) }}
+  </section>
+{% else %}
+  <div class="actions">
+    {% if supplier.active %}<a class="button" href="/listas-de-proveedores/nueva?proveedor={{ supplier.id }}">Subir lista</a>{% endif %}
+    <a class="button quiet" href="/listas-de-proveedores/descargas">Descargas</a>
+  </div>
+  {% if supplier.active %}
+  <section class="card">
+    {% if summary.latest %}
+      <h2>Última lista · {{ summary.latest.list_date|local_date }}</h2>
+      {% for batch, changed, unlinked in parts %}
+        {% set url = '/listas-de-proveedores/' ~ batch.id %}
+        {% if parts|length > 1 %}<h3 class="wrap"><a href="{{ url }}">{{ batch.filename }}</a></h3>{% endif %}
+        <p>{{ changed }} {{ 'precio cambió' if changed == 1 else 'precios cambiaron' }} · <a href="{{ url }}/precios?estado=cambios">Revisar precios</a></p>
+        <p>{{ unlinked }} {{ 'candidata' if unlinked == 1 else 'candidatas' }} sin vincular · <a href="{{ url }}/vincular">Vincular en lote</a></p>
+      {% endfor %}
+    {% else %}<p>No hay una lista vigente.</p>{% endif %}
+  </section>
+  {% endif %}
+  <section class="card">
+    <h2>Historial de listas</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Historial de listas">
+      <table>
+        <thead><tr><th>Fecha de lista</th><th>Carga</th><th>Archivo</th><th>Estado</th></tr></thead>
+        <tbody>
+        {% for batch in batches.items %}
+          <tr><td>{{ batch.list_date|local_date }}</td><td>{{ batch.uploaded_at|local_date }}</td>
+            <td class="wrap"><a href="/listas-de-proveedores/{{ batch.id }}">{{ batch.filename }}</a></td>
+            <td>{{ batch_status(batch.state) }}</td></tr>
+        {% else %}<tr><td colspan="4" class="empty">Todavía no hay listas.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ pager(batches) }}
+  </section>
+{% endif %}
+{% endblock %}

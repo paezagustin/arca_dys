@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="{{ asset_url('app.css') }}"><script src="{{ asset_url('notifications.js') }}" defer></script><script src="{{ asset_url('app.js') }}" defer></script><script src="{{ asset_url('reports.js') }}" defer></script>{% block head_extra %}{% endblock %}
 {% set path = request.url.path %}
 {% set billing = path.startswith('/ARCA') or path.startswith('/page/invoice') or path == '/page/billing-requests' %}
-{% set operational = billing or path.startswith(('/business', '/dashboard', '/salaries', '/fiados', '/faltantes', '/precios-pedidos', '/vencimientos', '/caja-mostral', '/listas-de-proveedores')) %}
+{% set operational = billing or path.startswith(('/business', '/dashboard', '/salaries', '/fiados', '/faltantes', '/precios-pedidos', '/vencimientos', '/caja-mostral', '/proveedores', '/listas-de-proveedores')) %}
 {% set admin = request.state.user is defined and request.state.user.role == 'admin' %}
 {% set links = [('/page/invoice','Facturación'),('/business','Gestión'),('/dashboard','Resumen'),('/salaries','Sueldos'),('/fiados','Fiados'),('/faltantes','Faltantes'),('/precios-pedidos','Precios de pedidos')] %}
 {% if request.state.user is defined and request.state.user.id is not none and request.state.user.role in ('admin', 'operator') %}
@@ -14,7 +14,7 @@
 {% endif %}
 </head>
 {% if admin %}
-{% set links = links[:1] + [('/page/payments','Cobros MP')] + links[1:] + [('/listas-de-proveedores','Listas de proveedores'),('/caja-mostral','Caja Mostral'),('/page/reports-stadistics','Auditoría'),('/settings','Configuración'),('/settings/mp','Conexión MP')] %}
+{% set links = links[:1] + [('/page/payments','Cobros MP')] + links[1:] + [('/proveedores','Proveedores'),('/listas-de-proveedores','Listas de proveedores'),('/caja-mostral','Caja Mostral'),('/page/reports-stadistics','Auditoría'),('/settings','Configuración'),('/settings/mp','Conexión MP')] %}
 {% if request.app.state.integrations_mode == 'mock' %}{% set links = links + [('/dev','Pruebas')] %}{% endif %}
 {% endif %}
 <body{% if operational %} class="operational"{% endif %}>

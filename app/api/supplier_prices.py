@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, 
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, aliased, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.access import require_admin
 from app.core.database import get_db
@@ -22,6 +22,7 @@ from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
 from app.services import dys_drafts, dys_prices, received_orders, supplier_orders
 from app.services import supplier_bulk_links, supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
+from app.services.supplier_hub import _last_downloads, preselected_supplier
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
 from app.web import templates
@@ -48,30 +49,6 @@ class MarkupForm(BaseModel):
     revision_id: int = Field(ge=1, le=2147483647)
     product_version: str = Field(max_length=10)
     markup_id: int = Field(default=0, ge=0, le=9223372036854775807)
-
-
-def _last_downloads(db):
-    completed = aliased(SupplierPriceDownload)
-    last_success = (select(completed.finished_at)
-                    .where(completed.supplier_id == SupplierPriceDownload.supplier_id, completed.state.in_(SUCCESS))
-                    .order_by(completed.id.desc()).limit(1).scalar_subquery())
-    records = db.execute(
-        select(SupplierPriceDownload, Supplier, last_success)
-        .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
-        .distinct(SupplierPriceDownload.supplier_id)
-        .order_by(SupplierPriceDownload.supplier_id, SupplierPriceDownload.id.desc())
-    ).all()
-    for attempt, supplier, success in records:
-        changed = 0
-        batch_id = None
-        if supplier.active and supplier_costs.is_be_natural(supplier):
-            batch = db.scalar(select(SupplierPriceBatch).where(
-                SupplierPriceBatch.supplier_id == supplier.id, SupplierPriceBatch.state != "rejected",
-            ).order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()).limit(1))
-            if batch:
-                batch_id = batch.id
-                changed = len(supplier_price_review.changed_lines(db, batch))
-        yield attempt, supplier.name, success, batch_id, changed
 
 
 @router.get("")
@@ -120,8 +97,8 @@ def upload_form(request, list_date, origin="", supplier=None, error=None, status
 
 
 @router.get("/nueva")
-def new_list(request: Request):
-    return upload_form(request, business_today())
+def new_list(request: Request, proveedor: str | None = None, db: Session = Depends(get_db)):
+    return upload_form(request, business_today(), supplier=preselected_supplier(db, proveedor))
 
 
 @router.post("/nueva")

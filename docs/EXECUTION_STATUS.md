@@ -1,5 +1,13 @@
 # Estado de ejecución
 
+## 18/12/2026 · Proveedores, paso 2
+
+Se agregó /proveedores con pestañas, contadores por proveedor y preselección en
+las altas. Se reutilizan las aprobaciones existentes. Pruebas de integración en
+tests/test_suppliers_hub.py pendientes de ejecución en Docker por el supervisor.
+Compilación Python y renderizado Jinja con datos ficticios correctos.
+Sin verificación visual en navegador.
+
 ## 18/12/2026 · Listas y pedidos, paso 1
 
 Se incorporó la lectura de costos aprobados y recargos vigentes por ficha
