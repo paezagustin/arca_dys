@@ -1,5 +1,12 @@
 # Roadmap y condiciones de salida
 
+## 18/12/2026 · Catálogo de DYS sincronizado solo
+
+El worker repite cada 15 minutos la sincronización incremental del catálogo
+(y la completa semanal). Antes la copia sólo se renovaba con «Sincronizar
+catálogo» y Vencimientos podía no encontrar fichas nuevas o renombradas.
+`DYS_CATALOG_SYNC_MINUTES=0` la apaga. Un fallo conserva la copia anterior.
+
 ## 2026-12-18 · Configuración de precios por proveedor, paso 3
 
 Ficha administrativa con modo, horario, IVA, recargo y notas. La migración

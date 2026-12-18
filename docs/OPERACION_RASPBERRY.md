@@ -572,6 +572,10 @@ Con FastAPI creado desde la imagen ARM64 publicada, comprobar `/health`,
 las rutas privadas de Faltantes, la conectividad y el alcance de la API al
 servicio interno. Hacer la primera carga con **Sincronizar catálogo** o con
 `dc exec -T fastapi python -m app.manage sync-restock-catalog --full`.
-Contrastar los conteos por estado y la fecha de sincronización. Repetir una
+Contrastar los conteos por estado y la fecha de sincronización.
+Desde el 18/12/2026 el worker repite la sincronización solo cada 15 minutos
+(primera lectura un minuto después de arrancar). Se cambia con
+`DYS_CATALOG_SYNC_MINUTES` (0 la apaga). El último éxito o error se ve en
+Faltantes → Productos; un fallo conserva la copia y se reintenta en la próxima vuelta. Repetir una
 lectura completa para verificar que las fichas conservan su ID y versión en
 ausencia de cambios. Los productos locales se comprueban en el ensayo aislado.

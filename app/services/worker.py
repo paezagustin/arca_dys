@@ -2,7 +2,7 @@
 import logging
 from time import monotonic
 
-from app.services import expiry_push, supplier_price_publication
+from app.services import catalog_autosync, expiry_push, supplier_price_publication
 from app.services.mp_inbox import MPInbox
 from app.services.billing import BillingService
 
@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 def worker(stop):
     inbox, billing = MPInbox(), BillingService()
     next_push = 0
+    catalog = catalog_autosync.Scheduler()
 
     def push():
         nonlocal next_push
@@ -24,6 +25,7 @@ def worker(stop):
         for name, operation in [
             ("mp", inbox.process_one), ("billing", billing.process_one_queued),
             ("dys_prices", supplier_price_publication.process_one), ("expiry_push", push),
+            ("dys_catalog", catalog),
         ]:
             if stop.is_set():
                 return
