@@ -12,6 +12,7 @@ SAMPLE = TITLE + """,WhatsApp,,,
 ,FRUTOS,,,
 ,HARINA  DE PÍSTACHO,,,
 ,1 kg,,,$ 1.534
+,10 kg,,,Consultar
 ,Caja x 10 de 1 kg,,,"$ 20.488,50"
 ,"TOPPING, MATE",,,$ 4.311
 """

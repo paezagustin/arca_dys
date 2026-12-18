@@ -10,6 +10,7 @@ import unicodedata
 from app.services.supplier_price_format import DownloadProblem, HEADER, MAX_FILE_BYTES, MAX_ROWS, PRICE_LIMIT
 
 MIN_ROWS = 200
+UNPRICED = {"consultar", "a consultar", "sin stock", "agotado"}
 DATE = re.compile(r"\bVigente al (\d{2}/\d{2}/\d{4})\b", re.I)
 PRICE = re.compile(r"\$?\s*((?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{1,2})?)")
 PACK = re.compile(r"^(?:\d|x\s*\d|unidad(?:es)?\b|(?:caja|pack|bolsa|bulto|bolsón|pote|frasco|paquete)\s+x(?=\s|\d|$))", re.I)
@@ -58,6 +59,9 @@ def _convert(content):
             continue
         if price.casefold() in {"precio", "precios", "precio sin iva"}:
             product = None
+            continue
+        if price.casefold() in UNPRICED:
+            # Presentación sin precio publicado: no entra al lote y el producto sigue vigente.
             continue
         if not price:
             # De una secuencia categoría / producto sólo queda el último título.
