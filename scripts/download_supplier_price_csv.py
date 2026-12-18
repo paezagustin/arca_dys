@@ -1,5 +1,7 @@
 """Punto de entrada para cron dentro del contenedor Linux de ARCA DYS."""
+from concurrent.futures import Future
 import signal
+from threading import Thread
 import sys
 
 from app.services.supplier_price_download import (
@@ -13,11 +15,26 @@ def _deadline(signum, frame):
     raise DownloadProblem("download_error", "La descarga superó el tiempo máximo de espera.")
 
 
-def fetch_with_deadline(settings):
+def fetch_with_deadline(settings, fetch=fetch_csv):
+    if not hasattr(signal, "SIGALRM"):
+        # Windows no ofrece ITIMER_REAL. El hilo sólo descarga, nunca escribe el lote.
+        result = Future()
+
+        def worker():
+            try:
+                result.set_result(fetch(settings))
+            except Exception as exc:
+                result.set_exception(exc)
+
+        Thread(target=worker, daemon=True).start()
+        try:
+            return result.result(timeout=DOWNLOAD_SECONDS)
+        except TimeoutError:
+            _deadline(None, None)
     previous = signal.signal(signal.SIGALRM, _deadline)
     signal.setitimer(signal.ITIMER_REAL, DOWNLOAD_SECONDS)
     try:
-        return fetch_csv(settings)
+        return fetch(settings)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)

@@ -77,7 +77,7 @@ def fetch_csv(settings):
         raise DownloadProblem("download_error", "No se pudo descargar el CSV. Revisá la conexión con el proveedor.") from None
 
 
-def _read_response(response):
+def read_csv_body(response):
     status = response.status_code
     location = response.headers.get("Location", "").lower().split("?", 1)[0]
     if status in (401, 403) or (300 <= status < 400 and "login" in location):
@@ -104,6 +104,13 @@ def _read_response(response):
         raise DownloadProblem("format_changed", "El proveedor respondió con una página en lugar del CSV.")
     if not content:
         raise DownloadProblem("format_changed", "El proveedor devolvió un archivo vacío.")
+    return bytes(content)
+
+
+def _read_response(response):
+    content = read_csv_body(response)
+    if content is None:
+        return None
     raw_date = response.headers.get("X-List-Date", "")
     try:
         list_date = date.fromisoformat(raw_date)
