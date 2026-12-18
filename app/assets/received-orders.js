@@ -190,6 +190,27 @@
       clearTimeout(row.timer);
       row.timer = setTimeout(() => remember(row), 250);
     };
+    const paste = manual.querySelector('[data-paste]');
+    paste.querySelector('[data-paste-load]').onclick = () => {
+      const status = paste.querySelector('[data-paste-status]');
+      const {rows: pasted, errors} = window.parsePastedOrder(manual.elements.pasted.value);
+      const blank = row => !field(row,'name').value.trim() && !field(row,'code').value.trim() && !field(row,'cost').value.trim();
+      [...rows.children].filter(blank).forEach(row => { if (rows.children.length > 1 || pasted.length) row.remove(); });
+      let added = 0;
+      for (const item of pasted) {
+        if (rows.children.length >= 1000) break;
+        add();
+        const row = rows.lastElementChild;
+        for (const key of ['name','code','quantity','cost']) field(row, key).value = item[key];
+        calculate(row.querySelector('[data-calc]'));
+        remember(row);
+        added++;
+      }
+      if (!rows.children.length) add();
+      status.textContent = (added ? 'Agregamos ' + added + (added === 1 ? ' producto' : ' productos') +
+        '. Revisá cuántos salen del bulto, el IVA y el precio de cada uno. ' : '') + errors.join(' ');
+      if (added) manual.elements.pasted.value = '';
+    };
     manual.elements.supplier_id.onchange = changeSupplier;
     manual.elements.order_date.onchange = () => [...rows.children].forEach(remember);
   }

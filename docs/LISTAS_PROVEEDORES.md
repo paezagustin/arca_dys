@@ -491,6 +491,20 @@ proveedor y número pide confirmación si hay propuestas pendientes.
 En **Precios de pedidos** se ven los costos sin cuenta. **Cargar lo que llegó**
 crea un pedido sin reemplazar otro.
 
+### Pegar la tabla de una factura
+
+Para facturas que llegan por correo o WhatsApp, en **Cargar lo que llegó** abrí
+**Pegar la tabla de la factura**, pegá las filas copiadas de la planilla, el PDF
+o el mensaje y pulsá **Agregar estas filas**. Se reconocen los encabezados
+Producto/Descripción/Detalle, Código, Cantidad y Precio/Costo/P. Unit., separados
+por tabulación, punto y coma o barra. Sin encabezado se lee Producto, Cantidad y
+Precio (con Código al principio si hay cuatro columnas). Las columnas Importe o
+Total y las filas Subtotal/Total se ignoran. Los importes aceptan `$`, punto de
+miles y coma decimal. El precio es el costo por bulto. Las filas se agregan al
+formulario sin guardar: revisá cuántos salen del bulto, IVA y precio, y pulsá
+**Guardar pedido**. Un precio ilegible queda vacío y se avisa.
+`node --test tests/order-paste.cjs` prueba el lector.
+
 Al cargar desde lista se usa el recargo vigente a la fecha de esa lista.
 La equivalencia sin ajuste de IVA deja 0 % y la casilla de IVA incluido sin
 marcar. Sin equivalencia se propone el IVA del proveedor.

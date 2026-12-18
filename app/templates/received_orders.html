@@ -4,6 +4,7 @@
 {% block head_extra %}
 <link rel="stylesheet" href="{{ asset_url('bulk-links.css') }}">
 <link rel="stylesheet" href="{{ asset_url('received-orders.css') }}">
+<script defer src="{{ asset_url('order-paste.js') }}"></script>
 <script defer src="{{ asset_url('received-orders.js') }}"></script>
 {% endblock %}
 {% block content %}
@@ -64,6 +65,15 @@
       <button type="button" class="quiet" data-remove>Quitar del formulario</button>
     </section>
   </template>
+  <details class="card" data-paste>
+    <summary>Pegar la tabla de la factura</summary>
+    <label>Copiá las filas de la factura (planilla, PDF o mensaje) con su encabezado y pegalas acá
+      <textarea name="pasted" rows="6" maxlength="400000" placeholder="Código;Producto;Cantidad;Precio unitario"></textarea>
+    </label>
+    <p>Se reconocen Producto o Descripción, Código, Cantidad y Precio o Costo unitario, separados por tabulación, punto y coma o barra. Sin encabezado: Producto, Cantidad y Precio. El precio es el costo por bulto de la factura.</p>
+    <p role="status" data-paste-status></p>
+    <button type="button" data-paste-load>Agregar estas filas</button>
+  </details>
   <div id="rows"></div>
   <button type="button" class="quiet" data-add>Agregar producto</button>
   <p role="alert"></p>
