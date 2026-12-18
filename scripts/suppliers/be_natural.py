@@ -12,7 +12,7 @@ from app.services.supplier_price_format import DownloadProblem, HEADER, MAX_FILE
 MIN_ROWS = 200
 DATE = re.compile(r"\bVigente al (\d{2}/\d{2}/\d{4})\b", re.I)
 PRICE = re.compile(r"\$?\s*((?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{1,2})?)")
-PACK = re.compile(r"^(?:\d|x\s*\d|unidad(?:es)?\b|(?:caja|pack|bolsa|bulto|bolsón|pote|frasco|paquete)\s+x\b)", re.I)
+PACK = re.compile(r"^(?:\d|x\s*\d|unidad(?:es)?\b|(?:caja|pack|bolsa|bulto|bolsón|pote|frasco|paquete)\s+x(?=\s|\d|$))", re.I)
 
 
 def _slug(value):
@@ -54,6 +54,9 @@ def _convert(content):
         label, price = " ".join(cells[1].split()), cells[4].strip()
         if match := DATE.search(label):
             day = datetime.strptime(match[1], "%d/%m/%Y").date()
+            product = None
+            continue
+        if price.casefold() in {"precio", "precios", "precio sin iva"}:
             product = None
             continue
         if not price:

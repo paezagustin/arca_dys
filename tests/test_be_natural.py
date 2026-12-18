@@ -8,6 +8,7 @@ from scripts.suppliers import be_natural
 
 TITLE = ",Vigente al 02/12/2026 · sin IVA,,,\n"
 SAMPLE = TITLE + """,WhatsApp,,,
+,Presentación,,,Precio
 ,FRUTOS,,,
 ,HARINA  DE PÍSTACHO,,,
 ,1 kg,,,$ 1.534
