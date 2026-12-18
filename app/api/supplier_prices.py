@@ -55,12 +55,23 @@ def _last_downloads(db):
     last_success = (select(completed.finished_at)
                     .where(completed.supplier_id == SupplierPriceDownload.supplier_id, completed.state.in_(SUCCESS))
                     .order_by(completed.id.desc()).limit(1).scalar_subquery())
-    return db.execute(
-        select(SupplierPriceDownload, Supplier.name, last_success)
+    records = db.execute(
+        select(SupplierPriceDownload, Supplier, last_success)
         .join(Supplier, Supplier.id == SupplierPriceDownload.supplier_id)
         .distinct(SupplierPriceDownload.supplier_id)
         .order_by(SupplierPriceDownload.supplier_id, SupplierPriceDownload.id.desc())
     ).all()
+    for attempt, supplier, success in records:
+        changed = 0
+        batch_id = None
+        if supplier.active and supplier_costs.is_be_natural(supplier):
+            batch = db.scalar(select(SupplierPriceBatch).where(
+                SupplierPriceBatch.supplier_id == supplier.id, SupplierPriceBatch.state != "rejected",
+            ).order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()).limit(1))
+            if batch:
+                batch_id = batch.id
+                changed = len(supplier_price_review.changed_lines(db, batch))
+        yield attempt, supplier.name, success, batch_id, changed
 
 
 @router.get("")
@@ -74,7 +85,7 @@ def history(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session
                  .order_by(SupplierPriceBatch.uploaded_at.desc(), SupplierPriceBatch.id.desc()))
     return templates.TemplateResponse(request=request, name="supplier_prices/history.html",
                                       context={"batches": paginate(db, statement, page, scalars=False),
-                                               "latest": _last_downloads(db), "successful_states": SUCCESS})
+                                               "latest": list(_last_downloads(db)), "successful_states": SUCCESS})
 
 
 @router.get("/descargas")
@@ -87,7 +98,7 @@ def downloads_history(request: Request, intento: Annotated[int | None, Query(ge=
         statement = statement.where(SupplierPriceDownload.id == intento)
     return templates.TemplateResponse(request=request, name="supplier_prices/downloads.html",
                                       context={"intento": intento, "downloads": paginate(db, statement, page, scalars=False),
-                                               "latest": _last_downloads(db), "successful_states": SUCCESS})
+                                               "latest": list(_last_downloads(db)), "successful_states": SUCCESS})
 
 
 @router.get("/descargas/{attempt_id}/xls")

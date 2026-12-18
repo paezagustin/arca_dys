@@ -128,6 +128,17 @@ def deliver(db, device, payload, key, sender):
     return success
 
 
+def notify_admins(payload):
+    if not (key := private_key()):
+        return
+    with SessionLocal() as db:
+        admins = select(Device).where(Device.user_id.in_(select(User.id).where(User.role == "admin")))
+        for identifier in list(db.scalars(admins.with_only_columns(Device.id))):
+            device = db.scalar(admins.where(Device.id == identifier).with_for_update())
+            if device:
+                deliver(db, device, payload, key, send)
+
+
 def message(items):
     late = sum(i["days"] < 0 for i in items)
     count = len(items)

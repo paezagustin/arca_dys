@@ -86,15 +86,44 @@ def register(db, config, attempt, raw):
         attempt.message += f" Vigente al {day:%d/%m/%Y} con cambios. Se usó {effective:%d/%m/%Y}."
 
 
+def notify(batch_id):
+    from app.services import expiry_push, supplier_price_review
+
+    with SessionLocal() as db:
+        batch = db.get(SupplierPriceBatch, batch_id)
+        count = len(supplier_price_review.changed_lines(db, batch))
+    if count:
+        expiry_push.notify_admins({
+            "title": "Be Natural",
+            "body": f"Be Natural cambió {count} precios. Revisalos en ARCA." if count > 1 else
+                    "Be Natural cambió 1 precio. Revisalo en ARCA.",
+            "batch": str(batch_id),
+        })
+
+
 def main():
+    new_batch = None
+
+    def save(db, config, attempt, raw):
+        nonlocal new_batch
+        register(db, config, attempt, raw)
+        if attempt.state == "imported":
+            new_batch = attempt.batch_id
+
     try:
-        state = run_download(settings(), fetch=lambda config: fetch_with_deadline(config, download), register=register)
+        state = run_download(settings(), fetch=lambda config: fetch_with_deadline(config, download), register=save)
     except DownloadConfiguration as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except Exception:
         print("No se pudo registrar la lista de Be Natural.", file=sys.stderr)
         return 1
+    # Sólo quien insertó el SHA nuevo llega acá, después del commit.
+    if new_batch:
+        try:
+            notify(new_batch)
+        except Exception:
+            print("Lote guardado. No se pudo completar el aviso.", file=sys.stderr)
     print(f"Be Natural · {state}", file=sys.stderr)
     return 0 if state in (*SUCCESS, "busy") else 1
 

@@ -22,7 +22,7 @@ from app.services.restock import Conflict
 from app.web import templates
 
 router = APIRouter(prefix="/listas-de-proveedores", dependencies=[Depends(require_admin)])
-State = Literal["todas", "pendientes", "aprobadas", "descartadas", "observaciones", "ausentes"]
+State = Literal["todas", "pendientes", "cambios", "aprobadas", "descartadas", "observaciones", "ausentes"]
 Line = Annotated[int, Path(ge=1, le=2147483647)]
 SELECTION = re.compile(r"([1-9][0-9]{0,9}):([a-f0-9]{64})")
 
