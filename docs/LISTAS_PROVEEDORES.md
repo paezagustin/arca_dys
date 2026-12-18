@@ -500,7 +500,9 @@ Producto/Descripción/Detalle, Código, Cantidad y Precio/Costo/P. Unit., separa
 por tabulación, punto y coma o barra. Sin encabezado se lee Producto, Cantidad y
 Precio (con Código al principio si hay cuatro columnas). Las columnas Importe o
 Total y las filas Subtotal/Total se ignoran. Los importes aceptan `$`, punto de
-miles y coma decimal. El precio es el costo por bulto. Las filas se agregan al
+miles y coma decimal; los centavos se redondean hacia arriba al peso entero. El
+precio es el costo por bulto. La planilla muestra los importes intermedios sin
+centavos, redondeados hacia arriba. Las filas se agregan al
 formulario sin guardar: revisá cuántos salen del bulto, IVA y precio, y pulsá
 **Guardar pedido**. Un precio ilegible queda vacío y se avisa.
 `node --test tests/order-paste.cjs` prueba el lector.

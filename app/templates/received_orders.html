@@ -25,7 +25,7 @@
 {% if new %}
 <template id="calculation">
   <div class="price-grid">
-    <label>Costo por bulto ($)<input name="cost" required inputmode="decimal" maxlength="19" placeholder="0,00"></label>
+    <label>Costo por bulto ($)<input name="cost" required inputmode="decimal" maxlength="19" placeholder="0"></label>
     <label class="choice"><input type="checkbox" name="vat_included"{% if defaults.vat_included %} checked{% endif %}>El costo ya incluye IVA</label>
     <label>IVA (%)<input name="vat_pct" required inputmode="decimal" value="{{ defaults.vat_pct }}" maxlength="8"></label>
     <div>Costo + IVA<output data-gross></output></div>
@@ -70,7 +70,7 @@
     <label>Copiá las filas de la factura (planilla, PDF o mensaje) con su encabezado y pegalas acá
       <textarea name="pasted" rows="6" maxlength="400000" placeholder="Código;Producto;Cantidad;Precio unitario"></textarea>
     </label>
-    <p>Se reconocen Producto o Descripción, Código, Cantidad y Precio o Costo unitario, separados por tabulación, punto y coma o barra. Sin encabezado: Producto, Cantidad y Precio. El precio es el costo por bulto de la factura.</p>
+    <p>Se reconocen Producto o Descripción, Código, Cantidad y Precio o Costo unitario, separados por tabulación, punto y coma o barra. Sin encabezado: Producto, Cantidad y Precio. El precio es el costo por bulto de la factura; los centavos se redondean hacia arriba.</p>
     <p role="status" data-paste-status></p>
     <button type="button" data-paste-load>Agregar estas filas</button>
   </details>

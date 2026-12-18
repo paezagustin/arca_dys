@@ -17,7 +17,8 @@
   }
 
   // «$ 1.234,56», «1234,5», «1,234.56» o «1234.56» -> «1234,56». Devuelve '' si no es un número.
-  function number(text, places) {
+  // Con up, los centavos se redondean hacia arriba al peso entero: el sistema no usa centavos.
+  function number(text, places, up = false) {
     let value = String(text || '').replace(/[$\s\u00a0]/g, '').replace(/^ARS/i, '');
     if (!value) return '';
     const comma = value.lastIndexOf(','), dot = value.lastIndexOf('.');
@@ -35,6 +36,7 @@
     whole = whole.replace(/^0+(?=\d)/, '');
     fraction = fraction.replace(/0+$/, '');
     if (fraction.length > places) return '';
+    if (up) return fraction ? String(BigInt(whole) + 1n) : whole;
     return fraction ? whole + ',' + fraction : whole;
   }
 
@@ -86,7 +88,7 @@
       const name = get('name').replace(/\s+/g, ' ').slice(0, 500);
       if (!name || /^(sub)?total\b/i.test(label(name))) continue;
       const row = {name, code: get('code').slice(0, 120), quantity: number(get('quantity'), 3) || '1',
-                   cost: number(get('cost'), 2)};
+                   cost: number(get('cost'), 2, true)};
       if (!row.cost || row.cost === '0') errors.push('Fila ' + (i + 1) + ': revisá el precio de «' + name + '».');
       if (rows.length >= MAX_ROWS) { errors.push('Se cargan hasta ' + MAX_ROWS + ' productos por pedido.'); break; }
       rows.push(row);

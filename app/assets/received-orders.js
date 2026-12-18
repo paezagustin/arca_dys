@@ -8,7 +8,6 @@
   const compact = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS', maximumFractionDigits:0});
   const finalValue = input => input.value.replaceAll('.', '');
   const grouped = value => value.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  const money = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS'});
 
   async function request(url, body) {
     const res = await fetch(url, body ? {
@@ -42,7 +41,8 @@
     const denominator = divisor * 1000000n;
     function show(selector, n, d) {
       for (const el of box.querySelectorAll(selector)) {
-        el.textContent = n && d ? (manual ? money : compact).format(Number((n*100n+d/2n)/d)/100) : '—';
+        // Sin centavos: los importes intermedios se muestran redondeados hacia arriba al peso.
+        el.textContent = n && d ? compact.format(Number((n + d - 1n) / d)) : '—';
       }
     }
     show('[data-cost]', cost, 100n);
@@ -236,7 +236,7 @@
       if (current !== row.review) return;
       const {name,presentation,unit,expected,revision} = data;
       Object.assign(current, {product_id:Number(id),unit,expected,revision});
-      live.textContent = 'Dulce y Salado · ' + name + ' ' + presentation + ' · ' + money.format(expected) + ' por ' + unit;
+      live.textContent = 'Dulce y Salado · ' + name + ' ' + presentation + ' · ' + compact.format(expected) + ' por ' + unit;
       if (unit.toLowerCase() !== d.unit.trim().toLowerCase())
         warning.textContent = 'Atención: la ficha dice ' + unit + ' y acá se vende por ' + d.unit + '.';
       box.disabled = false;
