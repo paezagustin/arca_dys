@@ -35,6 +35,7 @@
     <h2>Avisos en este celular</h2>
     {% if public_key %}
     <p>Recibí un aviso por día, a las 9, cuando un producto entra en plazo. Llega aunque ARCA DYS esté cerrado. Los lotes con más de 30 días de anticipación también generan un aviso al entrar en plazo.</p>
+    {% if admin %}<p>También recibirás los cambios de costos de Be Natural al importar una lista nueva.</p>{% endif %}
     <p id="push-status" role="status"></p>
     <button id="activate" hidden>Activar en este dispositivo</button>
     <div class="notice-actions" id="enabled" hidden>

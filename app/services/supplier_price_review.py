@@ -12,7 +12,7 @@ from sqlalchemy.orm import aliased
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
-    SupplierIgnoredCode, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
+    SupplierCostRevision, SupplierIgnoredCode, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
     SupplierPriceRow,
 )
 from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
@@ -20,7 +20,7 @@ from app.services.listings import paginate
 from app.services.restock import Conflict
 
 STATES = {
-    "todas": "Todas", "pendientes": "Candidatas pendientes", "aprobadas": "Aprobadas",
+    "todas": "Todas", "pendientes": "Candidatas pendientes", "cambios": "Cambios de costo pendientes", "aprobadas": "Aprobadas",
     "descartadas": "Descartadas", "observaciones": "Observaciones del CSV", "ausentes": "Ausentes de la lista",
 }
 ROUNDING = {"arriba": ROUND_CEILING, "abajo": ROUND_FLOOR, "cercano": ROUND_HALF_UP}
@@ -97,6 +97,8 @@ def review_page(db, batch, state, query, page):
     statement = select(row).where(row.batch_id == batch.id)
     if state == "pendientes":
         statement = statement.where(undecided_candidate(batch.supplier_id))
+    elif state == "cambios":
+        statement = statement.where(row.line_number.in_(changed_lines(db, batch)))
     elif state in {"aprobadas", "descartadas"}:
         statement = statement.join(decision, (decision.batch_id == row.batch_id)
                                    & (decision.line_number == row.line_number))
@@ -196,6 +198,46 @@ def _digest(values):
     return sha256(json.dumps(values, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
+def _latest_approved(db, product_ids):
+    decision = SupplierPriceDecision
+    return {item.product_id: item for item in db.scalars(select(decision).where(
+        decision.product_id.in_(product_ids), decision.state == "approved",
+    ).distinct(decision.product_id).order_by(decision.product_id, decision.list_date.desc(), decision.id))}
+
+
+def _reference(batch, row, cost, latest, prior):
+    previous, previous_source = prior.get(row.code, (None, None))
+    approved = latest.get(cost.product.id) if cost else None
+    if approved and approved.list_date < batch.list_date and approved.snapshot["sale_unit"] == cost.revision.sale_unit:
+        previous, previous_source = approved.effective_cost, ("aprobación", str(approved.id))
+    return previous, previous_source
+
+
+def changed_lines(db, batch):
+    supplier = db.get(Supplier, batch.supplier_id)
+    if not supplier.active:
+        return []
+    rows = db.scalars(select(SupplierPriceRow).where(
+        SupplierPriceRow.batch_id == batch.id, undecided_candidate(batch.supplier_id),
+        SupplierPriceRow.code.in_(select(SupplierCostRevision.code).where(
+            SupplierCostRevision.supplier_id == batch.supplier_id,
+            SupplierCostRevision.valid_from <= batch.list_date,
+        )),
+    )).all()
+    costs = supplier_costs.costs_for_rows(db, batch, rows)
+    latest = _latest_approved(db, {c.product.id for c in costs.values()})
+    prior = _prior_rows(db, batch, costs)
+    changed = []
+    for row in rows:
+        cost = costs.get(row.code)
+        if not cost or not cost.usable(row, supplier_active=supplier.active):
+            continue
+        previous, _ = _reference(batch, row, cost, latest, prior)
+        if previous is not None and cost.effective_cost(row) != previous:
+            changed.append(row.line_number)
+    return changed
+
+
 def review_rows(db, batch, supplier, rows):
     costs = supplier_costs.costs_for_rows(db, batch, rows)
     product_ids = {cost.product.id for cost in costs.values()}
@@ -203,9 +245,7 @@ def review_rows(db, batch, supplier, rows):
     decisions = {item.line_number: item for item in db.scalars(select(decision).where(
         decision.batch_id == batch.id, decision.line_number.in_([row.line_number for row in rows]),
     ))}
-    latest = {item.product_id: item for item in db.scalars(select(decision).where(
-        decision.product_id.in_(product_ids), decision.state == "approved",
-    ).distinct(decision.product_id).order_by(decision.product_id, decision.list_date.desc(), decision.id))}
+    latest = _latest_approved(db, product_ids)
     markups = {item.product_id: item for item in db.scalars(select(markup).where(
         markup.product_id.in_(product_ids),
     ).distinct(markup.product_id).order_by(markup.product_id, markup.valid_from.desc(), markup.id.desc()))}
@@ -218,12 +258,10 @@ def review_rows(db, batch, supplier, rows):
 
 
 def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior, ignored):
-    previous, previous_source = prior.get(row.code, (None, None))
+    previous, previous_source = _reference(batch, row, cost, latest, prior)
     approved = latest.get(cost.product.id) if cost else None
     markup = markups.get(cost.product.id) if cost else None
     amount = cost.effective_cost(row) if cost else None
-    if approved and approved.list_date < batch.list_date and approved.snapshot["sale_unit"] == cost.revision.sale_unit:
-        previous, previous_source = approved.effective_cost, ("aprobación", str(approved.id))
     blocker = None
     if row.state != "candidate":
         blocker = row.error or "Revisá la observación del CSV."

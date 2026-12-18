@@ -1,9 +1,11 @@
 {% if latest %}
 <section class="card" aria-label="Estado de las descargas">
   <h2>Descargas programadas</h2>
-  {% for attempt, supplier, last_success in latest %}
+  {% for attempt, supplier, last_success, batch_id, changed in latest %}
     <p{% if attempt.state not in successful_states %} class="notice error" role="alert" data-inline-notice{% endif %}>
-      <strong>{{ supplier }}</strong> · {{ attempt.message }}
+      <strong>{{ supplier }}</strong>{% if changed %}
+        · <a href="/listas-de-proveedores/{{ batch_id }}/precios?estado=cambios">{{ changed }} {{ 'precio cambió' if changed == 1 else 'precios cambiaron' }} · Revisar precios</a>
+      {% endif %} · {{ attempt.message }}
       Último intento {{ attempt.attempted_at|local_date }}.
       {% if last_success %}Último éxito {{ last_success|local_date }}.{% else %}Sin descargas correctas.{% endif %}
     </p>

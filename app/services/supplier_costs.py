@@ -49,8 +49,13 @@ def is_alberto(supplier):
     return str(supplier.id) == configured if configured else normalized(supplier.name) == "cotillon alberto"
 
 
+def is_be_natural(supplier):
+    configured = os.getenv("BE_NATURAL_SUPPLIER_ID", "").strip()
+    return str(supplier.id) == configured if configured else normalized(supplier.name) == "be natural"
+
+
 def vat_defaults(supplier):
-    if is_alberto(supplier):
+    if not is_be_natural(supplier) and is_alberto(supplier):
         return {"vat_mode": "added", "vat_pct": "21", "vat_recoverable": ""}
     return {"vat_mode": "none", "vat_pct": "", "vat_recoverable": ""}
 

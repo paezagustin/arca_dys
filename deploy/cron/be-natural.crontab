@@ -1,0 +1,2 @@
+# Crontab del usuario pi, hora local de Buenos Aires
+0 4 * * * bash /mnt/datos/docker/arca_dys/deploy/cron/be-natural.sh
