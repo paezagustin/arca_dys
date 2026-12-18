@@ -75,6 +75,7 @@
     return result;
   }
 
+  let defaultsReady = true;
   async function save(form) {
     if (form.dataset.busy) return;
     const alert = form.querySelector('[role=alert]');
@@ -83,10 +84,13 @@
     try {
       if (manual) {
         const rows = [...form.querySelectorAll('[data-line]')];
+        if (!defaultsReady) throw new Error('Esperá la consulta del IVA y el recargo o volvé a elegir el proveedor.');
         if (rows.some(row => row.loading)) throw new Error('Esperá a que termine la búsqueda del pedido anterior.');
         const lines = rows.map(row => {
           const line = values(row);
-          if (!field(row, 'markup').dataset.edited) delete line.markup;
+          for (const key of ['markup','vat_pct','vat_included']) {
+            if (!field(row, key).dataset.edited) delete line[key];
+          }
           return line;
         });
         const {number, order_date, supplier_id} = form.elements;
@@ -110,6 +114,36 @@
   });
   if (manual) {
     const rows = manual.querySelector('#rows');
+    const template = document.querySelector('#calculation').content;
+    async function changeSupplier() {
+      const supplier = manual.elements.supplier_id;
+      const id = supplier.value;
+      if (!id) return;
+      const alert = manual.querySelector('[role=alert]');
+      defaultsReady = false;
+      try {
+        const data = await request(base + '/predeterminados?supplier_id=' + encodeURIComponent(id));
+        if (id !== supplier.value) return;
+        field(template, 'vat_pct').defaultValue = decimal(data.vat_pct);
+        field(template, 'vat_included').defaultChecked = data.vat_included;
+        field(template, 'markup').defaultValue = data.markup;
+        for (const row of rows.children) {
+          for (const key of ['vat_pct','vat_included','markup']) {
+            const input = field(row, key);
+            if (input.dataset.edited) continue;
+            if (key === 'vat_included') input.checked = data[key];
+            else input.value = input.defaultValue = field(template, key).defaultValue;
+          }
+          calculate(row.querySelector('[data-calc]'));
+          remember(row);
+        }
+        alert.textContent = '';
+      } catch {
+        if (id === supplier.value) alert.textContent = 'No pudimos consultar el IVA y el recargo. Volvé a elegir el proveedor.';
+        return;
+      }
+      defaultsReady = true;
+    }
     function add() {
       if (rows.children.length >= 1000) return;
       rows.append(document.querySelector('#manual-row').content.cloneNode(true));
@@ -148,7 +182,7 @@
     }
     rows.oninput = e => {
       const input = e.target;
-      if (['factor','markup','sale_unit'].includes(input.name)) input.dataset.edited = '1';
+      if (['factor','markup','sale_unit','vat_pct','vat_included'].includes(input.name)) input.dataset.edited = '1';
       if (!['name','code'].includes(input.name)) return;
       const row = input.closest('section');
       row.loading = true;
@@ -156,7 +190,7 @@
       clearTimeout(row.timer);
       row.timer = setTimeout(() => remember(row), 250);
     };
-    manual.elements.supplier_id.onchange = () => [...rows.children].forEach(remember);
+    manual.elements.supplier_id.onchange = changeSupplier;
     manual.elements.order_date.onchange = () => [...rows.children].forEach(remember);
   }
 

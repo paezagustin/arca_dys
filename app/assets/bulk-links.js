@@ -12,10 +12,11 @@
   lines.forEach(line => line.addEventListener('change', update));
   update();
 
-  // Escala fija para no subir otro escalón por error de punto flotante.
+  // Dos decimales del costo y hasta seis del multiplicador de IVA.
+  const scale = 100000000n;
   function scaled(value) {
     const [whole, fraction = ''] = value.split('.');
-    return BigInt(whole + fraction.padEnd(6, '0'));
+    return BigInt(whole + fraction.padEnd(8, '0'));
   }
   all.form.querySelectorAll('[data-gross]').forEach(input => {
     function recalculate() {
@@ -26,8 +27,8 @@
         output.textContent = 'Revisá el factor';
         return;
       }
-      const numerator = scaled(input.dataset.gross) * (100000000n + scaled(input.dataset.markup));
-      const divisor = scaled(factor) * 10000000000n;
+      const numerator = scaled(input.dataset.gross) * (100n * scale + scaled(input.dataset.markup));
+      const divisor = scaled(factor) * 10000n * scale;
       const price = ((numerator + divisor - 1n) / divisor) * 100n;
       output.dataset.price = String(price);
       output.textContent = '$ ' + price.toLocaleString('es-AR') + ',00';

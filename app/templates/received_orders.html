@@ -25,13 +25,13 @@
 <template id="calculation">
   <div class="price-grid">
     <label>Costo por bulto ($)<input name="cost" required inputmode="decimal" maxlength="19" placeholder="0,00"></label>
-    <label class="choice"><input type="checkbox" name="vat_included">El costo ya incluye IVA</label>
-    <label>IVA (%)<input name="vat_pct" required inputmode="decimal" value="21" maxlength="8"></label>
+    <label class="choice"><input type="checkbox" name="vat_included"{% if defaults.vat_included %} checked{% endif %}>El costo ya incluye IVA</label>
+    <label>IVA (%)<input name="vat_pct" required inputmode="decimal" value="{{ defaults.vat_pct }}" maxlength="8"></label>
     <div>Costo + IVA<output data-gross></output></div>
     <label>¿Cuántos salen de cada bulto?<input name="factor" required inputmode="decimal" maxlength="13" value="1"></label>
     <label>Se vende por<input name="sale_unit" required maxlength="60" value="unidad" placeholder="kg, paquete x25…"></label>
     <div>Costo con IVA por unidad de venta<output data-unit-cost></output></div>
-    <label>Recargo (%)<input name="markup" required inputmode="decimal" maxlength="8" value="40"></label>
+    <label>Recargo (%)<input name="markup" required inputmode="decimal" maxlength="8" value="{{ defaults.markup }}"></label>
     <div>Precio con recargo<output data-marked></output></div>
     <label class="final">Precio final ($) · hacia arriba a $100
       <input name="proposed" type="number" inputmode="numeric" min="1" max="999999999999" required readonly>
@@ -102,7 +102,7 @@
 <section id="sheet">
   <div class="sheet-bar">
     <label>Buscar<input type="search" placeholder="Nombre o código" id="find" maxlength="500" value="{{ q }}"></label>
-    <label>Recargo para todos %<input id="general" inputmode="decimal" maxlength="8" value="40"></label>
+    <label>Recargo para todos %<input id="general" inputmode="decimal" maxlength="8" value="{{ defaults.markup }}"></label>
     {% if request.state.user.role in ('admin', 'operator') %}<a class="button" href="/vencimientos/pedido/{{ order.id }}">Cargar vencimientos</a>{% endif %}
     {% if admin %}<a class="button" href="{{ root }}/{{ order.id }}/aprobar">Revisar propuestas</a>{% endif %}
     <div class="sheet-tabs">

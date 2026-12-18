@@ -12,7 +12,9 @@
         {% set url = '/proveedores/' ~ row.supplier.id %}
         <tr>
           <th scope="row" class="wrap"><a href="{{ url }}">{{ row.supplier.name }}</a></th>
-          <td>{{ row.mode }}</td>
+          <td class="wrap">{{ row.mode }}{% if row.schedule %}<br>{{ row.schedule }}{% endif %}
+            <br><a class="button quiet" href="{{ url }}/configuracion" aria-label="Configurar {{ row.supplier.name }}">Configurar</a>
+          </td>
           <td><a href="{{ url }}?pestana=pedidos">{{ row.pending_orders }}</a></td>
           <td><a href="{{ url }}?pestana=cambios">{{ row.changes }}</a></td>
           <td>{{ row.latest.list_date|local_date if row.latest else '—' }}</td>

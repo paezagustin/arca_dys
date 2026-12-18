@@ -5,12 +5,16 @@
 {% block content %}
 {{ breadcrumb([('Proveedores', '/proveedores'), (supplier.name, none)]) }}
 <h1 class="wrap">{{ supplier.name }}</h1>
-<p>{{ summary.mode }}{% if not supplier.active %} · Archivado{% endif %}
+{% if request.query_params.get('aviso') == 'configuracion' %}
+  <p role="status" class="notice success">Configuración guardada.</p>
+{% endif %}
+<p class="wrap">{{ summary.mode }}{% if summary.schedule %} · {{ summary.schedule }}{% endif %}{% if not supplier.active %} · Archivado{% endif %}
   · Pedidos con propuestas sin aprobar ({{ summary.pending_orders }}) · Cambios pendientes ({{ summary.changes }})</p>
 <nav class="actions" aria-label="Secciones del proveedor">
   {% for key, label in [('pedidos', 'Pedidos'), ('cambios', 'Cambios de precio')] %}
     <a href="?pestana={{ key }}" class="button{% if tab != key %} quiet{% endif %}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
+  {% if supplier.active %}<a class="button quiet" href="/proveedores/{{ supplier.id }}/configuracion">Configurar</a>{% endif %}
 </nav>
 {% if tab == 'pedidos' %}
   {% if supplier.active %}

@@ -13,6 +13,7 @@ from app.services import (
     supplier_bulk_links,
     supplier_costs,
     supplier_orders,
+    supplier_settings,
 )
 from app.services.dys_catalog import MAX_ID, SALE_UNITS
 from app.services.dys_prices import INVALID_REPLY, DysPriceError
@@ -71,7 +72,8 @@ def prepare(db, batch, choices, actor_id):
     supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
     previous = history(db, batch.id)
     result = []
-    for match in supplier_bulk_links.matches(db, batch, supplier, rows, lock=True):
+    defaults = supplier_settings.defaults(db, supplier)
+    for match in supplier_bulk_links.matches(db, batch, supplier, rows, defaults, lock=True):
         row = match.row
         choice = selected[row.line_number]
         existing = previous.get(row.line_number)
@@ -81,7 +83,7 @@ def prepare(db, batch, choices, actor_id):
         name = choice.name.strip()
         if not name or not name.isprintable() or choice.unit not in SALE_UNITS or factor <= 0:
             raise ValueError(f"Revisá nombre, unidad y factor de la línea {choice.line}.")
-        _, price = supplier_orders.quote(row, supplier, factor)
+        _, price = supplier_orders.quote(row, defaults, factor)
         if price != choice.price or not 0 < price <= dys_prices.MAX_PRICE:
             raise ValueError(f"Revisá el precio de la línea {choice.line}. Volvé a cruzar el pedido.")
         key = existing.id if existing else uuid4()

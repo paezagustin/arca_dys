@@ -123,7 +123,7 @@
 {% if not categories %}<p class="notice error">Sin categorías disponibles. Sincronizá DYS y volvé a comparar.</p>{% endif %}
 {% if not admin_base %}<p class="notice">Configurá DYS_ADMIN_URL para abrir las fichas desde los resultados.</p>{% endif %}
 <form class="card bulk-links" id="drafts">
-  <p>Verificá lo recibido y el factor de venta por empaque. Se usa el costo de lista con el IVA del proveedor y {{ markup }}% de recargo, redondeado hacia arriba a $100.</p>
+  <p>Verificá lo recibido y el factor de venta por empaque. Se usa el costo de lista con el IVA del proveedor y {{ markup|replace('.', ',') }}% de recargo, redondeado hacia arriba a $100.</p>
   <label><input type="checkbox" data-all> Seleccionar todos</label>
   <div class="actions" id="common">{{ selectors() }}<button type="button" class="quiet">Aplicar a seleccionados</button></div>
   <div class="table-wrap"><table>

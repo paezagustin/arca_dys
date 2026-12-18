@@ -20,8 +20,10 @@ from app.services.alberto_import import upload_workbook
 from app.services.listings import business_today, paginate
 from app.services.restock import Conflict
 from app.services.restock_catalog import SOURCE
-from app.services import dys_drafts, dys_prices, received_orders, supplier_orders
-from app.services import supplier_bulk_links, supplier_costs, supplier_markups, supplier_price_review, supplier_suggestions
+from app.services import (
+    dys_drafts, dys_prices, received_orders, supplier_bulk_links, supplier_costs, supplier_markups,
+    supplier_orders, supplier_price_review, supplier_settings, supplier_suggestions,
+)
 from app.services.supplier_hub import _last_downloads, preselected_supplier
 from app.services.supplier_price_download import SUCCESS
 from app.services.supplier_prices import MAX_FILE_BYTES, record_price_list
@@ -195,15 +197,16 @@ class DraftChoice(BaseModel, extra="forbid", strict=True):
 def _order_view(request, db, batch, order=None, error=None):
     supplier = db.get(Supplier, batch.supplier_id)
     drafts = dys_drafts.history(db, batch.id)
-    groups = supplier_orders.preview(db, batch, supplier, order, drafts) if order else {}
-    lines = supplier_orders.received_lines(db, batch, supplier, order, groups) if order else []
+    defaults = supplier_settings.defaults(db, supplier)
+    groups = supplier_orders.preview(db, batch, supplier, order, drafts, defaults) if order else {}
+    lines = supplier_orders.received_lines(db, batch, supplier, order, groups, defaults) if order else []
     categories, warning = dys_drafts.categories(db) if groups.get("new") else ({}, "")
     return templates.TemplateResponse(
         request=request, name="supplier_prices/order.html",
         context=dict(batch=batch, supplier=supplier, order=order, groups=groups, drafts=drafts, error=error,
                      lines=lines, today=business_today(), max_price=dys_prices.MAX_PRICE,
                      categories=categories, warning=warning, units=sorted(dys_drafts.SALE_UNITS),
-                     markup=supplier_markups.DEFAULT_MARKUP, admin_base=dys_drafts.admin_base()),
+                     markup=format(defaults[1].normalize(), "f"), admin_base=dys_drafts.admin_base()),
         status_code=400 if error else 200,
     )
 
@@ -261,9 +264,10 @@ def send_draft(batch_id: UUID, key: UUID, db: Session = Depends(get_db)):
         raise HTTPException(404, str(error)) from None
 
 
-def _bulk_view(request, db, batch, group, page, **feedback):
+def _bulk_view(request, db, batch, group, page, *, defaults=None, **feedback):
     supplier = db.get(Supplier, batch.supplier_id)
-    counts, rows = supplier_bulk_links.page(db, batch, supplier, group, page)
+    defaults = defaults or supplier_settings.defaults(db, supplier)
+    counts, rows = supplier_bulk_links.page(db, batch, supplier, group, page, defaults)
     return templates.TemplateResponse(
         request=request, name="supplier_prices/bulk_links.html",
         context=dict(batch=batch, supplier=supplier, group=group, groups=supplier_bulk_links.GROUPS,
@@ -278,12 +282,12 @@ def bulk_links(request: Request, batch_id: UUID, grupo: Literal["listos", "vincu
     return _bulk_view(request, db, _bulk_batch(db, batch_id), grupo, page)
 
 
-async def _bulk_form(request: Request):
+async def _submitted_form(request: Request):
     return await request.form()
 
 
 @router.post("/{batch_id}/vincular")
-def confirm_links(request: Request, batch_id: UUID, form=Depends(_bulk_form), db: Session = Depends(get_db)):
+def confirm_links(request: Request, batch_id: UUID, form=Depends(_submitted_form), db: Session = Depends(get_db)):
     batch = _bulk_batch(db, batch_id)
     selections = {}
     try:
@@ -291,12 +295,13 @@ def confirm_links(request: Request, batch_id: UUID, form=Depends(_bulk_form), db
             if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) in selections:
                 raise ValueError("Selección inválida o repetida.")
             selections[int(raw)] = (form.get(f"version_{raw}"), form.get(f"factor_{raw}", ""))
-        skipped = supplier_bulk_links.confirm(db, batch, selections, request.state.user.id)
+        skipped, defaults = supplier_bulk_links.confirm(db, batch, selections, request.state.user.id)
         db.commit()
     except ValueError as error:
         db.rollback()
         return _bulk_view(request, db, batch, "listos", 1, error=str(error))
-    return _bulk_view(request, db, batch, "listos", 1, saved=len(selections) - len(skipped), skipped=skipped)
+    return _bulk_view(request, db, batch, "listos", 1, defaults=defaults,
+                      saved=len(selections) - len(skipped), skipped=skipped)
 
 
 def row_context(db, batch_id, line):
@@ -329,8 +334,9 @@ def search_presentations(
 
 def review_form(
     request, db, batch, row, supplier, *, candidate_id=None, values=None, error=None, status=200,
-    preview_markup=None, markup_error=None,
+    preview_markup=None, markup_error=None, defaults=None,
 ):
+    vat, default_markup = defaults or supplier_settings.defaults(db, supplier)
     cost = supplier_costs.costs_for_rows(db, batch, [row]).get(row.code)
     amount = cost.effective_cost(row) if cost else None
     selected = db.get(RestockProduct, candidate_id) if candidate_id else None
@@ -338,7 +344,7 @@ def review_form(
         selected = None
     if values is None:
         revision = cost.revision if cost else None
-        values = {"revision": str(revision.id) if revision else "", **supplier_costs.vat_defaults(supplier)}
+        values = {"revision": str(revision.id) if revision else "", **vat}
         if amount is not None:
             values.update({field: format(getattr(revision, field).normalize(), "f")
                            for field in ("conversion", "discount_pct", "vat_pct", "freight")})
@@ -372,11 +378,11 @@ def review_form(
             remembered = db.execute(supplier_markups.markup_history(db, cost.product.id).where(
                 SupplierMarkupRevision.valid_from <= batch.list_date,
             ).limit(1)).first()
-            markup = remembered[0].markup_pct if remembered else supplier_markups.DEFAULT_MARKUP
+            markup = remembered[0].markup_pct if remembered else default_markup
             suggestion = supplier_markups.calculate(amount, preview_markup if preview_markup is not None else markup)
     current = supplier_price_review.current_prices([cost]).get(cost.product.id) if cost else None
     rounded = supplier_price_review.rounded_price(suggestion)
-    merchandise = supplier_costs.cost_with_vat(row.list_cost, supplier, cost.revision if amount is not None else None)
+    merchandise = supplier_costs.cost_with_vat(row.list_cost, cost.revision if amount is not None else None, vat=vat)
     return templates.TemplateResponse(
         request=request, name="supplier_prices/review.html", status_code=status,
         context={"batch": batch, "row": row, "supplier": supplier, "cost": cost, "previous": previous,
@@ -389,7 +395,7 @@ def review_form(
                  "presentation_label": presentation_label, "vat_modes": supplier_costs.VAT_MODES, "values": values,
                  "error": error, "supplier_matches": supplier_matches, "suggestion": suggestion,
                  "remembered": remembered, "markup_error": markup_error, "temporary_markup": preview_markup is not None,
-                 "display_percent": supplier_markups.display_percent, "default_markup": supplier_markups.DEFAULT_MARKUP},
+                 "display_percent": supplier_markups.display_percent, "default_markup": default_markup},
     )
 
 
@@ -403,12 +409,14 @@ def review_row(
 
 @router.post("/{batch_id}/filas/{line}")
 def approve_row(
-    request: Request, batch_id: UUID, line: LineNumber, form: Annotated[CostForm, Form()], db: Session = Depends(get_db),
+    request: Request, batch_id: UUID, line: LineNumber, form: Annotated[CostForm, Form()],
+    submitted=Depends(_submitted_form), db: Session = Depends(get_db),
 ):
     batch, row, supplier = row_context(db, batch_id, line)
     values = form.model_dump()
-    if not {"vat_mode", "vat_pct", "vat_recoverable"} & form.model_fields_set:
-        values.update(supplier_costs.vat_defaults(supplier))
+    defaults = supplier_settings.defaults(db, supplier)
+    if {"vat_mode", "vat_pct", "vat_recoverable"}.isdisjoint(submitted):
+        values.update(defaults[0])
     try:
         supplier_costs.approve_cost(db, batch, row, request.state.user.id, values)
         db.commit()
@@ -419,7 +427,7 @@ def approve_row(
         if candidate_id and candidate_id > 2147483647:
             candidate_id = None
         return review_form(request, db, batch, row, supplier, candidate_id=candidate_id,
-                           values=values, error=str(error), status=409 if isinstance(error, Conflict) else 422)
+                           values=values, defaults=defaults, error=str(error), status=409 if isinstance(error, Conflict) else 422)
     return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=vinculado", status_code=303)
 
 
@@ -460,18 +468,20 @@ def review_markup(
     db: Session = Depends(get_db),
 ):
     batch, row, supplier = row_context(db, batch_id, line)
+    defaults = supplier_settings.defaults(db, supplier)
     try:
-        markup = (supplier_markups.DEFAULT_MARKUP if form.decision == "reset"
+        markup = (defaults[1] if form.decision == "reset"
                   else supplier_markups.parse_markup(form.markup_pct))
         if form.decision == "preview":
-            return review_form(request, db, batch, row, supplier, preview_markup=markup)
+            return review_form(request, db, batch, row, supplier, preview_markup=markup, defaults=defaults)
         supplier_markups.save_markup(
             db, batch, row, actor_id=request.state.user.id, markup_pct=markup, revision_id=form.revision_id,
             product_version=form.product_version, expected_markup_id=form.markup_id or None,
+            previous_markup_pct=defaults[1] if not form.markup_id else None,
         )
         db.commit()
     except ValueError as error:
         db.rollback()
-        return review_form(request, db, batch, row, supplier, markup_error=str(error),
+        return review_form(request, db, batch, row, supplier, markup_error=str(error), defaults=defaults,
                            status=409 if isinstance(error, Conflict) else 422)
     return RedirectResponse(f"{router.prefix}/{batch_id}/filas/{line}?aviso=recargo#recargo", status_code=303)

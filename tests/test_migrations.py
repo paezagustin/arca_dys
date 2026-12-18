@@ -107,6 +107,32 @@ def test_fresh_database_migrates_and_matches_current_models(scratch_database):
         assert "logs_invoice" not in inspect(connection).get_table_names()
 
 
+def test_supplier_settings_upgrade_and_protected_downgrade(scratch_database):
+    before, current = "0049_expiry_notice_days", "0050_supplier_price_settings"
+    migrate(scratch_database, before)
+    migrate(scratch_database, current)
+    assert inspect(scratch_database).has_table("supplier_price_settings")
+    migrate(scratch_database, before, downgrade=True)
+    assert not inspect(scratch_database).has_table("supplier_price_settings")
+    migrate(scratch_database, current)
+    with scratch_database.begin() as conn:
+        conn.execute(text("INSERT INTO suppliers(name,name_key,active,contact,notes,version) "
+                          "VALUES ('Prueba','prueba',true,'','',1)"))
+        conn.execute(text("INSERT INTO supplier_price_settings(supplier_id,update_mode,vat_mode,vat_pct,updated_at) "
+                          "SELECT id,'solo_pedidos','none',0,now() FROM suppliers"))
+        for change in ("update_mode='otra'", "vat_pct=1", "vat_mode='added'", "vat_mode='included',vat_pct=101",
+                       "markup_pct=-1"):
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(text(f"UPDATE supplier_price_settings SET {change}"))
+    with pytest.raises(RuntimeError, match="configuraciones de precios"):
+        migrate(scratch_database, before, downgrade=True)
+    with scratch_database.connect() as conn:
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == current
+        assert conn.execute(text("SELECT schedule,notes,version,markup_pct FROM supplier_price_settings")).one() == (
+            "", "", 1, None,
+        )
+
+
 def test_restock_rollback_only_while_new_tables_are_empty(scratch_database):
     migrate(scratch_database, "0021_salary_deletion")
     with scratch_database.begin() as connection:

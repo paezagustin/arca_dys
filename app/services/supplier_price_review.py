@@ -15,7 +15,10 @@ from app.models.supplier_prices import (
     SupplierCostRevision, SupplierIgnoredCode, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
     SupplierPriceRow,
 )
-from app.services import dys_prices, supplier_costs, supplier_current, supplier_markups, supplier_price_publication as publication
+from app.services import (
+    dys_prices, supplier_costs, supplier_current, supplier_markups, supplier_price_publication as publication,
+    supplier_settings,
+)
 from app.services.listings import paginate
 from app.services.restock import Conflict
 
@@ -245,7 +248,9 @@ def changed_lines(db, batch):
     return changed
 
 
-def review_rows(db, batch, supplier, rows):
+def review_rows(db, batch, supplier, rows, *, default_markup=None):
+    if default_markup is None:
+        _, default_markup = supplier_settings.defaults(db, supplier)
     costs = supplier_costs.costs_for_rows(db, batch, rows)
     product_ids = {cost.product.id for cost in costs.values()}
     decision = SupplierPriceDecision
@@ -267,7 +272,7 @@ def review_rows(db, batch, supplier, rows):
         items.append(_review_row(
             batch, supplier, row, decisions.get(row.line_number), cost, prior,
             matches=key in matching, approved=latest.get(key), current=current.get(key),
-            markup=revisions.get(key), default_markup=markups.get(key),
+            markup=revisions.get(key), default_markup=markups.get(key, (default_markup, None)),
             ignored=row.state == "candidate" and row.code in ignored,
         ))
     return items
@@ -295,7 +300,7 @@ def _review_row(batch, supplier, row, decision, cost, prior, *, matches, approve
         blocker = "La presentación ya tiene un costo aprobado de esta fecha o posterior."
     elif markup and markup.valid_from > batch.list_date:
         blocker = "La presentación ya tiene un recargo de fecha posterior."
-    markup_pct, markup_ref = default_markup or (supplier_markups.DEFAULT_MARKUP, None)
+    markup_pct, markup_ref = default_markup
     markup_id = markup.id if markup else None
     version = _digest([
         batch.id, row.line_number, supplier.active, decision.id if decision else None,
@@ -310,7 +315,7 @@ def _review_row(batch, supplier, row, decision, cost, prior, *, matches, approve
                      previous_order)
 
 
-def selected_rows(db, batch, supplier, selections):
+def selected_rows(db, batch, supplier, selections, *, default_markup=None):
     if not selections or len(selections) > PAGE_SIZE:
         raise ValueError("Seleccioná entre 1 y 25 filas de la página.")
     rows = db.scalars(select(SupplierPriceRow).where(
@@ -318,7 +323,7 @@ def selected_rows(db, batch, supplier, selections):
     ).order_by(SupplierPriceRow.line_number)).all()
     if len(rows) != len(selections):
         raise ValueError("Hay una línea que no pertenece a esta lista.")
-    items = review_rows(db, batch, supplier, rows)
+    items = review_rows(db, batch, supplier, rows, default_markup=default_markup)
     for item in items:
         if item.ignored or item.decision or item.version != selections[item.row.line_number]:
             raise Conflict(f"Línea {item.row.line_number}. La fila cambió. Volvé a revisar la lista.")
@@ -388,7 +393,7 @@ def read_prices(previews):
     return states
 
 
-def decide(db, batch, edits, actor_id, states):
+def decide(db, batch, edits, actor_id, states, *, default_markup):
     # Serializar decisiones del mismo lote. Los códigos y las fichas se bloquean
     # también para coordinar con equivalencias, catálogo y recargos existentes.
     db.refresh(batch, with_for_update=True)
@@ -400,11 +405,11 @@ def decide(db, batch, edits, actor_id, states):
     for code in codes:
         supplier_costs.lock_code(db, batch.supplier_id, code)
     supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
-    items = selected_rows(db, batch, supplier, selections)
+    items = selected_rows(db, batch, supplier, selections, default_markup=default_markup)
     product_ids = {item.cost.product.id for item in items if item.cost}
     db.scalars(select(RestockProduct).where(RestockProduct.id.in_(product_ids)).order_by(RestockProduct.id)
                .with_for_update().execution_options(populate_existing=True)).all()
-    items = selected_rows(db, batch, supplier, selections)
+    items = selected_rows(db, batch, supplier, selections, default_markup=default_markup)
     previews, errors = prepare(items, edits)
     if errors:
         return errors
@@ -439,7 +444,7 @@ def _save(db, batch, preview, actor_id, state):
         "previous_markup": str(item.markup_pct),
         "previous_markup_id": item.markup_id,
         "conversion": str(cost.revision.conversion) if cost and item.amount is not None else None,
-        "merchandise": str(supplier_costs.cost_with_vat(item.row.list_cost, None, cost.revision))
+        "merchandise": str(supplier_costs.cost_with_vat(item.row.list_cost, cost.revision))
         if cost and item.amount is not None else None,
     }
     if suggestion:

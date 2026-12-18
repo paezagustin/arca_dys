@@ -247,7 +247,7 @@ def test_guest_manual_and_admin_only(client):
         for extra in ({"product_id": 2}, {"sale_price": 500}, {"factor": "0.0001"}):
             assert guest.post(new, json=dict(data, lines=[MANUAL | extra])).status_code == 422
         row = guest.get(url).context["lines"][0]
-        assert not row.sale_price and row.proposed == 22800
+        assert not row.sale_price and row.vat_pct == 0 and row.proposed == 18800
         version = str(row.version)
         review = url + "/aprobar"
         for route in (review, ROOT + "/fichas?q=abc", ROOT + "/fichas/1"):
@@ -291,7 +291,7 @@ def test_order_publication(client, monkeypatch, status):
         def reconcile(self, batch_id, operations):
             op, = operations
             assert op["expected_price_ars"] == 300 and op["expected_revision"] == "a"*64
-            assert op["new_price_ars"] == 22800
+            assert op["new_price_ars"] == 18800
             return {"results": [{"operation_id": op["operation_id"], "status": status}]}
 
     fake = Fake()

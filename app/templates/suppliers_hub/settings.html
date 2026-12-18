@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb with context %}
+{% from "restock/components.html" import csrf with context %}
+{% block title %}Configurar {{ supplier.name }} · Proveedores{% endblock %}
+{% block content %}
+{% set url = '/proveedores/' ~ supplier.id %}
+{{ breadcrumb([('Proveedores', '/proveedores'), (supplier.name, url), ('Configuración', none)]) }}
+<h1 class="wrap">Configurar {{ supplier.name }}</h1>
+<form class="card" method="post">
+  {{ csrf() }}
+  <input type="hidden" name="version" value="{{ values.version }}">
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  <div class="fields">
+    <div class="field">
+      <label for="mode">Cómo actualiza</label>
+      <select id="mode" name="update_mode" required>
+        {% for key, label in modes.items() %}
+        <option value="{{ key }}"{% if key == values.update_mode %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="schedule">Horario (informativo)</label>
+      <input id="schedule" name="schedule" maxlength="80" placeholder="Todos los días 04:00" value="{{ values.schedule }}">
+    </div>
+  </div>
+  <h2>Valores predeterminados</h2>
+  <div class="fields">
+    <div class="field">
+      <label for="vat-mode">Tratamiento del IVA</label>
+      <select id="vat-mode" name="vat_mode" required>
+        {% for key, label in vat_modes.items() %}
+        <option value="{{ key }}"{% if key == values.vat_mode %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="vat">IVA (%)</label>
+      <input id="vat" name="vat_pct" inputmode="decimal" maxlength="8" value="{{ values.vat_pct }}">
+    </div>
+    <div class="field">
+      <label for="markup">Recargo (%)</label>
+      <input id="markup" name="markup_pct" inputmode="decimal" maxlength="8" placeholder="40" value="{{ values.markup_pct }}">
+    </div>
+  </div>
+  <div class="field">
+    <label for="notes">Notas</label>
+    <textarea id="notes" name="notes" rows="4">{{ values.notes }}</textarea>
+  </div>
+  <div class="actions crud-actions">
+    <a class="button quiet crud-cancel" href="{{ url }}">Cancelar</a>
+    <button type="submit">Guardar</button>
+  </div>
+</form>
+{% endblock %}

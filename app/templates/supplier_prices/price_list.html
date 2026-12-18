@@ -63,7 +63,7 @@
             {% set reviewed = item.amount if not decision else (decimal(decision.snapshot.reviewed_cost) if decision.snapshot.reviewed_cost is not none else none) %}
             {% set variation = item.variation if not decision else (decimal(decision.snapshot.cost_variation_pct) if decision.snapshot.cost_variation_pct is not none else none) %}
             {% set terms = item.cost.revision if item.cost and item.amount is not none else none %}
-            {% set merchandise = decimal(decision.snapshot.merchandise) if decision and decision.snapshot.get('merchandise') else cost_with_vat(row.list_cost, supplier, terms) %}
+            {% set merchandise = decimal(decision.snapshot.merchandise) if decision and decision.snapshot.get('merchandise') else cost_with_vat(row.list_cost, terms, vat=vat) %}
             {% set factor = decimal(decision.snapshot.conversion) if decision and decision.snapshot.get('conversion') else terms.conversion if terms else none %}
             {% set actual = current.get(item.cost.product.id) if item.cost else none %}
             {% set proposed = job.operation.new_price if job else decision.approved_price if approved else rounded_price(item.suggestion) if not decision else none %}

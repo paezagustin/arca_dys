@@ -90,7 +90,7 @@ def reviewer(username, role):
 
 def approved_order(client, monkeypatch, supplier, product, key, day, *, number="007", unit="unidad"):
     monkeypatch.setattr(app.state, "restock_product_fetch", lambda external_id: product)
-    line = dict(code="001", name="Bolsa", quantity="1", cost="1000", factor="10", markup="55", sale_unit=unit)
+    line = dict(code="001", name="Bolsa", quantity="1", cost="1000", factor="10", vat_pct=21, markup="55", sale_unit=unit)
     data = dict(supplier_id=supplier, number=number, order_date=day, lines=[line])
     url = client.post("/precios-pedidos/nuevo", json=data).json()["url"]
     row = client.get(url).context["lines"][0]

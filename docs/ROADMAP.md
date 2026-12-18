@@ -1,9 +1,16 @@
 # Roadmap y condiciones de salida
 
+## 2026-12-18 · Configuración de precios por proveedor, paso 3
+
+Ficha administrativa con modo, horario, IVA, recargo y notas. La migración
+0050 protege las configuraciones guardadas. Listas y pedidos usan los valores
+del proveedor cuando faltan condiciones específicas. La aprobación sigue siendo
+manual. Pendiente la suite Docker con PostgreSQL.
+
 ## 18/12/2026 · Proveedores, paso 2
 
 Consulta administrativa de pedidos y cambios por proveedor. El modo se deduce
-de las descargas y listas registradas. Queda pendiente su configuración en el paso 3.
+de las descargas y listas registradas. El paso 3 permite configurarlo.
 
 ## 18/12/2026 · Costos y recargos compartidos, paso 1
 

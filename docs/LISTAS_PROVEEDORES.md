@@ -1,17 +1,41 @@
 # Listas de proveedores
 
-## Pedidos y cambios por proveedor
+## Página por proveedor
 
-En **Proveedores**, con cuenta administradora, elegí un proveedor activo con listas
-o pedidos. **Actualiza** indica si tiene descargas registradas, solo cargas manuales
-o únicamente pedidos. El contador de pedidos cuenta cada pedido una vez, aunque
-tenga varias propuestas sin aprobar.
+Con una cuenta administradora, entrá en **Proveedores** y elegí un proveedor
+activo con listas o pedidos. El contador de pedidos cuenta cada pedido una vez,
+aunque tenga varias propuestas sin aprobar.
 
 Si hay cambios pendientes se abre **Cambios de precio**. Se toma la última carga
 no rechazada y se muestran enlaces por lote si la descarga tiene varias partes.
 Las candidatas sin vincular son filas pendientes sin equivalencia a la fecha de lista.
 La aprobación sigue siendo manual. En **Pedidos** podés abrir la planilla o cargar
 lo recibido con el proveedor ya seleccionado.
+
+Una aprobación en la planilla de un pedido con ficha cuenta como último costo
+aprobado para la misma presentación y unidad. También se recuerda el recargo.
+Si la lista siguiente trae el mismo costo a centavos, la fila queda fuera de
+**Cambios de costo pendientes**.
+
+En **Configurar** elegí **Automática**, **Subida manual** o **Solo pedidos**.
+Podés escribir el horario y agregar notas. El modo y el horario son informativos.
+No programan descargas ni aprueban precios. Hasta que guardes la configuración,
+**Actualiza** se deduce de las descargas y listas registradas.
+
+El IVA se propone al crear equivalencias y al cargar pedidos sin equivalencia.
+Si el precio ya incluye IVA, elegí **IVA incluido en el precio** para evitar
+sumarlo dos veces. Sin configuración, Alberto suma 21 % y Be Natural queda sin
+ajuste. Los pedidos de Be Natural ya no suman 21 % por defecto.
+
+El recargo se usa cuando falta un valor recordado. Dejá el campo vacío para
+usar 40 % o escribí 0 para trabajar sin recargo. Guardar la configuración
+conserva los pedidos, equivalencias y precios anteriores. Si otra persona guardó
+antes, volvé a abrir la ficha y revisá sus cambios.
+
+La migración `0050_supplier_price_settings` crea la tabla vacía. La reversión a
+0049 se bloquea si hay configuraciones guardadas.
+
+## Subir una lista
 
 Ingresá con una cuenta administradora y abrí **Listas de proveedores → Subir lista**. Buscá un proveedor activo, indicá la fecha de la lista, elegí el archivo
 y pulsá **Guardar**. Podés registrar su origen, por ejemplo el correo del que
@@ -197,13 +221,13 @@ hay un único proveedor activo, usa ese costo. Si hay varios, seleccioná
 explícitamente uno en Faltantes. La fila muestra cuál se usa y sólo calcula
 con ese proveedor.
 
-El recargo inicial es 40% sobre costo. Antes de redondear, equivale a un
+Sin configuración ni historial, el recargo es 40% sobre costo. Equivale a un
 margen bruto de 28,57% sobre venta. Se sugiere el siguiente múltiplo de $100
 hacia arriba, conservando el precio si ya es múltiplo. Por ejemplo, $4.614,73
 más 21% de IVA por una unidad da $5.583,82 visibles. Aplicar 40% sin recortar
 la precisión intermedia y redondear al final da $7.900.
 
-Para Alberto se preselecciona IVA adicional del 21% que integra el costo.
+Sin configuración, para Alberto se preselecciona IVA adicional del 21% que integra el costo.
 Se usa el ID configurado y, si falta, el nombre exacto Cotillón Alberto
 normalizado. Cada equivalencia permite cambiar el tratamiento y la alícuota.
 Las condiciones guardadas tienen prioridad. **Costo + IVA** muestra la
@@ -212,9 +236,9 @@ mercadería con descuento e IVA computable antes de flete y conversión.
 **Usar solo esta vez** recalcula la vista con el porcentaje ingresado.
 **Guardar** confirma un cambio de recargo para esa presentación, incluso si
 después se elige otro proveedor. Con un 60% guardado, $1.000 de costo sugiere
-$1.600 y una lista posterior de $1.100 da $1.760 antes de redondear y $1.800 después. **Volver al 40 %**
-registra la vuelta al predeterminado. Cada cambio rige desde la fecha de la
-lista usada, conserva el valor anterior, la cuenta administradora, la hora de
+$1.600 y una lista posterior de $1.100 da $1.760 antes de redondear y $1.800 después.
+El botón para volver al predeterminado muestra el recargo del proveedor, por
+ejemplo **Volver al 50 %**. Cada cambio rige desde la fecha de la lista usada, conserva el valor anterior, la cuenta administradora, la hora de
 aprobación y un enlace a la fila de origen. Una lista anterior a la última
 vigencia conserva su recargo histórico y no puede reemplazar la decisión
 posterior. Estos controles calculan precios sugeridos.
@@ -239,7 +263,8 @@ es un pedido. Aprobar un pedido no bloquea la revisión de una lista del mismo d
 
 El recargo sugerido por presentación se toma del último pedido aprobado con
 ficha o del último recargo recordado en una lista. A igual fecha de vigencia
-prevalece la aprobación más reciente. Si no hay antecedentes, se sugiere 40 %.
+prevalece la aprobación más reciente. Si no hay antecedentes, se usa
+el recargo del proveedor o 40 % si quedó vacío.
 
 Abrí una fila con el lápiz o marcá varias y pulsá **Revisar selección**.
 **Seleccionar página** abarca sólo las filas visibles por el filtro y la
@@ -427,7 +452,8 @@ transforman códigos de barras ni se sube otro archivo.
   Para venta por unidad se propone 10 y la fila queda sin marcar. Podés editar
   cada divisor y seleccionar todos los visibles, incluidas las filas sin marcar.
   Costo e IVA corresponden al empaque. El precio sugerido por base de venta usa
-  el IVA del proveedor, el recargo recordado o 40 % y redondeo hacia arriba a $100.
+  el IVA del proveedor y el recargo recordado o, si falta, el predeterminado
+  del proveedor. El precio se redondea hacia arriba a $100.
 - **Ya vinculados** conserva equivalencias vigentes utilizables.
 - **Para revisar uno por uno** muestra el motivo, por ejemplo códigos ausentes
   o múltiples, conflictos, ficha inactiva, unidad desconocida, empaque dudoso,
@@ -467,7 +493,7 @@ crea un pedido sin reemplazar otro.
 
 Al cargar desde lista se usa el recargo vigente a la fecha de esa lista.
 La equivalencia sin ajuste de IVA deja 0 % y la casilla de IVA incluido sin
-marcar. Sin equivalencia se mantiene el valor inicial de 21 % adicional.
+marcar. Sin equivalencia se propone el IVA del proveedor.
 En un pedido manual, si el historial identifica una ficha, se propone su
 recargo a la fecha del pedido. Podés reemplazarlo, incluso por 0 %.
 
@@ -517,7 +543,7 @@ marcadas. Verificá cuántas bases de venta rinde el empaque. El factor sugerido
 sale de la descripción y comienza en 1 si es dudoso. Para un empaque completo
 usá 1. Con Alberto, $774,66 × 1,21 × 1,40 da $1.400 por pack o $200 por unidad
 con factor 10. Se aplican el IVA predeterminado del proveedor, el recargo
-inicial del 40 % y el redondeo superior a $100. El precio del pedido y la
+configurado (40 % si se dejó vacío) y el redondeo superior a $100. El precio del pedido y la
 cantidad pedida nunca reemplazan el costo ni el factor.
 
 **Crear borradores** guarda primero la selección completa en ARCA. Cada línea

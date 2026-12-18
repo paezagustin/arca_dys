@@ -11,7 +11,7 @@ from app.models.restock import RestockProduct, RestockProductSupplier
 from app.models.supplier_prices import (
     SupplierCostRevision, SupplierMarkupRevision, SupplierPriceDecision, SupplierPriceRow,
 )
-from app.services import supplier_costs, supplier_markups, supplier_suggestions
+from app.services import supplier_costs, supplier_markups, supplier_settings, supplier_suggestions
 from app.services.dys_catalog import SALE_UNITS
 from app.services.listings import Page
 from app.services.restock_catalog import SOURCE, lock_catalog
@@ -35,7 +35,7 @@ class Match:
     can_create: bool = False
 
 
-def _match(batch, supplier, row, products, cost, newer, ignored, decided, preferred, markup):
+def _match(batch, supplier, row, products, cost, newer, ignored, decided, preferred, markup, defaults):
     product = products[0] if len(products) == 1 else None
     if row.state != "candidate":
         return Match(row, product, row.error or "Fila con observaciones")
@@ -75,19 +75,20 @@ def _match(batch, supplier, row, products, cost, newer, ignored, decided, prefer
         factor = 1
     else:
         return Match(row, product, "Confirmá el factor y el empaque")
-    gross = supplier_costs.cost_with_vat(row.list_cost, supplier)
-    pct = markup.markup_pct if markup else supplier_markups.DEFAULT_MARKUP
+    vat, default_markup = defaults
+    gross = supplier_costs.cost_with_vat(row.list_cost, vat=vat)
+    pct = markup.markup_pct if markup else default_markup
     with localcontext() as context:
         context.prec = 42
         price = rounded_price(supplier_markups.calculate(gross / factor, pct))
     snapshot = (batch.id, batch.list_date, supplier.id, supplier.name, row.line_number, row.code, row.description,
                 row.list_cost, product.id, product.version, product.name, product.description, unit, preferred,
-                factor, gross, pct, markup.id if markup else None)
+                factor, vat["vat_mode"], vat["vat_pct"], gross, pct, markup.id if markup else None)
     version = sha256(repr(snapshot).encode()).hexdigest()
     return Match(row, product, "Venta por unidad" if factor > 1 else "", "listos", factor, gross, pct, price, version)
 
 
-def matches(db, batch, supplier, rows, *, lock=False):
+def matches(db, batch, supplier, rows, defaults, *, lock=False):
     codes = {row.code for row in rows if row.code}
     query = select(RestockProduct).where(
         RestockProduct.source == SOURCE, RestockProduct.manufacturer_code.in_(codes),
@@ -116,15 +117,15 @@ def matches(db, batch, supplier, rows, *, lock=False):
         products = by_code[row.code]
         key = products[0].id if len(products) == 1 else None
         yield _match(batch, supplier, row, products, costs.get(row.code), row.code in newer, row.code in ignored,
-                     row.line_number in decided, preferred.get(key), markups.get(key))
+                     row.line_number in decided, preferred.get(key), markups.get(key), defaults)
 
 
-def page(db, batch, supplier, group, number):
+def page(db, batch, supplier, group, number, defaults):
     rows = db.scalars(select(SupplierPriceRow).where(SupplierPriceRow.batch_id == batch.id)
                       .order_by(SupplierPriceRow.line_number)).all()
     counts = dict.fromkeys(GROUPS, 0)
     items = []
-    for item in matches(db, batch, supplier, rows):
+    for item in matches(db, batch, supplier, rows, defaults):
         counts[item.group] += 1
         if item.group == group:
             items.append(item)
@@ -148,12 +149,13 @@ def confirm(db, batch, selections, actor_id):
             supplier_costs.lock_code(db, batch.supplier_id, row.code)
     supplier = db.get(Supplier, batch.supplier_id, with_for_update={"read": True}, populate_existing=True)
     skipped = set(selections)
-    for item in matches(db, batch, supplier, rows, lock=True):
+    defaults = supplier_settings.defaults(db, supplier)
+    for item in matches(db, batch, supplier, rows, defaults, lock=True):
         line = item.row.line_number
         version, factor = selections[line]
         if item.group != "listos" or item.version != version:
             continue
-        values = dict(supplier_costs.vat_defaults(supplier), conversion=factor,
+        values = dict(defaults[0], conversion=factor,
                       presentation=f"{item.product.id}:{item.product.version}")
         try:
             supplier_costs.approve_cost(db, batch, item.row, actor_id, values)
@@ -161,4 +163,4 @@ def confirm(db, batch, selections, actor_id):
             raise ValueError(f"Línea {line}. {error}") from error
         skipped.remove(line)
     db.flush()
-    return sorted(skipped)
+    return sorted(skipped), defaults

@@ -7,10 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.api.access import require_admin
 from app.core.database import get_db
+from app.models.business import Supplier
 from app.services.listings import business_today
 from app.services.restock import Conflict
 from app.utils.text import normalized
-from app.services import received_orders, supplier_current
+from app.services import received_orders, supplier_current, supplier_markups, supplier_settings
 from app.services.supplier_hub import preselected_supplier
 from app.web import templates
 
@@ -32,11 +33,28 @@ def run(action, *args):
         raise HTTPException(400, str(error)) from None
 
 
+def _defaults(db, supplier):
+    if not supplier:
+        return {"vat_pct": "21", "vat_included": False, "markup": str(supplier_markups.DEFAULT_MARKUP)}
+    vat, markup = supplier_settings.order_defaults(db, supplier)
+    return {"vat_pct": vat["vat_pct"] or "0", "vat_included": vat["vat_mode"] == "included",
+            "markup": supplier_markups.display_percent(markup)}
+
+
+@router.get("/predeterminados")
+def order_defaults(supplier_id: int = Query(gt=0, le=2147483647), db: Session = Depends(get_db)):
+    supplier = db.get(Supplier, supplier_id)
+    if not supplier or not supplier.active:
+        raise HTTPException(404, "Elegí un proveedor activo.")
+    return _defaults(db, supplier)
+
+
 @router.get("/nuevo")
 def new(request: Request, proveedor: str | None = None, db: Session = Depends(get_db)):
+    supplier = preselected_supplier(db, proveedor)
     return templates.TemplateResponse(request=request, name="received_orders.html",
-                                      context={"new": True, "today": business_today(),
-                                               "supplier": preselected_supplier(db, proveedor)})
+                                      context={"new": True, "today": business_today(), "supplier": supplier,
+                                               "defaults": _defaults(db, supplier)})
 
 
 @router.post("/nuevo")
@@ -53,8 +71,8 @@ def previous(supplier_id: int = Query(gt=0, le=2147483647), code: str = Query(""
     if not row:
         return {}
     markups = supplier_current.current_markups(db, [row.product_id], as_of=order_date) if row.product_id else {}
-    return {"factor": str(row.factor), "sale_unit": row.sale_unit,
-            "markup": str(received_orders.manual_markup(row, markups))}
+    markup = received_orders.manual_markup(row, markups, None)
+    return {"factor": str(row.factor), "sale_unit": row.sale_unit, "markup": str(markup) if markup is not None else None}
 
 
 admin = [Depends(require_admin)]
@@ -120,4 +138,5 @@ def order(request: Request, order_id: UUID, q: str = Query("", max_length=500), 
     if header is None:
         raise HTTPException(404, "No encontramos el pedido.")
     return templates.TemplateResponse(request=request, name="received_orders.html",
-                                      context={"order": header, "lines": lines, "q": q})
+                                      context={"order": header, "lines": lines, "q": q,
+                                               "defaults": _defaults(db, db.get(Supplier, header.supplier_id))})

@@ -88,7 +88,7 @@ def save_markup(db, batch, row, *, actor_id, markup_pct, revision_id, product_ve
         raise Conflict("Ya hay un recargo de fecha posterior. Abrí esa lista o una más reciente.")
     if (latest.id if latest else None) != expected_markup_id:
         raise Conflict("El recargo cambió mientras lo revisabas. Verificá el valor vigente.")
-    # La revisión puede partir de un pedido, incluso al volver al 40 % sin revisiones anteriores.
+    # La revisión puede partir de un pedido, incluso al volver al predeterminado sin revisiones anteriores.
     previous = previous_markup_pct
     if previous is None:
         previous = latest.markup_pct if latest else DEFAULT_MARKUP

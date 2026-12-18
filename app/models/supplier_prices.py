@@ -10,6 +10,28 @@ from app.core.database import Base
 from app.models.billing import utcnow
 
 
+class SupplierPriceSettings(Base):
+    __tablename__ = "supplier_price_settings"
+    __table_args__ = (
+        CheckConstraint("update_mode IN ('automatica','subida_manual','solo_pedidos')",
+                        name="ck_supplier_settings_mode"),
+        CheckConstraint("(vat_mode = 'none' AND vat_pct = 0) OR "
+                        "(vat_mode IN ('added','included') AND vat_pct > 0 AND vat_pct <= 100)",
+                        name="ck_supplier_settings_vat"),
+        CheckConstraint("markup_pct >= 0", name="ck_supplier_settings_markup"),
+    )
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), primary_key=True)
+    update_mode = Column(String(20), nullable=False)
+    schedule = Column(String(80), nullable=False, server_default="")
+    vat_mode = Column(String(10), nullable=False)
+    vat_pct = Column(Numeric(7, 4), nullable=False)
+    markup_pct = Column(Numeric(7, 4))
+    notes = Column(Text, nullable=False, server_default="")
+    version = Column(Integer, nullable=False, default=1, server_default="1")
+    updated_by = Column(Integer, ForeignKey("users.id"))
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
 class SupplierPriceBatch(Base):
     __tablename__ = "supplier_price_batches"
     __table_args__ = (

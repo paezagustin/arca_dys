@@ -15,7 +15,9 @@ from app.models.supplier_prices import (
     ReceivedOrder, ReceivedOrderLine, SupplierPriceBatch, SupplierPriceDownload,
     SupplierPriceOperation, SupplierPricePart, SupplierPricePublication, SupplierPriceRow,
 )
-from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
+from app.services import (
+    dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication, supplier_settings,
+)
 from app.services.dys_prices import MAX_PRICE
 from app.services.listings import paginate
 from app.services.restock import Conflict, matching
@@ -73,6 +75,7 @@ def latest_markups(db, batch, costs):
 
 def save(db, *, supplier, batch, number, order_date, lines, actor_id, replace_token=''):
     data = OrderInput(number=number, order_date=order_date, lines=lines)
+    vat, default_markup = supplier_settings.order_defaults(db, supplier)
     codes = {line.code for line in data.lines}
     products = {}
     prices = {}
@@ -86,12 +89,12 @@ def save(db, *, supplier, batch, number, order_date, lines, actor_id, replace_to
             if row.code not in codes:
                 continue
             codes.discard(row.code)
-            prices[row.code] = (row, None, supplier_markups.DEFAULT_MARKUP)
+            prices[row.code] = (row, None, default_markup)
             cost = costs.get(row.code)
             if (cost and cost.usable(row, supplier_active=supplier.active)
                     and cost.chosen_supplier_id in (None, supplier.id)):
                 products[row.code] = cost.product.id
-                prices[row.code] = (row, cost.revision, markups.get(cost.product.id, supplier_markups.DEFAULT_MARKUP))
+                prices[row.code] = (row, cost.revision, markups.get(cost.product.id, default_markup))
         if not codes:
             break
     if batch.supplier_id != supplier.id or codes:
@@ -111,7 +114,8 @@ def save(db, *, supplier, batch, number, order_date, lines, actor_id, replace_to
     db.execute(delete(ReceivedOrderLine).where(ReceivedOrderLine.order_id == order_id))
     db.execute(insert(ReceivedOrderLine), [
         dict(order_id=order_id, position=i, product_id=products.get(line.code),
-             name_key=normalized(line.name), price_unit=line.sale_unit, **list_terms(*prices[line.code], line.sale_unit), **line.model_dump())
+             name_key=normalized(line.name), price_unit=line.sale_unit,
+             **list_terms(*prices[line.code], line.sale_unit, vat), **line.model_dump())
         for i, line in enumerate(data.lines, 1)
     ])
     db.commit()
@@ -119,7 +123,7 @@ def save(db, *, supplier, batch, number, order_date, lines, actor_id, replace_to
 
 
 def _headers():
-    return select(ReceivedOrder.id, Supplier.name.label("supplier"), ReceivedOrder.number,
+    return select(ReceivedOrder.id, ReceivedOrder.supplier_id, Supplier.name.label("supplier"), ReceivedOrder.number,
                   ReceivedOrder.order_date).join_from(ReceivedOrder, Supplier)
 
 
@@ -221,15 +225,15 @@ def suggested_factor(description, unit, fallback):
     return Decimal(match[1]) if match and int(match[1]) else fallback
 
 
-def list_terms(row, terms, pct, unit):
+def order_vat(vat):
+    return {"vat_pct": Decimal(vat["vat_pct"] or "0"), "vat_included": vat["vat_mode"] == "included"}
+
+
+def list_terms(row, terms, pct, unit, vat):
     fallback = terms.conversion if terms else Decimal(pack_factor(row.description) or 1)
     factor = suggested_factor(row.description, unit, fallback)
-    vat_pct = Decimal(21) if terms is None else terms.vat_pct
-    if terms and terms.vat_mode == "none":
-        vat_pct = Decimal(0)
-    return dict(cost=row.list_cost, factor=max(Decimal(".001"), round(factor, 3)), markup=pct,
-                vat_pct=vat_pct,
-                vat_included=bool(terms and terms.vat_mode == "included"))
+    tax = dict(vat_pct=terms.vat_pct, vat_included=terms.vat_mode == "included") if terms else order_vat(vat)
+    return dict(cost=row.list_cost, factor=max(Decimal(".001"), round(factor, 3)), markup=pct, **tax)
 
 
 class Calculation(BaseModel, extra="forbid"):
@@ -326,16 +330,20 @@ def history(db, supplier_id, codes, names):
     return by_code, by_name
 
 
-def manual_markup(previous, markups):
+def manual_markup(previous, markups, fallback):
+    if previous is None:
+        return fallback
     if previous.product_id is None:
         return previous.markup
-    return markups.get(previous.product_id, (supplier_markups.DEFAULT_MARKUP, None))[0]
+    return markups.get(previous.product_id, (fallback, None))[0]
 
 
 def manual(db, data, actor_id):
     supplier = db.get(Supplier, data.supplier_id, with_for_update=True)
     if not supplier or not supplier.active:
         raise ValueError("Elegí un proveedor activo.")
+    vat, default_markup = supplier_settings.order_defaults(db, supplier)
+    tax = order_vat(vat)
     by_code, by_name = history(db, supplier.id, {r.code for r in data.lines}, {normalized(r.name) for r in data.lines})
     matches = [by_code.get(item.code) or by_name.get(normalized(item.name)) for item in data.lines]
     ids = {row.product_id for row in matches if row and row.product_id is not None}
@@ -347,12 +355,10 @@ def manual(db, data, actor_id):
         raise Conflict("Ese proveedor ya tiene un pedido con ese número. Revisalo.")
     for position, (item, previous) in enumerate(zip(data.lines, matches), 1):
         name = normalized(item.name)
+        defaults = dict(tax, markup=manual_markup(previous, markups, default_markup))
         if previous:
-            defaults = {k: getattr(previous, k) for k in ("factor", "sale_unit")
-                        if k not in item.model_fields_set}
-            if "markup" not in item.model_fields_set:
-                defaults["markup"] = manual_markup(previous, markups)
-            item = item.model_copy(update=defaults)
+            defaults.update(factor=previous.factor, sale_unit=previous.sale_unit)
+        item = item.model_copy(update={k: v for k, v in defaults.items() if k not in item.model_fields_set})
         db.add(ReceivedOrderLine(order_id=key, position=position, name_key=name, proposed=item.price(),
                                  product_id=previous.product_id if previous else None, **item.model_dump()))
     db.commit()

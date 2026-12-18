@@ -1,5 +1,16 @@
 # Estado de ejecución
 
+## 18/12/2026 · Proveedores, paso 3
+
+Configuración administrativa por proveedor con CSRF, control de versión y
+migración 0050. Se comparten los valores iniciales entre listas y pedidos.
+Se conserva la aprobación manual y el circuito de publicación existente.
+
+Compilación Python y sintaxis de los dos JS verificadas. Chrome a 1366 y 390 px
+con plantillas Jinja, datos ficticios y respuestas simuladas para navegar a la
+configuración y cambiar de proveedor en un pedido manual. Pendientes la suite
+Docker, la migración en PostgreSQL y la prueba con el servidor real de ensayo.
+
 ## 18/12/2026 · Proveedores, paso 2
 
 Se agregó /proveedores con pestañas, contadores por proveedor y preselección en

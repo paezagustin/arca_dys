@@ -60,12 +60,12 @@ def vat_defaults(supplier):
     return {"vat_mode": "none", "vat_pct": "", "vat_recoverable": ""}
 
 
-def cost_with_vat(list_cost, supplier, terms=None):
+def cost_with_vat(list_cost, terms=None, *, vat=None):
     """Mercadería por empaque, con descuento y el IVA que integra el costo, antes del flete."""
     if list_cost is None:
         return None
     if terms is None:
-        rate = Decimal(vat_defaults(supplier)["vat_pct"] or "0")
+        rate = Decimal(vat["vat_pct"]) if vat["vat_mode"] == "added" else Decimal(0)
         return list_cost * (1 + rate / 100)
     with localcontext() as context:
         context.prec = 42
@@ -161,6 +161,16 @@ def decimal_field(value, label, integers, places, *, default=None):
     return Decimal(raw)
 
 
+def vat_terms(values):
+    vat_mode = values.get("vat_mode")
+    vat_pct = decimal_field(values.get("vat_pct", ""), "el IVA", 3, 4, default=Decimal(0))
+    vat_recoverable = values.get("vat_recoverable", "") == "1"
+    if (vat_mode not in VAT_MODES or (vat_mode == "none" and (vat_pct or vat_recoverable))
+            or (vat_mode != "none" and not 0 < vat_pct <= 100)):
+        raise ValueError("Revisá el tratamiento, porcentaje y recuperabilidad del IVA.")
+    return vat_mode, vat_pct, vat_recoverable
+
+
 def _terms(values, product):
     zero = Decimal(0)
     conversion = decimal_field(values.get("conversion", ""), "el factor de conversión", 9, 6)
@@ -169,12 +179,7 @@ def _terms(values, product):
     discount = decimal_field(values.get("discount_pct", ""), "el descuento", 3, 4, default=zero)
     if discount >= 100:
         raise ValueError("El descuento debe ser menor que 100%.")
-    vat_mode = values.get("vat_mode")
-    vat_pct = decimal_field(values.get("vat_pct", ""), "el IVA", 3, 4, default=zero)
-    vat_recoverable = values.get("vat_recoverable", "") == "1"
-    if (vat_mode not in VAT_MODES or (vat_mode == "none" and (vat_pct or vat_recoverable))
-            or (vat_mode != "none" and not 0 < vat_pct <= 100)):
-        raise ValueError("Revisá el tratamiento, porcentaje y recuperabilidad del IVA.")
+    vat_mode, vat_pct, vat_recoverable = vat_terms(values)
     freight = decimal_field(values.get("freight", ""), "el flete", 16, 2, default=zero)
     return dict(product_id=product.id, sale_unit=product.catalog_sale_unit, conversion=conversion,
                 discount_pct=discount, vat_mode=vat_mode, vat_pct=vat_pct, vat_recoverable=vat_recoverable,

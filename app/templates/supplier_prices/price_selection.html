@@ -47,7 +47,7 @@
         <label class="price-reason">Motivo si descartás <input name="reason-{{ line }}" maxlength="300" value="{{ edit.reason }}"></label>
       </div>
       {% if item.suggestion %}
-        <p>Costo de lista {{ row.list_cost|exact_money }} · Costo + IVA {{ cost_cents(cost_with_vat(row.list_cost, supplier, item.cost.revision))|exact_money }}
+        <p>Costo de lista {{ row.list_cost|exact_money }} · Costo + IVA {{ cost_cents(cost_with_vat(row.list_cost, item.cost.revision))|exact_money }}
           · Factor {{ display_percent(item.cost.revision.conversion) }} · Costo por unidad {{ cost_cents(item.amount)|exact_money }}
           · Sugerido inicial {{ rounded_price(item.suggestion)|exact_money }}</p>
         <a href="/listas-de-proveedores/{{ batch.id }}/filas/{{ line }}#price-equivalence-heading">Revisar IVA y factor</a>

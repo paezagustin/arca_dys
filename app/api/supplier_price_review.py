@@ -16,7 +16,7 @@ from app.core.database import get_db
 from app.models.business import Supplier
 from app.models.settings import User
 from app.models.supplier_prices import SupplierPriceBatch, SupplierPriceDecision, SupplierPriceRow
-from app.services import supplier_costs, supplier_markups, supplier_price_review as review
+from app.services import supplier_costs, supplier_markups, supplier_price_review as review, supplier_settings
 from app.services import supplier_price_publication as publication
 from app.services.restock import Conflict
 from app.web import templates
@@ -95,13 +95,14 @@ def prices(request: Request, batch_id: UUID, estado: State = "todas", page: Anno
             error = str(exc)
     query = q.replace("\0", "").strip()
     rows = review.review_page(db, batch, estado, query, page)
-    items = review.review_rows(db, batch, supplier, rows.items) if estado != "ausentes" else []
+    vat, markup = supplier_settings.defaults(db, supplier)
+    items = review.review_rows(db, batch, supplier, rows.items, default_markup=markup) if estado != "ausentes" else []
     actor_ids = {item.decision.decided_by for item in items if item.decision}
     users = dict(db.execute(select(User.id, User.username).where(User.id.in_(actor_ids))).all())
     jobs = {attempt.operation.decision_id: attempt for attempt in publication.attempts(
         db, [item.decision.id for item in items if item.decision and item.decision.state == "approved"], latest=True,
     )}
-    return _render(request, "price_list", batch, supplier, rows=rows, items=items, users=users,
+    return _render(request, "price_list", batch, supplier, rows=rows, items=items, users=users, vat=vat,
                    partial=estado == "ausentes" and db.scalar(select(review.partial_list(batch.id))),
                    current=review.current_prices(item.cost for item in items),
                    states=review.STATES, state=estado, query=query, threshold=threshold, raw_threshold=umbral,
@@ -186,13 +187,15 @@ def confirm_prices(request: Request, batch_id: UUID, payload: Annotated[str, For
         edits = {edit.line: edit for edit in values}
         if len(edits) != len(values):
             raise ValueError("La selección contiene líneas repetidas.")
-        items = review.selected_rows(db, batch, supplier, {line: edit.version for line, edit in edits.items()})
+        _, default_markup = supplier_settings.defaults(db, supplier)
+        items = review.selected_rows(db, batch, supplier, {line: edit.version for line, edit in edits.items()},
+                                     default_markup=default_markup)
         if volver:
             return _render(request, "price_selection", batch, supplier, items=items, edits=edits, errors={})
         previews, errors = review.prepare(items, edits)
         if not errors:
             states = review.read_prices(previews)
-            errors = review.decide(db, batch, edits, request.state.user.id, states)
+            errors = review.decide(db, batch, edits, request.state.user.id, states, default_markup=default_markup)
         if errors:
             line, message = next(iter(errors.items()))
             raise ValueError(f"Línea {line}. {message}")

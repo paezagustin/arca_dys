@@ -123,11 +123,12 @@ def read_order(content, number, pasted):
     return order
 
 
-def quote(row, supplier, factor):
-    gross = supplier_costs.cost_with_vat(row.list_cost, supplier)
+def quote(row, defaults, factor):
+    vat, markup = defaults
+    gross = supplier_costs.cost_with_vat(row.list_cost, vat=vat)
     with localcontext() as context:
         context.prec = 42
-        price = rounded_price(supplier_markups.calculate(gross / factor, supplier_markups.DEFAULT_MARKUP))
+        price = rounded_price(supplier_markups.calculate(gross / factor, markup))
     return gross, int(price)
 
 
@@ -136,13 +137,13 @@ def proposed_name(row):
     return supplier_suggestions.SUFFIX.sub("", name).rstrip(" -·")[:180]
 
 
-def preview(db, batch, supplier, order, drafts, *, suggestions=True):
+def preview(db, batch, supplier, order, drafts, defaults, *, suggestions=True):
     rows = db.scalars(select(SupplierPriceRow).where(
         SupplierPriceRow.batch_id == batch.id, SupplierPriceRow.code.in_(order.rows),
         SupplierPriceRow.state != "duplicate",
     ).order_by(SupplierPriceRow.line_number)).all()
     groups = {"linked": [], "review": [], "new": [], "pending": []}
-    matches = {m.row.code: m for m in supplier_bulk_links.matches(db, batch, supplier, rows)}
+    matches = {m.row.code: m for m in supplier_bulk_links.matches(db, batch, supplier, rows, defaults)}
     for code, references in order.rows.items():
         match = matches.get(code)
         notes = []
@@ -164,7 +165,7 @@ def preview(db, batch, supplier, order, drafts, *, suggestions=True):
         else:
             row = match.row
             factor = received_orders.suggested_factor(row.description, "", supplier_suggestions.pack_factor(row.description) or 1)
-            gross, price = quote(row, supplier, factor)
+            gross, price = quote(row, defaults, factor)
             item.update(name=proposed_name(row), factor=factor, gross=gross, price=price,
                         kg_factor=received_orders.suggested_factor(row.description, "kg", factor))
             groups["new"].append(item)
@@ -187,8 +188,8 @@ def preview(db, batch, supplier, order, drafts, *, suggestions=True):
     return groups
 
 
-def received_lines(db, batch, supplier, order, groups):
-    lines = _batch_lines(db, batch, supplier, order, groups)
+def received_lines(db, batch, supplier, order, groups, defaults):
+    lines = _batch_lines(db, batch, order, groups, defaults)
     pending = {item["code"]: item for item in groups["pending"]}
     if pending:
         for source in received_orders.order_batches(db, batch):
@@ -196,8 +197,8 @@ def received_lines(db, batch, supplier, order, groups):
                 continue
             remaining = Order(order.title, rows={code: order.rows[code] for code in pending})
             drafts = set(db.scalars(select(SupplierDraft.line_number).where(SupplierDraft.batch_id == source.id)))
-            other = preview(db, source, supplier, remaining, drafts, suggestions=False)
-            for code, line in _batch_lines(db, source, supplier, remaining, other).items():
+            other = preview(db, source, supplier, remaining, drafts, defaults, suggestions=False)
+            for code, line in _batch_lines(db, source, remaining, other, defaults).items():
                 pending.pop(code)["other_batch"] = source.id
                 lines[code] = line
             if not pending:
@@ -205,7 +206,7 @@ def received_lines(db, batch, supplier, order, groups):
     return [lines[code] for code in order.rows if code in lines]
 
 
-def _batch_lines(db, batch, supplier, order, groups):
+def _batch_lines(db, batch, order, groups, defaults):
     linked = groups["linked"]
     costs = supplier_costs.costs_for_rows(db, batch, [item["match"].row for item in linked])
     markups = received_orders.latest_markups(db, batch, costs)
@@ -216,7 +217,7 @@ def _batch_lines(db, batch, supplier, order, groups):
         row = item["match"].row
         if code in costs:
             cost = costs[code]
-            pct = markups.get(cost.product.id, supplier_markups.DEFAULT_MARKUP)
+            pct = markups.get(cost.product.id, defaults[1])
             name, unit = cost.product.name, cost.revision.sale_unit
             terms = cost.revision
             factor = received_orders.suggested_factor(row.description, unit, terms.conversion)
@@ -229,7 +230,7 @@ def _batch_lines(db, batch, supplier, order, groups):
             unit = "unidad" if item["factor"] > 1 else "presentación completa"
         else:
             name = row.description
-            _, price = quote(row, supplier, 1)
+            _, price = quote(row, defaults, 1)
             unit = "presentación completa"
         quantity = " + ".join(q for _, q, _ in order.rows[code] if q)
         lines[code] = dict(code=code, name=name, quantity=quantity, sale_unit=unit, sale_price=int(price))
