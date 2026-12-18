@@ -84,7 +84,11 @@
       if (manual) {
         const rows = [...form.querySelectorAll('[data-line]')];
         if (rows.some(row => row.loading)) throw new Error('Esperá a que termine la búsqueda del pedido anterior.');
-        const lines = rows.map(values);
+        const lines = rows.map(row => {
+          const line = values(row);
+          if (!field(row, 'markup').dataset.edited) delete line.markup;
+          return line;
+        });
         const {number, order_date, supplier_id} = form.elements;
         const result = await request(path, {lines, number:number.value, order_date:order_date.value,
                                              supplier_id:Number(supplier_id.value)});
@@ -123,10 +127,11 @@
       const name = field(row,'name').value.trim();
       const code = field(row,'code').value.trim();
       const status = row.querySelector('[role=status]');
-      const query = new URLSearchParams({supplier_id,name,code}).toString();
+      const order_date = manual.elements.order_date.value;
+      const query = new URLSearchParams({supplier_id,name,code,order_date}).toString();
       row.query = query;
       status.textContent = '';
-      row.loading = Boolean(supplier_id && (name || code));
+      row.loading = Boolean(supplier_id && order_date && (name || code));
       if (!row.loading) return;
       try {
         const data = await request(base + '/anterior?' + query);
@@ -152,6 +157,7 @@
       row.timer = setTimeout(() => remember(row), 250);
     };
     manual.elements.supplier_id.onchange = () => [...rows.children].forEach(remember);
+    manual.elements.order_date.onchange = () => [...rows.children].forEach(remember);
   }
 
   async function review(row, id) {

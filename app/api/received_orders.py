@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from app.core.database import get_db
 from app.services.listings import business_today
 from app.services.restock import Conflict
 from app.utils.text import normalized
-from app.services import received_orders
+from app.services import received_orders, supplier_current
 from app.web import templates
 
 router = APIRouter(prefix="/precios-pedidos")
@@ -44,10 +45,14 @@ def create(request: Request, data: received_orders.ManualOrder, db: Session = De
 
 @router.get("/anterior")
 def previous(supplier_id: int = Query(gt=0, le=2147483647), code: str = Query("", max_length=120),
-             name: str = Query("", max_length=500), db: Session = Depends(get_db)):
+             name: str = Query("", max_length=500), order_date: date | None = None, db: Session = Depends(get_db)):
     codes, names = received_orders.history(db, supplier_id, {code.strip()}, {normalized(name)})
     row = codes.get(code.strip()) or names.get(normalized(name))
-    return {"factor": str(row.factor), "sale_unit": row.sale_unit, "markup": str(row.markup)} if row else {}
+    if not row:
+        return {}
+    markups = supplier_current.current_markups(db, [row.product_id], as_of=order_date) if row.product_id else {}
+    return {"factor": str(row.factor), "sale_unit": row.sale_unit,
+            "markup": str(received_orders.manual_markup(row, markups))}
 
 
 admin = [Depends(require_admin)]

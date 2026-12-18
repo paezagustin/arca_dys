@@ -81,7 +81,11 @@
               {% elif actual is none and item.suggestion %}<small>Ingresá al editar</small>{% endif %}</td>
             <td>{{ signed_change(percent_change(actual, proposed), display_change) }}</td>
             <td class="money">{{ cost_cents(previous)|exact_money }}
-              {% if previous is not none %}<small>{{ 'Decisión anterior' if (decision.snapshot.previous_source if decision else item.previous_source)[0] == 'aprobación' else 'Lista anterior' }}</small>{% endif %}</td>
+              {% if previous is not none %}
+                {% set source = decision.snapshot.previous_source if decision else item.previous_source %}
+                {% set order = decision.snapshot.get('previous_order') if decision else item.previous_order %}
+                <small>{{ order or ('Decisión anterior' if source[0] == 'aprobación' else 'Lista anterior') }}</small>
+              {% endif %}</td>
             <td>{% if variation is not none %}
               {{ signed_change(variation, display_change) }}
               <small>{{ 'Aumento' if variation > 0 else 'Baja' if variation < 0 else 'Sin cambios' }}</small>

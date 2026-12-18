@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## 18/12/2026 · Costos y recargos compartidos, paso 1
+
+Lectura por presentación desde listas y pedidos con aprobación manual.
+Sin migración. Pendientes la suite Docker y la verificación en navegador.
+
 ## Be Natural · lista diaria
 
 Implementación local sobre PREC-6 con aviso y revisión manual. Pendientes la

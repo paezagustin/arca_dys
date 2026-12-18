@@ -12,10 +12,10 @@ from sqlalchemy.orm import aliased
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
-    SupplierCostRevision, SupplierIgnoredCode, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
+    SupplierCostRevision, SupplierIgnoredCode, SupplierPriceBatch, SupplierPriceDecision, SupplierPricePart,
     SupplierPriceRow,
 )
-from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
+from app.services import dys_prices, supplier_costs, supplier_current, supplier_markups, supplier_price_publication as publication
 from app.services.listings import paginate
 from app.services.restock import Conflict
 
@@ -46,6 +46,7 @@ class ReviewRow:
     suggestion: supplier_markups.PriceSuggestion | None
     version: str
     ignored: bool
+    previous_order: str | None
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,8 @@ def _prior_rows(db, batch, costs):
             ):
                 amount = old.effective_cost(row)
                 if amount is not None:
-                    previous[row.code] = (amount, ("lista", str(earlier_batch.id), row.line_number, old.revision.id))
+                    ref = ("lista", str(earlier_batch.id), row.line_number, old.revision.id)
+                    previous[row.code] = (amount, ref, (earlier_batch.list_date, earlier_batch.uploaded_at))
     return previous
 
 
@@ -198,18 +200,15 @@ def _digest(values):
     return sha256(json.dumps(values, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
-def _latest_approved(db, product_ids):
-    decision = SupplierPriceDecision
-    return {item.product_id: item for item in db.scalars(select(decision).where(
-        decision.product_id.in_(product_ids), decision.state == "approved",
-    ).distinct(decision.product_id).order_by(decision.product_id, decision.list_date.desc(), decision.id))}
-
-
-def _reference(batch, row, cost, latest, prior):
-    previous, previous_source = prior.get(row.code, (None, None))
-    approved = latest.get(cost.product.id) if cost else None
+def _reference(batch, row, cost, approved, current, prior):
+    previous, previous_source, since = prior.get(row.code, (None, None, None))
     if approved and approved.list_date < batch.list_date and approved.snapshot["sale_unit"] == cost.revision.sale_unit:
         previous, previous_source = approved.effective_cost, ("aprobación", str(approved.id))
+        since = (approved.list_date, approved.decided_at)
+    if (current and current.source == "pedido" and current.valid_from <= batch.list_date
+            and current.sale_unit == cost.revision.sale_unit
+            and (since is None or (current.valid_from, current.approved_at) > since)):
+        return current.effective_cost, ("pedido", current.ref)
     return previous, previous_source
 
 
@@ -225,15 +224,23 @@ def changed_lines(db, batch):
         )),
     )).all()
     costs = supplier_costs.costs_for_rows(db, batch, rows)
-    latest = _latest_approved(db, {c.product.id for c in costs.values()})
+    product_ids = {c.product.id for c in costs.values()}
+    latest = supplier_current.latest_decisions(db, product_ids)
+    current = supplier_current.latest_approved_costs(db, product_ids, as_of=batch.list_date)
     prior = _prior_rows(db, batch, costs)
     changed = []
     for row in rows:
         cost = costs.get(row.code)
         if not cost or not cost.usable(row, supplier_active=supplier.active):
             continue
-        previous, _ = _reference(batch, row, cost, latest, prior)
-        if previous is not None and cost.effective_cost(row) != previous:
+        key = cost.product.id
+        previous, source = _reference(batch, row, cost, latest.get(key), current.get(key), prior)
+        if previous is None:
+            continue
+        amount = cost.effective_cost(row)
+        if source[0] == "pedido":
+            amount, previous = supplier_costs.cost_cents(amount), supplier_costs.cost_cents(previous)
+        if amount != previous:
             changed.append(row.line_number)
     return changed
 
@@ -241,26 +248,37 @@ def changed_lines(db, batch):
 def review_rows(db, batch, supplier, rows):
     costs = supplier_costs.costs_for_rows(db, batch, rows)
     product_ids = {cost.product.id for cost in costs.values()}
-    decision, markup = SupplierPriceDecision, SupplierMarkupRevision
+    decision = SupplierPriceDecision
     decisions = {item.line_number: item for item in db.scalars(select(decision).where(
         decision.batch_id == batch.id, decision.line_number.in_([row.line_number for row in rows]),
     ))}
-    latest = _latest_approved(db, product_ids)
-    markups = {item.product_id: item for item in db.scalars(select(markup).where(
-        markup.product_id.in_(product_ids),
-    ).distinct(markup.product_id).order_by(markup.product_id, markup.valid_from.desc(), markup.id.desc()))}
+    # Los bloqueos y el control de versión de save_markup sólo consideran listas, incluso futuras.
+    latest = supplier_current.latest_decisions(db, product_ids)
+    revisions = supplier_current.latest_revisions(db, product_ids)
+    current = supplier_current.latest_approved_costs(db, product_ids, as_of=batch.list_date)
+    markups = supplier_current.current_markups(db, product_ids, as_of=batch.list_date)
+    matching = supplier_markups.matching_products(db, costs.values(), supplier.id)
     prior = _prior_rows(db, batch, costs)
     ignored = supplier_costs.ignored_codes(db, batch.supplier_id, rows)
-    return [_review_row(db, batch, supplier, row, decisions.get(row.line_number),
-                        costs.get(row.code) if row.state == "candidate" else None, latest, markups, prior,
-                        row.state == "candidate" and row.code in ignored)
-            for row in rows]
+    items = []
+    for row in rows:
+        cost = costs.get(row.code) if row.state == "candidate" else None
+        key = cost.product.id if cost else None
+        items.append(_review_row(
+            batch, supplier, row, decisions.get(row.line_number), cost, prior,
+            matches=key in matching, approved=latest.get(key), current=current.get(key),
+            markup=revisions.get(key), default_markup=markups.get(key),
+            ignored=row.state == "candidate" and row.code in ignored,
+        ))
+    return items
 
 
-def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior, ignored):
-    previous, previous_source = _reference(batch, row, cost, latest, prior)
-    approved = latest.get(cost.product.id) if cost else None
-    markup = markups.get(cost.product.id) if cost else None
+def _review_row(batch, supplier, row, decision, cost, prior, *, matches, approved, current, markup, default_markup, ignored):
+    previous, previous_source = _reference(batch, row, cost, approved, current, prior)
+    previous_order = None
+    if previous_source and previous_source[0] == "pedido":
+        number = f" N° {current.order_number}" if current.order_number else ""
+        previous_order = f"aprobado en pedido{number} del {current.valid_from:%d/%m}"
     amount = cost.effective_cost(row) if cost else None
     blocker = None
     if row.state != "candidate":
@@ -271,23 +289,25 @@ def _review_row(db, batch, supplier, row, decision, cost, latest, markups, prior
         blocker = "Pendiente de vincular"
     elif not cost.usable(row, supplier_active=supplier.active):
         blocker = "Revisá la equivalencia, la ficha y el proveedor."
-    elif not supplier_markups.supplier_matches(db, cost, supplier.id):
+    elif not matches:
         blocker = "Elegí este proveedor en la equivalencia para usar su costo."
     elif approved and approved.list_date >= batch.list_date:
         blocker = "La presentación ya tiene un costo aprobado de esta fecha o posterior."
     elif markup and markup.valid_from > batch.list_date:
         blocker = "La presentación ya tiene un recargo de fecha posterior."
-    markup_pct = markup.markup_pct if markup and markup.valid_from <= batch.list_date else supplier_markups.DEFAULT_MARKUP
+    markup_pct, markup_ref = default_markup or (supplier_markups.DEFAULT_MARKUP, None)
     markup_id = markup.id if markup else None
     version = _digest([
         batch.id, row.line_number, supplier.active, decision.id if decision else None,
         cost.revision.id if cost else None, cost.product.version if cost else None,
         cost.chosen_supplier_id if cost else None, approved.id if approved else None,
-        markup_id, previous_source, previous, amount, blocker,
+        markup_id, markup_ref, markup_pct, current.approved_at if current and current.source == "pedido" else None,
+        previous_source, previous, amount, blocker,
     ])
     return ReviewRow(row, decision, cost, amount, previous, previous_source, percent_change(previous, amount),
                      markup_pct, markup_id, blocker,
-                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version, ignored)
+                     supplier_markups.calculate(amount, markup_pct) if blocker is None else None, version, ignored,
+                     previous_order)
 
 
 def selected_rows(db, batch, supplier, selections):
@@ -413,6 +433,7 @@ def _save(db, batch, preview, actor_id, state):
         "product_version": cost.product.version if cost else None,
         "previous_cost": str(item.previous) if item.previous is not None else None,
         "previous_source": item.previous_source,
+        "previous_order": item.previous_order,
         "reviewed_cost": str(item.amount) if item.amount is not None else None,
         "cost_variation_pct": str(item.variation) if item.variation is not None else None,
         "previous_markup": str(item.markup_pct),
@@ -430,6 +451,7 @@ def _save(db, batch, preview, actor_id, state):
             supplier_markups.save_markup(
                 db, batch, item.row, actor_id=actor_id, markup_pct=suggestion.markup_pct,
                 revision_id=cost.revision.id, product_version=str(cost.product.version), expected_markup_id=item.markup_id,
+                previous_markup_pct=item.markup_pct,
             )
     decision_id = uuid4()
     db.add(SupplierPriceDecision(

@@ -21,7 +21,7 @@ from app.models.supplier_prices import (
     SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDecision, SupplierPriceOperation,
     SupplierPriceOriginal, SupplierPricePublication,
 )
-from app.services import dys_prices, supplier_price_publication as publication
+from app.services import dys_prices, supplier_current, supplier_price_publication as publication
 from app.services.access import COOKIE, start_session
 from app.services.restock_catalog import CatalogProduct
 from app.services.supplier_prices import record_price_list
@@ -86,6 +86,103 @@ def reviewer(username, role):
         db.flush()
         token, csrf = start_session(db, user)
         return TestClient(app, cookies={COOKIE: token}, headers={"x-csrf-token": csrf})
+
+
+def approved_order(client, monkeypatch, supplier, product, key, day, *, number="007", unit="unidad"):
+    monkeypatch.setattr(app.state, "restock_product_fetch", lambda external_id: product)
+    line = dict(code="001", name="Bolsa", quantity="1", cost="1000", factor="10", markup="55", sale_unit=unit)
+    data = dict(supplier_id=supplier, number=number, order_date=day, lines=[line])
+    url = client.post("/precios-pedidos/nuevo", json=data).json()["url"]
+    row = client.get(url).context["lines"][0]
+    review = dict(position=1, version=str(row.version), product_id=key, expected=1400,
+                  revision="a" * 64, unit=product.sale_unit)
+    assert client.post(url + "/aprobar", json={"lines": [review]}).status_code == 200
+    return row.order_id
+
+
+@pytest.mark.parametrize("amount,changed", [("1.210,00", False), ("1.210,04", False), ("1.210,05", True)])
+def test_order_cost_and_markup_in_next_list(client, monkeypatch, amount, changed):
+    supplier = add_supplier()
+    product = CatalogProduct("60", "Bolsa", sale_unit="unidad")
+    link = seed_presentations(product)["60"]
+    first = price_row(client, supplier, b"001;Bolsa;800,00\n")
+    assert approve(client, first, link, conversion="10").status_code == 303
+    first_url = first.split("/filas")[0] + "/precios"
+    fields = {"action-2": "approved", "markup-2": "60", "remember-2": "1", "price-2": "200"}
+    first_data = payload(preview(client, first_url, [selection(client.get(first_url))[2]], **fields))
+    assert client.post(first_url + "/confirmar", data={"payload": first_data}, follow_redirects=False).status_code == 303
+    path = price_row(client, supplier, f"001;Bolsa;{amount}\n".encode(), date(2027, 2, 3))
+    url = path.split("/filas")[0] + "/precios"
+    old = client.get(url).context["items"][0]
+    order_id = approved_order(client, monkeypatch, supplier, product, link[0], "2027-02-02")
+    page = client.get(url)
+    item, = page.context["items"]
+    assert item.previous == 121 and item.previous_source == ("pedido", f"{order_id}/1")
+    assert "aprobado en pedido N° 007 del 02/02" in page.text
+    assert item.markup_pct == 55 and item.markup_id == old.markup_id and item.markup_id is not None
+    assert not item.blocker and old.version != item.version
+    assert selection(client.get(url + "?estado=cambios")) == (selection(page) if changed else {})
+    with SessionLocal() as db:
+        past = supplier_current.latest_approved_costs(db, [link[0]], as_of=date(2027, 2, 1))[link[0]]
+        assert (past.source, past.effective_cost) == ("lista", 80)
+        assert supplier_current.current_markups(db, [link[0]], as_of=date(2027, 2, 1))[link[0]][0] == 60
+        assert supplier_current.current_markups(db, [link[0]])[link[0]] == (55, f"{order_id}/1")
+
+    data = dict(supplier_id=supplier, order_date="2027-02-04", lines=[
+        dict(name="Bolsa", code="001", quantity="1", cost=1000),
+        dict(name="Bolsa", code="001", quantity="1", cost=1000, markup=0),
+    ])
+    manual = client.post("/precios-pedidos/nuevo", json=data).json()["url"]
+    assert [line.markup for line in client.get(manual).context["lines"]] == [55, 0]
+    save = path.split("/filas")[0] + "/pedido/guardar"
+    lines = [dict(code="001", name="Bolsa", sale_unit="unidad", sale_price=200)]
+    saved = client.post(save, json=dict(number="008", order_date="2027-02-04", lines=lines)).json()["url"]
+    assert client.get(saved).context["lines"][0].markup == 55
+
+
+@pytest.mark.parametrize("markup", [40, 60])
+def test_same_day_order_does_not_block_and_list_can_supersede_it(client, monkeypatch, markup):
+    supplier = add_supplier()
+    product = CatalogProduct("60", "Bolsa", sale_unit="unidad")
+    link = seed_presentations(product)["60"]
+    path = price_row(client, supplier, b"001;Bolsa;150,00\n")
+    assert approve(client, path, link).status_code == 303
+    url = path.split("/filas")[0] + "/precios"
+    approved_order(client, monkeypatch, supplier, product, link[0], "2027-02-01", number="")
+    page = client.get(url)
+    item, = page.context["items"]
+    assert not item.blocker and item.previous == 121 and item.markup_id is None
+    assert "aprobado en pedido del 01/02" in page.text
+    fields = {"action-2": "approved", "markup-2": str(markup), "remember-2": "1", "price-2": "300"}
+    data = payload(preview(client, url, [selection(page)[2]], **fields))
+    assert client.post(url + "/confirmar", data={"payload": data}, follow_redirects=False).status_code == 303
+    assert "aprobado en pedido del 01/02" in client.get(url).text
+    with SessionLocal() as db:
+        latest = supplier_current.latest_approved_costs(db, [link[0]])[link[0]]
+        assert (latest.source, latest.effective_cost, latest.markup_pct) == ("lista", 150, markup)
+        assert db.scalars(select(SupplierMarkupRevision)).one().previous_pct == 55
+        assert supplier_current.current_markups(db, [link[0]])[link[0]][0] == markup
+    params = dict(supplier_id=supplier, code="001", order_date="2027-02-02")
+    assert Decimal(client.get("/precios-pedidos/anterior", params=params).json()["markup"]) == markup
+    line = dict(name="Bolsa", quantity="1", code="001", cost=1000)
+    manual = client.post("/precios-pedidos/nuevo", json=dict(supplier_id=supplier, order_date="2027-02-02",
+                                                             lines=[line])).json()["url"]
+    assert client.get(manual).context["lines"][0].markup == markup
+
+
+def test_order_with_other_unit_only_updates_markup_and_invalidates_selection(client, monkeypatch):
+    supplier = add_supplier()
+    product = CatalogProduct("60", "Bolsa", sale_unit="unidad")
+    link = seed_presentations(product)["60"]
+    path = price_row(client, supplier, b"001;Bolsa;150,00\n")
+    assert approve(client, path, link).status_code == 303
+    url = path.split("/filas")[0] + "/precios"
+    approved_order(client, monkeypatch, supplier, product, link[0], "2027-01-30", unit="pack")
+    page = client.get(url)
+    item, = page.context["items"]
+    assert item.previous is None and item.markup_pct == 55
+    approved_order(client, monkeypatch, supplier, product, link[0], "2027-01-31", unit="pack", number="008")
+    assert client.post(url + "/seleccionar", data={"filas": [selection(page)[2]]}).status_code == 409
 
 
 def test_partial_review_handles_edits_alerts_rejection_and_reload(client):

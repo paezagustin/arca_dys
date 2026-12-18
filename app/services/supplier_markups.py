@@ -38,15 +38,24 @@ def display_percent(value):
     return format(value.normalize(), "f").replace(".", ",")
 
 
+def matching_products(db, costs, supplier_id):
+    chosen, unassigned = set(), set()
+    for cost in costs:
+        if cost.chosen_supplier_id == supplier_id:
+            chosen.add(cost.product.id)
+        elif cost.chosen_supplier_id is None:
+            unassigned.add(cost.product.id)
+    if unassigned:
+        others = select(RestockProductSupplier.product_id).join(Supplier).where(
+            RestockProductSupplier.product_id.in_(unassigned),
+            RestockProductSupplier.supplier_id != supplier_id, Supplier.active,
+        )
+        unassigned.difference_update(db.scalars(others))
+    return chosen | unassigned
+
+
 def supplier_matches(db, cost, supplier_id):
-    if cost.chosen_supplier_id is not None:
-        return cost.chosen_supplier_id == supplier_id
-    other = select(RestockProductSupplier.product_id).join(Supplier).where(
-        RestockProductSupplier.product_id == cost.product.id,
-        RestockProductSupplier.supplier_id != supplier_id,
-        Supplier.active,
-    )
-    return not db.scalar(select(other.exists()))
+    return cost.product.id in matching_products(db, [cost], supplier_id)
 
 
 def markup_history(db, product_id):
@@ -61,7 +70,8 @@ def markup_history(db, product_id):
     )
 
 
-def save_markup(db, batch, row, *, actor_id, markup_pct, revision_id, product_version, expected_markup_id):
+def save_markup(db, batch, row, *, actor_id, markup_pct, revision_id, product_version, expected_markup_id,
+                previous_markup_pct=None):
     supplier_costs.lock_candidate_code(db, batch, row)
     cost = supplier_costs.costs_for_rows(db, batch, [row]).get(row.code)
     if cost is None or cost.revision.id != revision_id:
@@ -78,7 +88,10 @@ def save_markup(db, batch, row, *, actor_id, markup_pct, revision_id, product_ve
         raise Conflict("Ya hay un recargo de fecha posterior. Abrí esa lista o una más reciente.")
     if (latest.id if latest else None) != expected_markup_id:
         raise Conflict("El recargo cambió mientras lo revisabas. Verificá el valor vigente.")
-    previous = latest.markup_pct if latest else DEFAULT_MARKUP
+    # La revisión puede partir de un pedido, incluso al volver al 40 % sin revisiones anteriores.
+    previous = previous_markup_pct
+    if previous is None:
+        previous = latest.markup_pct if latest else DEFAULT_MARKUP
     if markup_pct != previous:
         db.add(SupplierMarkupRevision(
             product_id=cost.product.id, cost_revision_id=revision_id,

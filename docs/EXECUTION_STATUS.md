@@ -1,5 +1,15 @@
 # Estado de ejecución
 
+## 18/12/2026 · Listas y pedidos, paso 1
+
+Se incorporó la lectura de costos aprobados y recargos vigentes por ficha
+en la revisión y la carga de pedidos. Se corrigió el IVA de equivalencias
+sin ajuste. Se mantienen la aprobación manual y la publicación existente.
+Sin migraciones. Se agregaron casos en `test_supplier_price_review.py` y
+`test_received_orders.py`. Pasaron la compilación Python, la comprobación de
+sintaxis de JavaScript y el análisis de la plantilla Jinja. Quedan pendientes
+la suite Docker con PostgreSQL y la verificación en navegador.
+
 ## 17/12/2026 · Be Natural
 
 Lista diaria y cron preparados sobre 0049, sin cambios de esquema. El historial

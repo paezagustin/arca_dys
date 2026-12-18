@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.models.business import Supplier
 from app.models.restock import RestockProduct
 from app.models.supplier_prices import (
-    ReceivedOrder, ReceivedOrderLine, SupplierMarkupRevision, SupplierPriceBatch, SupplierPriceDownload,
+    ReceivedOrder, ReceivedOrderLine, SupplierPriceBatch, SupplierPriceDownload,
     SupplierPriceOperation, SupplierPricePart, SupplierPricePublication, SupplierPriceRow,
 )
 from app.services import dys_prices, supplier_costs, supplier_markups, supplier_price_publication as publication
@@ -20,6 +20,7 @@ from app.services.dys_prices import MAX_PRICE
 from app.services.listings import paginate
 from app.services.restock import Conflict, matching
 from app.services.restock_catalog import SOURCE
+from app.services.supplier_current import current_markups, gross_cost
 from app.services.supplier_price_review import DEFAULT_STEP
 from app.services.supplier_suggestions import pack_factor
 from app.utils.text import normalized
@@ -65,12 +66,9 @@ def order_batches(db, batch):
 
 
 def latest_markups(db, batch, costs):
-    revision = SupplierMarkupRevision
-    return dict(db.execute(select(revision.product_id, revision.markup_pct).where(
-        revision.product_id.in_([cost.product.id for cost in costs.values()]),
-        revision.valid_from <= batch.list_date,
-    ).distinct(revision.product_id).order_by(
-        revision.product_id, revision.valid_from.desc(), revision.id.desc())).all()) if costs else {}
+    """La vista previa y el guardado del pedido usan la misma fecha de lista."""
+    ids = {cost.product.id for cost in costs.values()}
+    return {key: pct for key, (pct, _) in current_markups(db, ids, as_of=batch.list_date).items()}
 
 
 def save(db, *, supplier, batch, number, order_date, lines, actor_id, replace_token=''):
@@ -131,10 +129,6 @@ def listing(db, page):
                  .group_by(ReceivedOrder.id, Supplier.name)
                  .order_by(ReceivedOrder.order_date.desc(), ReceivedOrder.saved_at.desc(), ReceivedOrder.id))
     return paginate(db, statement, page, scalars=False)
-
-
-def gross_cost(terms):
-    return terms.cost if terms.vat_included else terms.cost * (1 + terms.vat_pct / 100)
 
 
 _ABBREVIATIONS = (
@@ -227,8 +221,11 @@ def suggested_factor(description, unit, fallback):
 def list_terms(row, terms, pct, unit):
     fallback = terms.conversion if terms else Decimal(pack_factor(row.description) or 1)
     factor = suggested_factor(row.description, unit, fallback)
+    vat_pct = Decimal(21) if terms is None else terms.vat_pct
+    if terms and terms.vat_mode == "none":
+        vat_pct = Decimal(0)
     return dict(cost=row.list_cost, factor=max(Decimal(".001"), round(factor, 3)), markup=pct,
-                vat_pct=terms.vat_pct if terms and terms.vat_pct else Decimal(21),
+                vat_pct=vat_pct,
                 vat_included=bool(terms and terms.vat_mode == "included"))
 
 
@@ -326,22 +323,32 @@ def history(db, supplier_id, codes, names):
     return by_code, by_name
 
 
+def manual_markup(previous, markups):
+    if previous.product_id is None:
+        return previous.markup
+    return markups.get(previous.product_id, (supplier_markups.DEFAULT_MARKUP, None))[0]
+
+
 def manual(db, data, actor_id):
     supplier = db.get(Supplier, data.supplier_id, with_for_update=True)
     if not supplier or not supplier.active:
         raise ValueError("Elegí un proveedor activo.")
     by_code, by_name = history(db, supplier.id, {r.code for r in data.lines}, {normalized(r.name) for r in data.lines})
+    matches = [by_code.get(item.code) or by_name.get(normalized(item.name)) for item in data.lines]
+    ids = {row.product_id for row in matches if row and row.product_id is not None}
+    markups = current_markups(db, ids, as_of=data.order_date)
     key = db.scalar(insert(ReceivedOrder).values(
         id=uuid4(), supplier_id=supplier.id, number=data.number or None, order_date=data.order_date,
         saved_by=actor_id, saved_at=func.now()).on_conflict_do_nothing().returning(ReceivedOrder.id))
     if not key:
         raise Conflict("Ese proveedor ya tiene un pedido con ese número. Revisalo.")
-    for position, item in enumerate(data.lines, 1):
+    for position, (item, previous) in enumerate(zip(data.lines, matches), 1):
         name = normalized(item.name)
-        previous = by_code.get(item.code) or by_name.get(name)
         if previous:
-            defaults = {k: getattr(previous, k) for k in ("factor", "markup", "sale_unit")
+            defaults = {k: getattr(previous, k) for k in ("factor", "sale_unit")
                         if k not in item.model_fields_set}
+            if "markup" not in item.model_fields_set:
+                defaults["markup"] = manual_markup(previous, markups)
             item = item.model_copy(update=defaults)
         db.add(ReceivedOrderLine(order_id=key, position=position, name_key=name, proposed=item.price(),
                                  product_id=previous.product_id if previous else None, **item.model_dump()))

@@ -216,6 +216,18 @@ costo aprobado o, cuando todavía no hay uno, con una referencia comparable de
 una lista anterior. Si indicás un umbral de revisión, la pantalla marca las
 variaciones absolutas que lo superan.
 
+La revisión también toma el costo de un pedido aprobado con ficha si la unidad
+coincide y el pedido es más reciente que la referencia anterior. Usa la fecha
+del pedido hasta el día de la lista inclusive y muestra el número, si existe.
+El costo del pedido es el costo con IVA dividido por la cantidad que sale del
+bulto. El de la lista conserva sus condiciones, incluido el flete. El filtro
+**Cambios de costo pendientes** compara ambos a centavos cuando la referencia
+es un pedido. Aprobar un pedido no bloquea la revisión de una lista del mismo día.
+
+El recargo sugerido por presentación se toma del último pedido aprobado con
+ficha o del último recargo recordado en una lista. A igual fecha de vigencia
+prevalece la aprobación más reciente. Si no hay antecedentes, se sugiere 40 %.
+
 Abrí una fila con el lápiz o marcá varias y pulsá **Revisar selección**.
 **Seleccionar página** abarca sólo las filas visibles por el filtro y la
 paginación. La bandeja consulta el precio minorista vigente de cada ficha
@@ -440,6 +452,12 @@ proveedor y número pide confirmación si hay propuestas pendientes.
 En **Precios de pedidos** se ven los costos sin cuenta. **Cargar lo que llegó**
 crea un pedido sin reemplazar otro.
 
+Al cargar desde lista se usa el recargo vigente a la fecha de esa lista.
+La equivalencia sin ajuste de IVA deja 0 % y la casilla de IVA incluido sin
+marcar. Sin equivalencia se mantiene el valor inicial de 21 % adicional.
+En un pedido manual, si el historial identifica una ficha, se propone su
+recargo a la fecha del pedido. Podés reemplazarlo, incluso por 0 %.
+
 ### Planilla de un pedido
 
 Buscá por nombre largo, nombre corto o código. Tocá el nombre para ver la cantidad
@@ -466,6 +484,11 @@ guarda ninguna. Revisá el pedido en otra pestaña antes de recargar.
 **Falta aprobar** muestra las propuestas guardadas. Solo administración puede
 usar **Revisar propuestas** y aprobar hasta 25 por vez. Con ficha se encola
 la publicación en Dulce y Salado. Sin ficha queda solo en ARCA.
+
+También cuentan las formas agregadas aprobadas con ficha. Si guardás otra
+propuesta sobre un precio vigente, la fila conserva el precio anterior pero
+sus condiciones ya son las editadas. Hasta que apruebes de nuevo, esa fila
+queda fuera de las referencias compartidas de costo y recargo.
 
 La migración 0046 trata las filas anteriores como originales. Volver a 0045
 conserva las formas como filas independientes y pierde el vínculo con la fila

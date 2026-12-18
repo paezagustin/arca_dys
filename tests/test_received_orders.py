@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 from pathlib import Path
 from uuid import UUID
@@ -12,7 +13,7 @@ from app.main import app
 from app.models.settings import User
 from app.models.supplier_prices import ReceivedOrder, ReceivedOrderLine, SupplierPriceDownload, SupplierPricePart
 from app.services.access import COOKIE, start_session
-from app.services import dys_prices, received_orders, supplier_price_publication
+from app.services import dys_prices, received_orders, supplier_current, supplier_price_publication
 from app.services.dys_prices import MAX_PRICE
 from app.services.restock_catalog import CatalogProduct
 from tests.test_migrations import migrate, scratch_database  # noqa: F401
@@ -116,6 +117,26 @@ def test_linked_price(client):
     assert client.post(url + "/guardar", json=dict(ORDER, lines=lines)).status_code == 200
     with SessionLocal() as db:
         assert db.scalars(select(ReceivedOrderLine)).one().product_id == product[0]
+
+
+@pytest.mark.parametrize("mode,rate,included", [
+    ("none", "0", False), ("added", "10.5", False), ("included", "21", True),
+])
+def test_list_order_respects_vat_terms(client, mode, rate, included):
+    supplier = add_supplier("Be Natural")
+    product = seed_presentations(CatalogProduct("60", "Harina", sale_unit="kg"))["60"]
+    path = price_row(client, supplier, b"001;Harina;1.000,00\n")
+    assert approve(client, path, product, vat_mode=mode, vat_pct=rate).status_code == 303
+    url = path.split("/filas/")[0] + "/pedido"
+    lines = client.post(url, data={"pasted": "001"}).context["lines"]
+    detail = client.post(url + "/guardar", json=dict(ORDER, lines=lines)).json()["url"]
+    row, = client.get(detail).context["lines"]
+    assert row.vat_pct == Decimal(rate) and row.vat_included is included
+    assert received_orders.gross_cost(row) == (1105 if mode == "added" else 1000)
+    # Guardar un precio desde una lista todavía no es una aprobación de la planilla.
+    with SessionLocal() as db:
+        assert supplier_current.latest_approved_costs(db, [product[0]]) == {}
+        assert supplier_current.current_markups(db, [product[0]]) == {}
 
 
 def test_split_order(client):
@@ -250,6 +271,10 @@ def test_guest_manual_and_admin_only(client):
         assert "Solo en ARCA" in page.text
         row = page.context["lines"][0]
         assert row.sale_price == 22222 and not row.proposed
+        assert row.product_id is None
+        with SessionLocal() as db:
+            assert supplier_current.latest_approved_costs(db, [1]) == {}
+            assert supplier_current.current_markups(db, [1]) == {}
         assert guest.post(url + "/1/duplicar", json={"version": str(row.version)}).status_code == 200
         copy = client.get(url).context["lines"][1]
         assert not copy.product_id and not copy.sale_price and copy.factor == row.factor
@@ -304,6 +329,36 @@ def test_order_publication(client, monkeypatch, status):
     assert ("Publicado" if status == "applied" else "Rechazado · Conflicto") in client.get(url).text
     next_url = client.post(ROOT + "/nuevo", json=dict(data, number="", lines=[MANUAL])).json()["url"]
     assert client.get(next_url).context["lines"][0].product_id == key
+
+
+def test_approved_child_counts_until_another_proposal_overwrites_terms(client, monkeypatch):
+    class Fake:
+        def product(self, product_id):
+            return dys_prices.PriceState(product_id, 300, "a" * 64, True)
+
+    monkeypatch.setattr(dys_prices, "configured_client", Fake)
+    product = CatalogProduct("60", "Rocklets", sale_unit="unidad")
+    monkeypatch.setattr(app.state, "restock_product_fetch", lambda key: product)
+    key = seed_presentations(product)["60"][0]
+    url = client.post(ROOT + "/nuevo", json=manual_data()).json()["url"]
+    parent = client.get(url).context["lines"][0]
+    child = client.post(url + "/1/duplicar", json={"version": str(parent.version)}).json()
+    terms = dict(cost=100, factor=3, vat_included=True, markup=55, sale_unit="unidad")
+    assert client.post(url + "/2/propuesta", json=dict(terms, version=child["version"])).is_success
+    row = client.get(url).context["lines"][1]
+    review = dict(position=2, version=str(row.version), product_id=key, expected=300,
+                  revision="a" * 64, unit="unidad")
+    assert client.post(url + "/aprobar", json={"lines": [review]}).is_success
+    with SessionLocal() as db:
+        current = supplier_current.latest_approved_costs(db, [key])[key]
+        assert current.ref == f"{parent.order_id}/2" and current.sale_unit == "unidad"
+        assert current.effective_cost == Decimal("33." + "3" * 40)
+        assert supplier_current.current_markups(db, [key])[key] == (55, current.ref)
+    row = client.get(url).context["lines"][1]
+    assert client.post(url + "/2/propuesta", json=dict(terms, markup=80, version=str(row.version))).is_success
+    with SessionLocal() as db:
+        assert supplier_current.latest_approved_costs(db, [key]) == {}
+        assert supplier_current.current_markups(db, [key]) == {}
 
 
 def test_confirm_pending(client):
