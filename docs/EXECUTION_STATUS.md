@@ -1,5 +1,19 @@
 # Estado de ejecución
 
+## 17/12/2026 · Be Natural
+
+Lista diaria y cron preparados sobre 0049, sin cambios de esquema. El historial
+y el filtro de revisión comparten la comparación de costos. El aviso Web Push
+se intenta después de confirmar el lote y solo para administradores suscriptos.
+
+En Windows con Python 3.14 y PostgreSQL 18.1 descartable pasaron 64 pruebas
+distintas de listas, descargas, Alberto, revisión, migración, PWA y avisos.
+Se usó pytest con addopts vacío para permitir sockets locales, con integraciones
+mock, CSV sintético, HTTP y push simulados. Se probó el wrapper con dobles y
+el enlace al filtro en Chrome a 1366×844 y 390×844 con la aplicación de prueba.
+Docker no pudo conectar al motor. Quedan pendientes la suite oficial, la
+planilla real, la entrega en dispositivo y la instalación en Raspberry.
+
 ## 16/12/2026 · ARCA-92
 
 0049 agrega el aviso por lote. Sugerencias de Mostral y egresos por chat opcionales.

@@ -10,6 +10,52 @@ las filas con errores, duplicados o conflictos. Desde el mismo detalle se puede
 descargar el original. El historial conserva las listas anteriores y sigue
 mostrando las de proveedores archivados.
 
+## Be Natural · planilla de Google
+
+El comando `python -m scripts.import_be_natural` descarga la planilla pública
+sin sesión. Solo se ejecuta por invocación explícita. Acepta hasta cinco
+redirecciones HTTPS entre subdominios de google.com y googleusercontent.com.
+Aplica 3 segundos de conexión, 5 de lectura y 20 en total. El límite es 2 MiB.
+
+1. Definí `SUPPLIER_CSV_USER_ID` con el ID de una cuenta administradora.
+   Sin `BE_NATURAL_SUPPLIER_ID` se busca un único proveedor activo con nombre
+   normalizado Be Natural. Si indicás un ID, configurá el mismo en la web y el
+   cron, especialmente si el proveedor cambió de nombre. Para cambiar la URL
+   publicada, configurá `BE_NATURAL_SHEET_URL` en el contenedor.
+2. El wrapper permite sobrescribir los dos ID mediante
+   `/home/pi/.secrets/be-natural.env`, archivo opcional regular de modo 600,
+   con una asignación numérica por línea. Sin archivo usa el entorno del
+   contenedor `fastapi_app`. No se interpreta código de shell.
+3. Para programar la descarga, verificá que el servidor use hora de Buenos
+   Aires y agregá la línea de `deploy/cron/be-natural.crontab` al crontab de
+   pi. Corre todos los días a las 04:00. El wrapper usa flock y registra el
+   resultado en `~/logs/be-natural.log`.
+4. Revisá **Listas de proveedores → Descargas**. El lote guarda el CSV PREC-6
+   convertido. El SHA-256 de ese CSV identifica repeticiones y enlaza al lote
+   anterior aunque cambien los encabezados. Si cambia el contenido con la misma
+   fecha de vigencia, se usa el día de Buenos Aires y se anotan ambas fechas.
+   Siguen vigentes los límites para aprobar dos veces en la misma fecha.
+
+La planilla requiere cinco columnas, fecha «Vigente al dd/mm/aaaa» y al menos
+200 filas con precios válidos. Se lee el texto de B y el precio de E. Se
+reconocen presentaciones por cantidad, unidad o envase con multiplicador.
+Un producto con precio propio conserva su nombre sin sufijo. Los códigos BN
+dependen del nombre y la presentación. Un cambio de nombre puede exigir una
+equivalencia nueva. Revisá los conflictos antes de aprobar.
+
+Aunque el encabezado diga sin IVA, el precio coincide con lo abonado en los
+cuatro remitos X verificados por el negocio. Se propone **Sin ajuste de IVA**.
+Se puede modificar en cada equivalencia y conservar el recargo por presentación.
+
+**Revisar precios** muestra los cambios pendientes del lote más reciente con
+equivalencia vigente. Compara el costo efectivo con el último aprobado o con
+una lista anterior comparable. Excluye las filas ya decididas e ignoradas.
+Con Web Push configurado se intenta un aviso por dispositivo administrador
+suscripto al guardar cada lote nuevo con cambios. Puede llegar a las 04:00.
+No consume el aviso diario de vencimientos. Una falla de entrega no revierte
+el lote ni genera reenvíos al repetir el archivo. El indicador sigue disponible.
+La publicación en Dulce y Salado requiere revisión y confirmación manual.
+
 ## Formato de la muestra PREC-6
 
 CSV plano de tres columnas, con este encabezado y orden en la primera línea.

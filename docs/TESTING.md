@@ -282,6 +282,13 @@ Navegador real: cancelación y baja de un sueldo ficticio321, egreso ficticio123
 listado de Gestión sin Eliminar y botones compartidos blancos/azules/rojos.
 Las pruebas de navegador solo alteran sus registros ficticios propios.
 
+## Be Natural
+
+`tests/test_be_natural.py` y `tests/test_import_be_natural.py` usan CSV
+sintéticos, respuestas HTTP simuladas y un emisor Web Push de prueba.
+Ejecutá además `bash tests/test_be_natural_cron.sh` desde la raíz para
+probar el wrapper sin Docker real ni archivos de configuración del operador.
+
 ## Casa Alberto · ARCA-73 a ARCA-77
 
 Los módulos `test_casa_alberto.py`, `test_alberto_xls.py`,

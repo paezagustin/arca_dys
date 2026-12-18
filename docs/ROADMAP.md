@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## Be Natural · lista diaria
+
+Implementación local sobre PREC-6 con aviso y revisión manual. Pendientes la
+suite Docker, la comprobación operativa con la planilla pública y la instalación del cron.
+
 ## ARCA-92 · Aviso por lote y egresos por chat
 
 Implementación local en 0049. Pendiente la actualización coordinada con DYS y la prueba en Claude.
