@@ -1,5 +1,12 @@
 # Roadmap y condiciones de salida
 
+## 19/12/2026 · DYS-55 · Cuentas por persona en el chat
+
+Vencimientos y egresos aceptan un operador activo por solicitud, con lista
+opcional por canal y compatibilidad con el usuario predeterminado. La revisión
+0051 agrega el estado de cuenta y la autoría de los egresos nuevos por chat.
+Quedan fuera de esta corrida la configuración en Django y el despliegue.
+
 ## 18/12/2026 · Catálogo de DYS sincronizado solo
 
 El worker repite cada 15 minutos la sincronización incremental del catálogo

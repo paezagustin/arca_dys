@@ -129,7 +129,7 @@ ejecución para la evidencia realizada y los límites de la validación.
 
 ## Vencimientos por chat (opcional)
 
-Aplicá `alembic upgrade head` (0049) antes de iniciar los servicios. En FastAPI ejecutá una vez
+Aplicá `alembic upgrade head` (0051) antes de iniciar los servicios. En FastAPI ejecutá una vez
 `python -m app.manage create-user --username venc-claude --role operator` y repetí con
 `venc-chatgpt`. Usá contraseñas aleatorias distintas en el prompt privado de `app/manage.py`.
 
@@ -155,6 +155,26 @@ unidades y convierte gramos y kg. El plazo cubre el tiempo para vender más 50 %
 hacia arriba a 15 días, entre 15 y 120. Sin rotación comparable se sugieren 90 días desde
 12 unidades o 5 kg y 30 en los demás casos. Se limita a los días restantes. Si devuelve
 0 (hoy o vencido), omití `avisar_dias`. El listado devuelve el plazo efectivo y `en_aviso`.
+
+### Cuentas por persona
+
+Creá una cuenta por persona en FastAPI, por ejemplo con
+`python -m app.manage create-user --username ana --role operator`. En Django
+asigná `ana` como `arca_username` de su conexión. El conector envía
+`X-Operador: ana` junto al Bearer del canal para vencimientos y egresos.
+
+Para limitar los nombres admitidos por canal, definí por ejemplo
+`VENC_CLAUDE_OPERADORES=ana,juan` y `VENC_CHATGPT_OPERADORES=ana`.
+Sin definir, se admite cualquier operador activo. Una lista definida y vacía
+rechaza todos los operadores explícitos. Con un nombre inválido, inactivo o
+no autorizado se devuelve 403 «Operador no habilitado». Sin cabecera se usa
+`VENC_<CANAL>_USUARIO`, que también debe ser un operador activo y puede estar
+fuera de la lista. El permiso de egresos sigue dependiendo de `EGRESOS_CANALES`.
+
+La revisión 0051 deja activas las cuentas existentes. Una cuenta inactiva
+tampoco puede iniciar sesión web ni usar una sesión previa mientras siga inactiva.
+Los nuevos egresos por chat guardan el ID del autor en `business_entries.created_by`.
+Los anteriores conservan autor desconocido. Reintentá siempre con la misma cuenta.
 
 ## Egresos por Claude (opcional)
 

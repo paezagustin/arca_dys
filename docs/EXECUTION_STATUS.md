@@ -1,5 +1,20 @@
 # Estado de ejecución
 
+## 19/12/2026 · DYS-55 · Operadores de chat
+
+Después del Bearer se valida el operador por canal. La revisión 0051 activa
+las cuentas existentes y agrega una referencia opcional al creador del egreso.
+El retroceso se bloquea si perdería autores o reactivaría cuentas. El puente
+MP reconoce el nuevo head y conserva 0050 entre las revisiones conocidas.
+
+En Windows con PostgreSQL 18 descartable, integraciones simuladas y sockets
+de Python limitados a 127.0.0.1 pasaron las 11 pruebas de chat, incluidos
+egresos, atribución, reintentos y listas independientes por canal. También
+pasaron las pruebas de migración 0051, preservación del egreso histórico
+y bloqueo de acceso web de cuentas inactivas. Docker rechazó el acceso
+al motor. Quedan pendientes la suite completa en PostgreSQL 17 y la prueba
+con el conector Django. Sin despliegue.
+
 ## 18/12/2026 · Proveedores, paso 3
 
 Configuración administrativa por proveedor con CSRF, control de versión y
