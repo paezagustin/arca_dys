@@ -1,6 +1,9 @@
 [Unit]
 Description=Proxy HTTPS privado de ARCA DYS
-Requires=docker.service
+# Wants (no Requires): si Docker falla el primer intento al arrancar la Pi,
+# Requires deja este servicio fallido para siempre sin reintentar (19/12/2026).
+# Con Wants, Restart=always lo reintenta hasta que Docker esté listo.
+Wants=docker.service
 Wants=network-online.target
 After=docker.service network-online.target
 PartOf=docker.service
