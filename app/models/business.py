@@ -33,6 +33,7 @@ class BusinessEntry(Base):
     )
     id = Column(Integer, primary_key=True)
     entry_key = Column(String(100), nullable=False, unique=True)
+    created_by = Column(ForeignKey("users.id"))
     kind = Column(String(10), nullable=False)
     entry_date = Column(Date, nullable=False)
     amount = Column(Numeric(18, 2), nullable=False)

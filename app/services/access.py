@@ -65,7 +65,7 @@ def authenticate(db, username, password, client_address):
         return None
     user = db.scalar(select(User).where(User.username == username))
     valid = verify_password(password, user.password_hash if user else local_hash())
-    if not valid or user is None:
+    if not valid or user is None or not user.active:
         if throttle is None:
             throttle = LoginThrottle(key=key, failures=0)
             db.add(throttle)
@@ -97,4 +97,4 @@ def lookup_session(db, token):
     if row is None or row.expires_at <= utcnow():
         return None
     user = db.get(User, row.user_id) if row.user_id else None
-    return (row, user) if user or row.user_id is None else None
+    return (row, user) if row.user_id is None or (user and user.active) else None

@@ -98,6 +98,8 @@ def save_entry(db, values, actor, entry_id=None, *, origin="manual"):
                 return existing
             raise ValueError("El formulario ya fue utilizado. Abrí uno nuevo")
         row = BusinessEntry(entry_key=key, origin=origin, version=1, **data)
+        if origin == "chat":
+            row.created_by = actor
         db.add(row)
     else:
         for key, value in data.items():

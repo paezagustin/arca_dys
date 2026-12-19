@@ -89,4 +89,13 @@ def authenticate(request, channel):
         hashlib.sha256(match[1].encode("ascii")).hexdigest(), digests[channel]
     ):
         raise HTTPException(401, "No autorizado", headers={"WWW-Authenticate": "Bearer"})
-    return users[channel]
+    operators = request.headers.getlist("x-operador")
+    if not operators:
+        return users[channel], False
+    username = operators[0].strip()
+    allowed = os.getenv(f"VENC_{channel.upper()}_OPERADORES")
+    if (len(operators) != 1 or not username or len(username) > 80 or "," in username
+            or not username.isprintable()
+            or (allowed is not None and username not in {s.strip() for s in allowed.split(",")})):
+        raise HTTPException(403, "Operador no habilitado")
+    return username, True

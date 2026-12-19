@@ -166,7 +166,7 @@ def unique_keys(pairs):
 
 async def payload(request: Request):
     channel, operation = ROUTES[request.scope["path"]]
-    username = authenticate(request, channel)
+    username, explicit = authenticate(request, channel)
     if request.query_params or request.headers.get("content-type", "").split(";")[0] != "application/json":
         raise HTTPException(400, "Solicitud inválida")
     try:
@@ -175,14 +175,18 @@ async def payload(request: Request):
         json.dumps(data, ensure_ascii=False, allow_nan=False, default=str).encode()
     except (ValueError, RecursionError):
         raise HTTPException(400, "JSON inválido") from None
-    return username, channel, operation, data
+    return username, explicit, channel, operation, data
 
 
 def endpoint(params: Annotated[tuple, Depends(payload)], db: Annotated[Session, Depends(get_db)]):
-    username, channel, operation, data = params
+    username, explicit, channel, operation, data = params
     try:
-        actor = db.scalar(select(User.id).where(User.username == username, User.role == "operator"))
+        actor = db.scalar(select(User.id).where(
+            User.username == username, User.role == "operator", User.active.is_(True)
+        ))
         if actor is None:
+            if explicit:
+                raise HTTPException(403, "Operador no habilitado")
             raise HTTPException(503, "Canal no disponible")
         if operation in EXPENSE_OPERATIONS:
             return expense_chat.handle(db, channel, actor, operation, data)

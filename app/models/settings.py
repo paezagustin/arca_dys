@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, DateTime, JSON, Numeric, ForeignKey
+from sqlalchemy import Boolean, Column, String, Integer, DateTime, JSON, Numeric, ForeignKey, true
 from app.core.database import Base
 from app.models.billing import utcnow
 
@@ -9,6 +9,7 @@ class User(Base):
     username = Column(String(80), unique=True, nullable=False)
     password_hash = Column(String(256), nullable=False)
     role = Column(String(20), nullable=False)
+    active = Column(Boolean, nullable=False, server_default=true())
 
 
 class WebSession(Base):
