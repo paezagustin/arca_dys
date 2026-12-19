@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.core import expiry_chat
 from app.core.database import SessionLocal
 from app.main import app
-from app.models.expiries import ExpiryEvent
+from app.models.expiries import Expiry, ExpiryEvent
 from app.models.restock import RestockProduct
 from app.models.settings import User
 from app.services import restock
@@ -30,6 +30,7 @@ def chat(monkeypatch, tmp_path):
     monkeypatch.setattr(expiry_chat, "_buckets", {})
     with SessionLocal() as db:
         for channel, token in (("CLAUDE", TOKEN), ("CHATGPT", OTHER)):
+            monkeypatch.delenv(f"VENC_{channel}_OPERADORES", raising=False)
             path = tmp_path / channel
             path.write_text(sha256(token.encode()).hexdigest())
             monkeypatch.setenv(f"VENC_{channel}_SHA256_FILE", str(path))
@@ -224,3 +225,78 @@ def test_expenses_access_and_retries(chat, monkeypatch):
     assert expense(register, other).json()["egreso"]["tipo"] == "negro"
     assert expense(register, dict(other, monto=25.0)).status_code == 200
     assert expense(listing, {}).json()["total"] == "148.45"
+
+
+@pytest.fixture
+def personal(chat):
+    with SessionLocal.begin() as db:
+        db.add_all([
+            User(username="ana", role="operator", password_hash="!"),
+            User(username="baja", role="operator", password_hash="!", active=False),
+            User(username="jefe", role="admin", password_hash="!"),
+        ])
+    return chat
+
+
+@pytest.mark.parametrize("path", [ROOT + "claude/" + LIST, "/interno/egresos/claude/listar_egresos"])
+def test_personal_operator_access(personal, monkeypatch, path):
+    client, _ = personal
+    monkeypatch.setenv("EGRESOS_CANALES", "claude,chatgpt")
+
+    def post(*operators, token=TOKEN):
+        headers = [("Authorization", "Bearer " + token)] + [("X-Operador", name) for name in operators]
+        return client.post(path, json={}, headers=headers)
+
+    assert post("desconocido", token=OTHER).status_code == 401
+    assert post("ana").status_code == 200
+    for names in [("",), ("desconocido",), ("baja",), ("jefe",), ("ana", "ana")]:
+        response = post(*names)
+        assert response.status_code == 403
+        assert response.json()["detail"] == "Operador no habilitado"
+    monkeypatch.setenv("VENC_CLAUDE_OPERADORES", "otro, ana ")
+    assert post("ana").status_code == 200
+    assert post("CHATGPT").status_code == 403
+    assert post().status_code == 200
+    monkeypatch.setenv("VENC_CLAUDE_OPERADORES", "")
+    assert post("ana").status_code == 403
+    headers = {"Authorization": "Bearer " + OTHER, "X-Operador": "ana"}
+    other_path = path.replace("/claude/", "/chatgpt/")
+    assert client.post(other_path, json={}, headers=headers).status_code == 200
+    monkeypatch.setenv("VENC_CHATGPT_OPERADORES", "otro")
+    assert client.post(other_path, json={}, headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("expense", [False, True])
+def test_personal_authors_and_retries(personal, monkeypatch, expense):
+    from app.models.business import BusinessEntry
+
+    client, product = personal
+    monkeypatch.setenv("EGRESOS_CANALES", "claude")
+    monkeypatch.setenv("VENC_CLAUDE_OPERADORES", "ana")
+    if expense:
+        path = "/interno/egresos/claude/registrar_egreso"
+        data = dict(fecha="2026-12-01", monto=50, tipo="negro", descripcion="Viaje", clave="misma")
+        model = BusinessEntry
+    else:
+        path = ROOT + "claude/" + CREATE
+        data = {"items": [dict(producto_id=product, vence="2030-01-01", clave="misma")]}
+        model = Expiry
+
+    def create(headers):
+        result = client.post(path, json=data, headers=headers).json()
+        return (result["egreso"] if expense else result["resultados"][0]["control"])["id"]
+
+    headers = {"Authorization": "Bearer " + TOKEN}
+    first = create(headers)
+    if not expense:
+        data["items"][0]["vence"] = "2030-02-01"
+    headers["X-Operador"] = "ana"
+    second = create(headers)
+    assert second != first and create(headers) == second
+    with SessionLocal() as db:
+        authors = db.scalars(select(User.username).join(model, model.created_by == User.id)
+                             .order_by(model.id)).all()
+        assert authors == ["CLAUDE", "ana"]
+        if not expense:
+            assert db.scalar(select(ExpiryEvent.actor_id).where(
+                ExpiryEvent.expiry_id == second)) == db.get(Expiry, second).created_by

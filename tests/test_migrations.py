@@ -107,6 +107,31 @@ def test_fresh_database_migrates_and_matches_current_models(scratch_database):
         assert "logs_invoice" not in inspect(connection).get_table_names()
 
 
+def test_chat_operators_migration(scratch_database):
+    before = "0050_supplier_price_settings"
+    migrate(scratch_database, before)
+    with scratch_database.begin() as conn:
+        conn.execute(text("INSERT INTO users(username,password_hash,role) VALUES ('ana','!','operator')"))
+        conn.execute(text("INSERT INTO business_entries(entry_key,kind,entry_date,amount,expense_type,"
+                          "description,origin,active,version,created_at) VALUES "
+                          "('anterior','expense',current_date,10,'white','Viaje','chat',true,1,now())"))
+    migrate(scratch_database, "0051_chat_operators")
+    with scratch_database.begin() as conn:
+        assert conn.scalar(text("SELECT active FROM users WHERE username='ana'")) is True
+        assert conn.execute(text("SELECT created_by FROM business_entries")).scalar_one() is None
+    migrate(scratch_database, before, downgrade=True)
+    migrate(scratch_database, "0051_chat_operators")
+    with scratch_database.begin() as conn:
+        conn.execute(text("UPDATE users SET active=false WHERE username='ana'"))
+    with pytest.raises(RuntimeError, match="cuentas inactivas"):
+        migrate(scratch_database, before, downgrade=True)
+    with scratch_database.begin() as conn:
+        conn.execute(text("UPDATE users SET active=true WHERE username='ana'"))
+        conn.execute(text("UPDATE business_entries SET created_by=(SELECT id FROM users WHERE username='ana')"))
+    with pytest.raises(RuntimeError, match="egresos con autor"):
+        migrate(scratch_database, before, downgrade=True)
+
+
 def test_supplier_settings_upgrade_and_protected_downgrade(scratch_database):
     before, current = "0049_expiry_notice_days", "0050_supplier_price_settings"
     migrate(scratch_database, before)

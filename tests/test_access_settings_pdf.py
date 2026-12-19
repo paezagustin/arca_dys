@@ -55,6 +55,18 @@ def test_expired_session_is_rejected(client):
     assert client.get("/page/invoice", follow_redirects=False).status_code == 200
 
 
+def test_inactive_operator_cannot_login_or_use_existing_session():
+    from app.services.access import lookup_session
+
+    with Session(engine) as db:
+        user = create_user(db, "operadora", "SIM-operadora-password", "operator")
+        token, _ = start_session(db, user)
+        user.active = False
+        db.commit()
+        assert lookup_session(db, token) is None
+        assert authenticate(db, "operadora", "SIM-operadora-password", "127.0.0.1") is None
+
+
 def test_operator_cannot_change_configuration(client):
     with Session(engine) as db:
         user = create_user(db, "operadora", "SIM-operadora-password", "operator")

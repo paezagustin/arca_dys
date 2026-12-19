@@ -144,7 +144,8 @@ def test_supplier_bank_migration_preserves_existing_data(scratch_database):
     with scratch_database.connect() as db:
         supplier_after = db.execute(text("SELECT to_jsonb(suppliers) FROM suppliers")).scalar_one()
         assert supplier_after == dict(supplier_before, cbu=None, alias=None)
-        assert db.execute(text("SELECT to_jsonb(business_entries) FROM business_entries")).scalar_one() == expense_before
+        expense_after = db.execute(text("SELECT to_jsonb(business_entries) FROM business_entries")).scalar_one()
+        assert expense_after == dict(expense_before, created_by=None)
 
 
 @pytest.mark.parametrize("amount", ["NaN", "Infinity", "-1", "1.005", "10000000000000000", "", "1.000,00"])

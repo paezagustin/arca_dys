@@ -41,23 +41,25 @@ def seed(target):
             filename="Datos ficticios", state="confirmed", report={}, actor="test")
         event = MPEvent(id="event-test", dedup_key="b"*64, topic="payment", resource="SIM-FACTURADO", payload={}, state="processed")
         db.add_all([payment, pending, invoice, receipt, event,
-            BusinessSettings(id=1, values={"name": "Emisor ficticio", "point": 10}, version=2),
-            User(username="administracion", password_hash="SIM-HASH", role="admin")])
+            BusinessSettings(id=1, values={"name": "Emisor ficticio", "point": 10}, version=2)])
+        # Insert explícito: el esquema 0013 no tiene users.active (0051).
+        db.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('administracion', 'SIM-HASH', 'admin')"))
         db.flush()
         request_id = "request-test"
         db.execute(BillingRequest.__table__.insert().values(
             id=request_id, idempotency_key="SIM-REQUEST", state="uncertain", total=Decimal("2000"),
             invoice_date=date(2026, 1, 1), point=10, voucher_type=11, voucher_number=124, payment_ids=[pending.id],
             payment_snapshot=[{"id": pending.id}], fiscal_snapshot={"simulation": True}, payload={"CbteDesde": 124}))
-        entry = BusinessEntry(entry_key="entry-test", kind="expense", entry_date=date(2026, 1, 1), amount=Decimal("12.34"),
-            expense_type="white", supplier_id=supplier_id)
-        db.add(entry)
-        db.flush()
+        # Insert explícito: el esquema 0013 no tiene business_entries.created_by (0051).
+        entry_id = db.execute(text("""INSERT INTO business_entries (entry_key, kind, entry_date, amount, expense_type,
+            supplier_id, description, origin, active, version, created_at)
+            VALUES ('entry-test', 'expense', '2026-01-01', 12.34, 'white', :supplier, '', 'manual', true, 1, now())
+            RETURNING id"""), {"supplier": supplier_id}).scalar_one()
         db.add_all([PaymentInvoice(payment_id=payment.id, invoice_id=invoice.id),
             BillingReservation(payment_id=pending.id, request_id=request_id),
             PaymentChange(payment_id=payment.id, event_id=event.id, previous_status="pending", new_status="approved", provider_updated_at=datetime(2026,1,1,tzinfo=timezone.utc)),
             LegacyImportRow(batch_id=receipt.id, sheet="Test", row_number=1, slot="D", source_key="c"*64, fingerprint="d"*64,
-                kind="expense", raw={}, proposed={}, state="imported", entry_id=entry.id),
+                kind="expense", raw={}, proposed={}, state="imported", entry_id=entry_id),
             LegacyImportSupplierMap(batch_id=receipt.id, label="Original ficticio", supplier_id=supplier_id, actor="test")])
         # Contrato histórico 0013: no insertar columnas agregadas después.
         db.execute(SalaryPayment.__table__.insert().values(entry_key="salary-test", entry_date=date(2026,1,1),

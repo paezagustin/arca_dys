@@ -1,3 +1,4 @@
+from sqlalchemy import text
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
@@ -392,10 +393,10 @@ def test_review_migration_keeps_originals_and_guards_confirmed_history(scratch_d
     content = b"Codigo Barra;Descripcion;Precio\n000SIN;Sin asociar;875,00\n"
     with Session(scratch_database) as db:
         supplier = Supplier(name="Prueba migratoria", name_key="prueba migratoria", active=True)
-        actor = User(username="prueba", role="admin", password_hash="ficticio")
-        db.add_all([supplier, actor])
+        # Insert explícito: el esquema previo a 0051 no tiene users.active.
+        actor_id = db.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('prueba', 'ficticio', 'admin') RETURNING id")).scalar_one()
+        db.add(supplier)
         db.flush()
-        actor_id = actor.id
         batch_id, _ = record_price_list(
             db, supplier_id=supplier.id, list_date=date(2027, 2, 1), uploaded_by=actor_id,
             origin="Prueba", filename="lista.csv", content=content,

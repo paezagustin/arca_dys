@@ -121,10 +121,11 @@ def test_upgrade_and_downgrade_guard_supplier_evidence(scratch_database):
     migrate(scratch_database, previous)
     with Session(scratch_database) as db:
         supplier = Supplier(name="Proveedor", name_key="proveedor", active=True)
-        user = User(username="prueba", role="admin", password_hash="ficticio")
-        db.add_all([supplier, user])
+        # Insert explícito: el esquema previo a 0051 no tiene users.active.
+        user_id = db.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('prueba', 'ficticio', 'admin') RETURNING id")).scalar_one()
+        db.add(supplier)
         db.flush()
-        supplier_id, user_id = supplier.id, user.id
+        supplier_id = supplier.id
         batch_id, _ = record_price_list(
             db, supplier_id=supplier_id, uploaded_by=user_id, list_date=date(2026, 12, 1),
             origin="Prueba", filename="prueba.csv", content=b"Codigo Barra;Descripcion;Precio\nAB;Papel;1,00",
