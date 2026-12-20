@@ -13,7 +13,8 @@
   <tbody>{% for person,balance in accounts.items %}
     <tr>
       <td>{{ edit_icon('/fiados/personas/' ~ person.id ~ '/editar', 'Editar datos de ' ~ person.name, true) }}</td>
-      <td class="wrap">{{ person.name }}{% if person.alias %} <span class="credit-heading-reference">({{ person.alias }})</span>{% endif %}</td>
+      <td class="wrap">{{ person.name }}{% if person.alias %} <span class="credit-heading-reference">({{ person.alias }})</span>{% endif %}{% if person.possible_duplicate %}<strong class="notice">Posible duplicado · Revisá el celular</strong>{% endif %}
+{% if person.credit_limit is not none and balance > person.credit_limit %}<strong class="notice">Supera el límite de {{ person.credit_limit|money }}</strong>{% endif %}</td>
       <td><span class="credit-status{% if balance > 0 %} credit-debt{% endif %}">{{ 'Con deuda' if balance > 0 else 'Sin deuda' }}</span></td>
       <td class="money">{{ balance|money }}</td>
       <td><div class="actions"><a class="button secondary" href="/fiados/{{ person.id }}" aria-label="Ver cuenta de {{ person.name }}">Ver cuenta</a>

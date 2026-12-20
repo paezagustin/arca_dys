@@ -27,7 +27,7 @@ def _source(model, shift_ids, kind, amount, **amounts):
 
 def cash_ledger(shift_ids):
     debt = func.coalesce(CreditMovement.delta, 0)
-    is_late = PosLateSale.id.is_not(None)
+    is_late = PosLateSale.id.is_not(None) | CreditMovement.after_close.is_(True)
     sales = _source(
         PosSale, shift_ids, literal("sale"), PosSale.total, sales_net=PosSale.total, cash_sales=PosSale.cash_amount,
         electronic_sales=PosSale.total - PosSale.cash_amount - debt, new_debt=debt,

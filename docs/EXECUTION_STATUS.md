@@ -1,5 +1,13 @@
 # Estado de ejecución
 
+## 20/12/2026 · MOST-49 y MOST-48 · Fiados en el puesto
+
+Revisión `0053_offline_credit` sobre `0051_chat_operators`. Al integrar la otra
+rama, encadenar 0053 después de 0052 y revisar las revisiones reconocidas por
+el puente MP. Se verificaron el contrato v1, la generación del SQL de migración
+y la sintaxis Jinja. Quedan las pruebas pytest con PostgreSQL y la revisión web.
+Sin despliegue.
+
 ## 19/12/2026 · DYS-55 · Operadores de chat
 
 Después del Bearer se valida el operador por canal. La revisión 0051 activa

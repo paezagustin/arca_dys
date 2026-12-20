@@ -1,5 +1,11 @@
 # Roadmap y condiciones de salida
 
+## 20/12/2026 · MOST-49 y MOST-48 · Fiados en el puesto
+
+Fiados admite altas, ventas y abonos diferidos de Mostral. El puesto copia la
+lista completa y filtra al escribir. Pendiente de integración con la rama 0052
+y de validación conjunta en PostgreSQL.
+
 ## 19/12/2026 · DYS-55 · Cuentas por persona en el chat
 
 Vencimientos y egresos aceptan un operador activo por solicitud, con lista

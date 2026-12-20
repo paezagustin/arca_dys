@@ -219,6 +219,13 @@ def within_session(shift, principal, occurred_at, received_at):
 
 def lock_active_shift(db, principal, command, received_at):
     shift = lock_member_shift(db, principal, command.shift_id)
+    # Una carga diferida puede llegar con otra sesión del mismo operador.
+    # La hora original debe pertenecer al turno, incluso si ya se cerró.
+    if getattr(command, "offline", False):
+        end = min(received_at, shift.closed_at or received_at)
+        if not shift.opened_at - CLOCK_SKEW <= command.occurred_at <= end + CLOCK_SKEW:
+            raise PosCashError(409, "reconciliation_required", "La hora original queda fuera del turno.")
+        return shift
     if shift.closed_at is not None:
         raise PosCashError(409, "reconciliation_required", "El turno está cerrado. Conciliá la operación original.")
     if not within_session(shift, principal, command.occurred_at, received_at):
@@ -234,9 +241,11 @@ def invalidate_checkpoint(db, shift_id, station_id):
 
 
 def checkpoint_rows(shift_ids):
+    after_close = select(CreditMovement.id).where(CreditMovement.pos_operation_id == PosSale.id,
+                                                  CreditMovement.after_close.is_(True)).exists()
     sequences = (select(PosSale.shift_id, PosSale.station_id, func.count().label("sale_count"),
                         func.max(PosSale.station_sale_seq).label("last_sale_seq"))
-                 .where(PosSale.shift_id.in_(shift_ids), ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
+                 .where(PosSale.shift_id.in_(shift_ids), ~after_close, ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
                  .group_by(PosSale.shift_id, PosSale.station_id).subquery())
     return (
         select(PosCashShiftStation.shift_id, PosStation.id, PosStation.name,

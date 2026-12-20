@@ -107,6 +107,26 @@ def test_fresh_database_migrates_and_matches_current_models(scratch_database):
         assert "logs_invoice" not in inspect(connection).get_table_names()
 
 
+def test_offline_credit_migration_preserves_existing_debt(scratch_database):
+    before = "0051_chat_operators"
+    migrate(scratch_database, before)
+    with scratch_database.begin() as conn:
+        conn.execute(text("""INSERT INTO credit_customers(entry_key, name, search_text, last_seq)
+                             VALUES ('persona', 'Ana', 'ana', 1)"""))
+        conn.execute(text("""INSERT INTO credit_movements(customer_id, account_seq, entry_key, payload_hash,
+                             kind, delta, entry_date, actor)
+                             SELECT id, 1, 'compra', 'hash', 'purchase', 450, current_date, 'Local'
+                             FROM credit_customers"""))
+    migrate(scratch_database, "0053_offline_credit")
+    with scratch_database.connect() as conn:
+        assert conn.execute(text("SELECT credit_limit, possible_duplicate FROM credit_customers")).one() == (None, False)
+        assert conn.execute(text("SELECT delta, offline, over_limit, after_close FROM credit_movements")).one() == (
+            450, False, False, False)
+    migrate(scratch_database, before, downgrade=True)
+    with scratch_database.connect() as conn:
+        assert conn.scalar(text("SELECT delta FROM credit_movements")) == 450
+
+
 def test_chat_operators_migration(scratch_database):
     before = "0050_supplier_price_settings"
     migrate(scratch_database, before)
@@ -253,7 +273,8 @@ def test_pos_credit_migration_preserves_prior_movements_and_guards_rollback(scra
         """)).one()
     migrate(scratch_database)
     with scratch_database.connect() as connection:
-        assert connection.execute(text("SELECT * FROM credit_movements")).one() == (*before, None)
+        # Columnas agregadas después (p. ej. 0053) quedan al final con su valor por defecto.
+        assert connection.execute(text("SELECT * FROM credit_movements")).one()[:len(before) + 1] == (*before, None)
     migrate(scratch_database, previous, downgrade=True)
     with scratch_database.connect() as connection:
         assert connection.execute(text("SELECT * FROM credit_movements")).one() == before
@@ -280,7 +301,7 @@ def test_pos_credit_migration_preserves_prior_movements_and_guards_rollback(scra
     with pytest.raises(RuntimeError, match="descartaría movimientos confirmados"):
         migrate(scratch_database, previous, downgrade=True)
     with scratch_database.connect() as connection:
-        assert connection.execute(text("SELECT * FROM credit_movements WHERE id=1")).one() == (*before, None)
+        assert connection.execute(text("SELECT * FROM credit_movements WHERE id=1")).one()[:len(before) + 1] == (*before, None)
         assert connection.scalar(text("SELECT pos_operation_id FROM credit_movements WHERE id=2")) == operation_id
 
 
