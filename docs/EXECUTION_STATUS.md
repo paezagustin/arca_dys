@@ -1,5 +1,14 @@
 # Estado de ejecución
 
+## 20/12/2026 · MOST-45 · Cobros declarados
+
+Transferencia, débito y crédito admiten referencia opcional y repetida.
+El snapshot guarda `declared` para las ventas nuevas. Los comandos anteriores
+con `confirmed` conservan su contenido y se interpretan según el medio.
+El detalle de caja identifica la declaración. Mercado Pago mantiene el control
+de la operación acreditada. Sin migración de PostgreSQL. Contrato probado
+localmente, integración con PostgreSQL pendiente.
+
 ## 19/12/2026 · DYS-55 · Operadores de chat
 
 Después del Bearer se valida el operador por canal. La revisión 0051 activa

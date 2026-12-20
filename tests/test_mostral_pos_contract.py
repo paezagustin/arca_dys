@@ -56,6 +56,20 @@ class ExampleSaleReceiver:
 
 
 class MostralPosContractTests(TestCase):
+    def test_declarations_and_mp_are_distinct(self):
+        data = deepcopy(EXAMPLES["commands"]["sale_combined"])
+        payment = next(p for p in data["payments"] if "confirmation_reference" in p)
+        payment.update(method="transfer", status="declared")
+        del payment["confirmation_reference"]
+        sale = parse(SaleCommand, data)
+        self.assertTrue(next(p for p in sale.payments if p.method == "transfer").declared_by_cashier)
+        payment.update(method="mercado_pago", confirmation_reference="1234")
+        with self.assertRaises(ValidationError):
+            parse(SaleCommand, data)
+        payment.update(status="confirmed", confirmation_reference="")
+        with self.assertRaises(ValidationError):
+            parse(SaleCommand, data)
+
     def test_published_schema_matches_models(self):
         published = json.loads((CONTRACT / "schema.json").read_text(encoding="utf-8"))
         self.assertEqual(published, contract_schema())

@@ -1,5 +1,11 @@
 # Roadmap y condiciones de salida
 
+## 20/12/2026 · MOST-45 · Cobros declarados
+
+Actualizar primero ArcaDyS y después Mostral. Desde Historial, el operador
+original puede seleccionar la venta rechazada por acreditación y usar Reenviar.
+Si el turno ya cerró, se mantiene la conciliación de ventas tardías.
+
 ## 19/12/2026 · DYS-55 · Cuentas por persona en el chat
 
 Vencimientos y egresos aceptan un operador activo por solicitud, con lista

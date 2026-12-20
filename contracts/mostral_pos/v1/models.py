@@ -101,10 +101,28 @@ class Cash(ContractModel):
 
 
 class Electronic(ContractModel):
+    model_config = ConfigDict(json_schema_extra={
+        "if": {"properties": {"method": {"const": "mercado_pago"}}},
+        "then": {"required": ["confirmation_reference"], "properties": {
+            "status": {"const": "confirmed"}, "confirmation_reference": {"pattern": r"\S"},
+        }},
+    })
     method: Literal["transfer", "debit", "credit_card", "mercado_pago"]
-    status: Literal["confirmed"]
+    status: Literal["confirmed", "declared"]
     amount: Money
-    confirmation_reference: Reference
+    confirmation_reference: Annotated[str, StringConstraints(max_length=160)] = ""
+
+    @property
+    def declared_by_cashier(self):
+        # Los puestos anteriores envían "confirmed". Conservar el comando
+        # original para que puedan conciliar una respuesta perdida.
+        return self.method in ("transfer", "debit", "credit_card")
+
+    @model_validator(mode="after")
+    def check_evidence(self):
+        if not self.declared_by_cashier and (self.status != "confirmed" or not self.confirmation_reference.strip()):
+            raise ValueError("electronic_unverified")
+        return self
 
 
 class OnAccount(ContractModel):
@@ -125,7 +143,7 @@ def validate_payments(payments, total):
     if len(methods) != len(set(methods)):
         raise ValueError("duplicate_payment")
     references = [(payment.method, payment.confirmation_reference) for payment in payments
-                  if isinstance(payment, Electronic)]
+                  if isinstance(payment, Electronic) and not payment.declared_by_cashier]
     if len(references) != len(set(references)):
         raise ValueError("duplicate_payment")
 

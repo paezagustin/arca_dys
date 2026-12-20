@@ -10,6 +10,8 @@
     <tr><th scope="row">{{ methods[payment.method] }}</th><td class="money">{{ payment.amount|exact_money }}</td>
       <td class="wrap">{% if payment.method == 'cash' %}
         Recibido {{ payment.tendered|exact_money }} · Vuelto {{ payment.change|exact_money }}
+        {% elif payment.declared_by_cashier is defined and payment.declared_by_cashier %}
+        Declarado por el cajero{% if payment.confirmation_reference %} · {{ payment.confirmation_reference }}{% endif %}
         {% elif payment.confirmation_reference is defined %}{{ payment.confirmation_reference }}{% else %}—{% endif %}
       </td></tr>
   {% endfor %}</tbody>

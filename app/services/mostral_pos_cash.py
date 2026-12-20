@@ -295,15 +295,11 @@ def net_cash(payments):
     return sum((Decimal(payment.amount) for payment in payments if isinstance(payment, Cash)), Decimal(0))
 
 
-def verified_electronic_amount(_db, _method, _reference):
-    # Non-MP sale methods and electronic collections still have no evidence adapter.
-    return None
-
-
 def require_verified_electronic(db, payments):
+    # Las ventas separan MP para vincularlo en confirm_mp_payments.
+    # Los abonos de fiados aún no tienen esa vinculación.
     for payment in payments:
-        if isinstance(payment, Electronic) and verified_electronic_amount(
-                db, payment.method, payment.confirmation_reference) != Decimal(payment.amount):
+        if isinstance(payment, Electronic) and not payment.declared_by_cashier:
             raise PosCashError(422, "electronic_unverified", "ARCA no pudo verificar ese cobro electrónico.")
 
 

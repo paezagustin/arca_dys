@@ -41,6 +41,7 @@ from contracts.mostral_pos.v1.models import (
 router = APIRouter(prefix=PREFIX)
 logger = logging.getLogger(__name__)
 COMMAND_ERRORS = {
+    "electronic_unverified": "Ingresá el número de operación de Mercado Pago.",
     "invalid_cash_movement": "Revisá el importe y el motivo del movimiento.",
     "line_amount_mismatch": "Un importe no coincide con el precio y la cantidad de la línea.",
     "sale_total_mismatch": "El total no coincide con la suma de las líneas.",
