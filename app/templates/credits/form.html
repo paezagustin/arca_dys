@@ -12,6 +12,7 @@
 <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="entry_key" value="{{ values.entry_key }}"><input type="hidden" name="version" value="{{ values.get('version','') }}">
 {% if mode == 'customer' %}
 <div class="field"><label for="credit-name">Nombre y apellido</label><input id="credit-name" name="name" maxlength="150" value="{{ values.get('name','') }}" required autocomplete="off"></div><div class="field"><label for="credit-alias">Referencia para distinguirla (opcional)</label><input id="credit-alias" name="alias" maxlength="80" value="{{ values.get('alias','') }}" autocomplete="off"></div>
+<div class="field"><label for="credit-limit">Límite de crédito en pesos (opcional)</label><input id="credit-limit" name="credit_limit" inputmode="numeric" pattern="[0-9]{1,16}" maxlength="16" value="{{ values.get('credit_limit','') }}"></div>
 <div class="field"><label for="credit-phone">Celular (opcional)</label><input id="credit-phone" name="phone" type="text" inputmode="numeric" autocomplete="tel-national" maxlength="10" pattern="[1-9][0-9]{9}" placeholder="2920000000" value="{{ values.get('phone','') }}" data-credit-phone aria-describedby="credit-phone-help"><small id="credit-phone-help">Código de área y número, sin 0 inicial ni 15.</small></div>
 {% elif mode in ['edit','delete'] %}
 <input type="hidden" name="movement_version" value="{{ values.movement_version }}">

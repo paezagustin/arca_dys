@@ -323,8 +323,8 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
   mediante operaciones trazables, conservando su origen.
 - Con LAN caída, Mostral podrá guardar efectivo con turno autorizado, última
   revisión válida y su secuencia local. Se verifica la autorización al
-  sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
-  conexión y se validan antes de operar.
+  sincronizar. Fiados admite carga diferida con efectivo. Las confirmaciones
+  electrónicas requieren conexión.
 
 ### Pagos a proveedores y gastos del local
 
@@ -391,7 +391,7 @@ conserva el formato anterior.
 
 ### Venta recibida después del cierre
 
-Un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
+Salvo los fiados con `offline=true`, un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
 y guarda el comando completo como caso pendiente, con el mismo UUID. Mostral
 conserva su mensaje original. Aún no existe un recibo de venta. En **Caja Mostral**,
 una cuenta administradora revisa hora, puesto, operador, secuencia, líneas y cobro.
@@ -429,14 +429,14 @@ al cerrar. Las secuencias de `/report` muestran las verificadas en ese arqueo.
   cuenta que se abre también en la web. Alta y recibo se guardan juntos. El
   mismo puesto y operador, con el permiso vigente, pueden recuperar el recibo
   con `GET /operations/{operation_id}` desde otra sesión.
-- Una posible coincidencia de nombre o un celular ya registrado produce
+- En línea, una posible coincidencia de nombre o un celular ya registrado produce
   `409 customer_conflict`. Con `read_credit`, consultar las cuentas y confirmar
   el ID correcto. Si se confirma que se trata de otra persona, usar el alta con
   revisión de coincidencias de la web. El contrato v1 mantiene el alta mínima
   y la decisión explícita de homonimia en la web.
 
 - `POST /credit-customers/{customer_id}/payments` requiere `collect_credit`,
-  el ID de cuenta de la ruta y del cuerpo iguales y un turno vigente del puesto.
+  el ID de cuenta de la ruta y del cuerpo iguales y un turno del puesto vigente al operar.
   Usa la fecha comercial de ese turno. Un pago mayor que el saldo vigente
   devuelve `422 insufficient_balance`. Un pago del saldo completo salda la cuenta.
   El `resource_id` del recibo es el ID entero del movimiento de Fiados. El
@@ -444,6 +444,25 @@ al cerrar. Las secuencias de `/report` muestran las verificadas en ese arqueo.
 - La web muestra el origen Mostral POS en las filas vinculadas. La edición,
   baja y anulación manual de esas filas se rechazan para preservar el vínculo.
   El circuito de corrección de ventas está previsto en ARCA-60.
+
+### Fiados sin conexión
+
+El listado paginado con `q` vacío permite copiar todas las cuentas con saldo.
+El booleano opcional `offline` vale falso por defecto. Se omite al serializar
+ese valor para mantener las huellas de los comandos anteriores.
+
+- Alta diferida con `offline=true`. El UUID local se envía como `operation_id`.
+  Se reutiliza ante cortes y el recibo asocia el UUID al `resource_id` entero
+  que se usa en los movimientos. Un celular coincidente marca la nueva cuenta
+  para revisión sin fusionarla con otra.
+- Venta con `on_account` o abono con `offline=true`. Sólo se admite efectivo
+  como medio adicional. Se validan los permisos actuales y el puesto original.
+  La fecha y hora deben corresponder al turno original, aunque la sesión haya
+  cambiado. Se conserva el día comercial del turno y se marca el movimiento.
+  Si el turno ya cerró se mantiene el arqueo y la venta integra `late_sales`.
+- El límite opcional se configura en pesos enteros en la ficha web. Una compra
+  POS en línea que lo supera devuelve `422 invalid_request`. En carga diferida,
+  la cuenta se bloquea al sumar y se marca el exceso sin rechazar la compra.
 
 Los ejemplos `credit_lookup`, `credit_movements`, `credit_customer_creation`
 y `credit_payment` muestran consultas, altas y abonos.

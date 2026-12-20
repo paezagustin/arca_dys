@@ -1,5 +1,5 @@
 """Cuenta por persona, movimientos vigentes y evidencia inmutable de correcciones."""
-from sqlalchemy import (Column, Integer, String, Text, Date, DateTime, Numeric, Uuid, ForeignKey,
+from sqlalchemy import (Column, Boolean, false, Integer, String, Text, Date, DateTime, Numeric, Uuid, ForeignKey,
                         ForeignKeyConstraint, CheckConstraint, UniqueConstraint, Index, func)
 from app.core.database import Base
 from sqlalchemy.dialects.postgresql import JSONB
@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 class CreditCustomer(Base):
     __tablename__ = "credit_customers"
     __table_args__ = (
+        CheckConstraint("credit_limit >= 0 AND credit_limit = trunc(credit_limit) AND credit_limit < 10000000000000000",
+                        name="ck_credit_limit"),
         CheckConstraint("length(trim(name)) > 0", name="ck_credit_customer_name"),
         CheckConstraint("phone = '' OR phone ~ '^[1-9][0-9]{9}$'", name="ck_credit_customer_phone"),
         CheckConstraint("version > 0 AND last_seq >= 0", name="ck_credit_customer_version"),)
@@ -18,6 +20,8 @@ class CreditCustomer(Base):
     phone = Column(String(15), nullable=False, default="", server_default="")
     search_text = Column(Text, nullable=False)
     version = Column(Integer, nullable=False, default=1, server_default="1")
+    credit_limit = Column(Numeric())
+    possible_duplicate = Column(Boolean, nullable=False, server_default=false())
     last_seq = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -57,6 +61,9 @@ class CreditMovement(Base):
     change_key = Column(String(36))
     change_hash = Column(String(64))
     changed_by = Column(String(80))
+    offline = Column(Boolean, nullable=False, server_default=false())
+    after_close = Column(Boolean, nullable=False, server_default=false())
+    over_limit = Column(Boolean, nullable=False, server_default=false())
     pos_operation_id = Column(Uuid, ForeignKey("pos_operations.id", name="fk_credit_movement_pos_operation"))
 
 

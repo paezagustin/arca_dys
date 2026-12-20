@@ -149,6 +149,7 @@ def validate_payments(payments, total):
 
 
 class SaleCommand(WithShift):
+    offline: bool = Field(default=False, exclude_if=lambda value: not value)
     station_sale_seq: Sequence
     catalog_revision: Reference
     customer_id: AccountId | None = None
@@ -162,7 +163,10 @@ class SaleCommand(WithShift):
         if sum(Decimal(line.amount) for line in self.lines) != Decimal(self.total):
             raise ValueError("sale_total_mismatch")
         validate_payments(self.payments, self.total)
-        if self.customer_id is None and any(isinstance(p, OnAccount) for p in self.payments):
+        has_credit = any(isinstance(p, OnAccount) for p in self.payments)
+        if self.offline and (not has_credit or any(isinstance(p, Electronic) for p in self.payments)):
+            raise ValueError("invalid_request")
+        if self.customer_id is None and has_credit:
             raise ValueError("customer_required")
         return self
 
@@ -277,12 +281,14 @@ class CloseShiftCommand(WithShift):
 
 
 class CreateCustomerCommand(Command):
+    offline: bool = Field(default=False, exclude_if=lambda value: not value)
     name: Annotated[str, StringConstraints(min_length=1, max_length=150)]
     alias: Annotated[str, StringConstraints(max_length=80)] = ""
     phone: Phone | None = None
 
 
 class CreditPaymentCommand(WithShift):
+    offline: bool = Field(default=False, exclude_if=lambda value: not value)
     customer_id: AccountId
     amount: WholePesos
     payments: Annotated[list[Collection], Field(min_length=1, max_length=20)]
@@ -290,6 +296,8 @@ class CreditPaymentCommand(WithShift):
     @model_validator(mode="after")
     def check_distribution(self):
         validate_payments(self.payments, self.amount)
+        if self.offline and any(p.method != "cash" for p in self.payments):
+            raise ValueError("invalid_request")
         return self
 
 

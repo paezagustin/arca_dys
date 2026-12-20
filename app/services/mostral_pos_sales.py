@@ -25,7 +25,7 @@ def prepare_sale(db, principal, command, operation_id, received_at, fingerprint)
     if any("\x00" in value for value in texts):
         raise PosCashError(422, "invalid_request", "Revisá los textos de la venta.")
     shift = lock_member_shift(db, principal, command.shift_id)
-    if shift.closed_at is not None:
+    if shift.closed_at is not None and not command.offline:
         db.add(PosLateSale(id=operation_id, shift_id=shift.id, station_id=principal.station_id,
                            operator_id=principal.operator_id, command_hash=fingerprint,
                            snapshot=command.model_dump(mode="json"), received_at=received_at))
@@ -37,7 +37,8 @@ def prepare_sale(db, principal, command, operation_id, received_at, fingerprint)
 def record_sale(db, principal, command, operation_id, received_at):
     shift = lock_active_shift(db, principal, command, received_at)
     save_sale(db, shift, principal.station_id, command, operation_id)
-    invalidate_checkpoint(db, shift.id, principal.station_id)
+    if shift.closed_at is None:
+        invalidate_checkpoint(db, shift.id, principal.station_id)
 
 
 def save_sale(db, shift, station_id, command, operation_id):
@@ -54,7 +55,8 @@ def save_sale(db, shift, station_id, command, operation_id):
     on_account = next((payment for payment in command.payments if isinstance(payment, OnAccount)), None)
     if on_account is not None:
         record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="purchase",
-                               delta=Decimal(on_account.amount), business_date=shift.business_date)
+                               delta=Decimal(on_account.amount), business_date=shift.business_date, offline=command.offline,
+                               after_close=shift.closed_at is not None)
 
 
 def reconcile_late_sale(db, shift_id, sale_id, admin_id, note):

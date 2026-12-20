@@ -219,6 +219,13 @@ def _person_values(values):
             "phone": normalize_phone(values.get("phone", "")), "search_text": normalized(name + " " + alias)}
 
 
+def _credit_limit(values):
+    limit = str(values["credit_limit"]).strip()
+    if limit and not re.fullmatch(r"[0-9]{1,16}", limit):
+        raise ValueError("Ingresá el límite en pesos enteros, sin puntos ni comas.")
+    return Decimal(limit) if limit else None
+
+
 def _exact_customer_match(db, data):
     # search_text also contains the alias. Compare the name itself after filtering the prefix in SQL.
     name = normalized(data["name"])
@@ -234,6 +241,8 @@ def create_customer(db, values, key, *, check_exact=False):
     """Create a person inside the caller's transaction."""
     _lock_command(db, "customer-names")
     data = _person_values(values)
+    if "credit_limit" in values:
+        data["credit_limit"] = _credit_limit(values)
     if check_exact:
         match = _exact_customer_match(db, data)
         if match is not None:
@@ -249,13 +258,15 @@ def create_customer(db, values, key, *, check_exact=False):
 
 def save_customer(db, values, identifier=None):
     data = _person_values(values)
+    if "credit_limit" in values:
+        data["credit_limit"] = _credit_limit(values)
     key = _key(values.get("entry_key"))
     _lock_command(db, key)
     _lock_command(db, "customer-names")
     if identifier is None:
         previous = db.scalar(select(CreditCustomer).where(CreditCustomer.entry_key == key))
         if previous:
-            if previous.name == data["name"] and previous.alias == data["alias"] and previous.phone == data["phone"]:
+            if all(getattr(previous, field) == value for field, value in data.items()):
                 return previous
             raise CreditConflict("Este formulario ya fue usado con otros datos")
         row = create_customer(db, values, key)
@@ -265,6 +276,8 @@ def save_customer(db, values, identifier=None):
         matches = similar_customers(db, data["name"], identifier) if normalized(data["name"]) != normalized(row.name) else []
         if matches and values.get("distinct_person") != "1":
             raise SimilarCustomers(matches)
+        if row.phone != data["phone"]:
+            row.possible_duplicate = False
         for field, value in data.items():
             setattr(row, field, value)
         row.version += 1
@@ -307,17 +320,21 @@ def _amount(value):
 
 
 def record_locked_movement(db, row, *, key, digest, kind, delta, day, note, actor,
-                           reversal_of=None, pos_operation_id=None):
+                           reversal_of=None, pos_operation_id=None, offline=False, after_close=False):
     """Append to a locked account inside the caller's transaction."""
     resulting = account_balance(db, row.id) + delta
     if resulting < 0:
         raise InsufficientBalance("El pago o la anulación supera la deuda. No se admite saldo a favor")
     money(resulting, allow_zero=True)
+    over_limit = row.credit_limit is not None and resulting > row.credit_limit
+    if over_limit and kind == "purchase" and pos_operation_id and not offline:
+        raise CreditConflict("La compra supera el límite de crédito de la cuenta.")
     row.last_seq += 1
     row.version += 1
     movement = CreditMovement(customer_id=row.id, account_seq=row.last_seq,
         entry_key=key, payload_hash=digest, kind=kind, delta=delta, entry_date=day,
-        observation=note, actor=actor, reversal_of=reversal_of, pos_operation_id=pos_operation_id, created_at=utcnow())
+        observation=note, actor=actor, offline=offline, over_limit=over_limit, after_close=after_close,
+        reversal_of=reversal_of, pos_operation_id=pos_operation_id, created_at=utcnow())
     db.add(movement)
     db.flush()
     return movement

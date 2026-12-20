@@ -72,7 +72,8 @@ def new_customer(request: Request, db: Session = Depends(get_db)):
 @router.get("/personas/{identifier}/editar")
 def edit_customer(identifier: int, request: Request, db: Session = Depends(get_db)):
     person = found(service.customer, db, identifier)
-    return form_page(request, db, "customer", defaults(name=person.name, alias=person.alias, phone=person.phone, version=person.version), person=person)
+    return form_page(request, db, "customer", defaults(name=person.name, alias=person.alias, phone=person.phone,
+        credit_limit=person.credit_limit if person.credit_limit is not None else "", version=person.version), person=person)
 
 
 @router.post("/personas")

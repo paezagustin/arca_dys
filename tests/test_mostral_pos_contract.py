@@ -94,6 +94,23 @@ class MostralPosContractTests(TestCase):
         self.assertEqual(record.received_at, receipt.received_at)
         self.assertLess(record.sale.occurred_at, record.received_at)
 
+    def test_offline_is_opt_in_and_preserves_legacy_fingerprints(self):
+        for name in ("sale_on_account", "create_customer", "credit_payment"):
+            model = REQUESTS[COMMAND_TYPES.get(name, name)]
+            payload = EXAMPLES["commands"][name]
+            legacy = parse(model, payload).model_dump(mode="json")
+            self.assertNotIn("offline", legacy)
+            self.assertEqual(parse(model, payload | {"offline": False}).model_dump(mode="json"), legacy)
+            self.assertEqual(parse(model, payload | {"offline": True}).model_dump(mode="json"),
+                             legacy | {"offline": True})
+        for name in ("sale_cash", "sale_combined"):
+            with self.assertRaises(ValidationError):
+                parse(SaleCommand, EXAMPLES["commands"][name] | {"offline": True})
+        with self.assertRaises(ValidationError):
+            parse(CreditPaymentCommand, EXAMPLES["commands"]["credit_payment"] | {
+                "offline": True, "payments": [{"method": "debit", "status": "confirmed",
+                                               "amount": "2000.00", "confirmation_reference": "ref"}]})
+
     def test_cash_and_change(self):
         sale = command("sale_cash")
         [payment] = sale.payments

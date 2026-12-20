@@ -69,7 +69,11 @@ Detener una instancia conserva su volumen; no hace falta borrar datos.
 - Los saldos legados incorporados y movimientos con una anulación anterior no
   se editan desde estos controles; su fuente y la relación histórica se conservan.
 - Las compras y los abonos de Mostral actualizan el mismo saldo y se muestran
-  como **Mostral POS**. La ficha conserva esos movimientos para consulta.
+  como **Mostral POS**. La ficha distingue las cargas sin conexión, los
+  movimientos recibidos después del cierre y los saldos superiores al límite.
+  El límite se puede dejar vacío o ingresar en pesos enteros al editar la persona.
+  Las altas diferidas con un celular repetido aparecen como posible duplicado.
+  Revisá el celular antes de volver a usar la cuenta.
   [Contrato de Mostral POS](MOSTRAL_POS_API_V1.md#cuentas-y-movimientos-de-fiados)
 
 Los pagos se aplican al saldo de la persona. Los registrados desde Fiados web
