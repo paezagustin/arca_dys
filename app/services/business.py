@@ -3,7 +3,7 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
-from sqlalchemy import select
+from sqlalchemy import select, func
 from app.models.business import BusinessEntry, Supplier
 
 KINDS = {"sale": "Venta del día", "expense": "Egreso"}
@@ -49,8 +49,47 @@ def check_version(row, value):
         raise ValueError("Este registro cambió en otra ventana. Volvé a abrirlo antes de corregirlo")
 
 
+def _lock_entry(db, entry_id):
+    # El POS toma primero el turno y después el egreso. Mantener ese orden también en Gestión.
+    from app.models.mostral_pos import PosCashMovement, PosCashShift
+
+    shift_id = db.scalar(select(func.coalesce(BusinessEntry.pos_shift_id, PosCashMovement.shift_id))
+                         .select_from(BusinessEntry).outerjoin(PosCashMovement, PosCashMovement.expense_id == BusinessEntry.id)
+                         .where(BusinessEntry.id == entry_id))
+    if shift_id:
+        db.get(PosCashShift, shift_id, with_for_update=True)
+    return db.scalar(select(BusinessEntry).where(BusinessEntry.id == entry_id)
+                     .with_for_update().execution_options(populate_existing=True))
+
+
+def _sync_expense(db, row, *, deleting=False):
+    from app.models.mostral_pos import PosCashMovement, PosCashShift, PosOperation
+    from app.services.mostral_pos_cash import invalidate_checkpoint
+    from app.services.mostral_pos_expenses import reason
+
+    movement = db.scalar(select(PosCashMovement).where(PosCashMovement.expense_id == row.id))
+    shift_id = row.pos_shift_id or (movement and movement.shift_id)
+    if not shift_id:
+        return
+    shift = db.get(PosCashShift, shift_id, with_for_update=True)
+    if shift.closed_at:
+        raise ValueError("La caja está cerrada. No se puede modificar ni anular este pago.")
+    if row.pos_shift_id and row.entry_date != shift.business_date:
+        raise ValueError("La fecha del pago debe coincidir con el turno.")
+    operation = db.get(PosOperation, row.pos_operation_id or movement.id)
+    invalidate_checkpoint(db, shift.id, operation.station_id)
+    if movement:
+        if deleting:
+            movement.active = False
+        else:
+            movement.amount = row.amount
+            if row.pos_operation_id:
+                supplier = db.get(Supplier, row.supplier_id) if row.supplier_id else None
+                movement.reason = reason(supplier, row.description)
+
+
 def save_entry(db, values, actor, entry_id=None, *, origin="manual"):
-    row = db.scalar(select(BusinessEntry).where(BusinessEntry.id == entry_id).with_for_update()) if entry_id else None
+    row = _lock_entry(db, entry_id) if entry_id else None
     if entry_id and (row is None or not row.active):
         raise ValueError("Registro no encontrado")
     if row:
@@ -104,6 +143,10 @@ def save_entry(db, values, actor, entry_id=None, *, origin="manual"):
     else:
         for key, value in data.items():
             setattr(row, key, value)
+        if row.pos_operation_id:
+            row.receipt_number = clean_text(values.get("receipt_number", row.receipt_number), "el comprobante", 80) or None
+        if kind == "expense":
+            _sync_expense(db, row)
         row.version += 1
     db.flush()
     db.commit()
@@ -111,11 +154,13 @@ def save_entry(db, values, actor, entry_id=None, *, origin="manual"):
 
 
 def delete_entry(db, entry_id, version):
-    row = db.scalar(select(BusinessEntry).where(BusinessEntry.id == entry_id).with_for_update())
+    row = _lock_entry(db, entry_id)
     if row is None:
         raise LookupError("Registro no encontrado")
     if row.active:
         check_version(row, version)
+        if row.kind == "expense":
+            _sync_expense(db, row, deleting=True)
         # Conservar IDs, datos originales y referencias de importación.
         row.active = False
         row.version += 1

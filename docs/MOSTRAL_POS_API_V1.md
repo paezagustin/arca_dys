@@ -304,9 +304,9 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
 - Un retiro con `expense_id` enlaza un egreso vigente de Gestión del mismo
   importe exacto. Si falta, es una venta, está dado de baja, difiere en importe
   o tiene otro retiro vinculado, ARCA devuelve `409 reconciliation_required`.
-  La referencia es única entre cajones. El retiro conserva su propio importe y
-  el egreso conserva el suyo. Las ediciones posteriores del egreso dejan intacto
-  el retiro confirmado. El movimiento afecta el esperado del turno una sola vez.
+  La referencia es única entre cajones. Al modificar el importe desde Gestión
+  con la caja abierta se actualiza el retiro vinculado. Anular cualquiera de
+  los dos desactiva ambos. Con el turno cerrado quedan bloqueados.
 - El esperado suma fondo, ventas en efectivo, cobranzas de deuda en efectivo
   e ingresos. Resta retiros y los reintegros en efectivo cuando se incorporen.
   El arqueo devuelve efectivo contado y `difference = counted_cash - expected_cash`.
@@ -325,6 +325,31 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
   revisión válida y su secuencia local. Se verifica la autorización al
   sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
   conexión y se validan antes de operar.
+
+### Pagos a proveedores y gastos del local
+
+Cualquier operador autenticado puede usar estas rutas del puesto. Los tres
+comandos llevan su propio UUID y devuelven un recibo con 201 o con 200 al
+repetir el mismo contenido. Los ejemplos están en el contrato v1.
+
+| Ruta | Datos |
+| --- | --- |
+| `GET /suppliers` | Proveedores activos con ID, nombre y alias, versión del contenido y hora de consulta. |
+| `POST /suppliers` | `CreateSupplierCommand`. Resuelve el nombre normalizado a un único ID numérico. Un proveedor archivado requiere revisión. |
+| `GET /supplier-payments` | Turno abierto del puesto, pagos activos y anulados. El esperado se entrega solo con acceso a la consulta de caja. |
+| `POST /supplier-payments` | `SupplierPaymentCommand`. Usa el ID numérico del proveedor, el UUID de su alta ya recibida desde el mismo puesto o `null` para un gasto del local. |
+| `POST /supplier-payments/void` | `VoidPaymentCommand`. El campo `payment_id` identifica el pago original y, en efectivo, su retiro. |
+
+El egreso usa la fecha comercial del turno y la operación conserva puesto
+y operador. Se exige importe positivo en pesos enteros, factura (`white`) o
+remito (`black`) y un único medio. Sólo `cash` genera retiro. Los otros
+medios registran el pago informado. El comando no ejecuta transferencias.
+
+Mostral guarda localmente el último listado y los comandos pendientes. Al
+volver a conectar reenvía con el mismo puesto y operador, primero el alta
+y después el pago. Un rechazo queda para revisión. La preparación cuenta
+pagos y anulaciones pendientes. Para corregir el medio, anular y volver a
+cargar con turno abierto. Un pago confirmado no se reactiva al reenviarlo.
 
 ### Confirmación por puesto y arqueo
 
@@ -355,6 +380,14 @@ cobros de deuda. `voids`, `returns`, `cash_refunds`, `mp_refunds` y
 las anulaciones y devoluciones de ese turno, y el efectivo esperado resta sus
 reintegros en efectivo. La web administradora muestra **Caja Mostral** con el
 listado de turnos y su detalle adaptable a móvil.
+
+El parámetro opcional `?detail=true` de `/cash-shifts/{shift_id}/report`
+agrega `closing`. Incluye tickets y ventas brutas por medio y puesto,
+cobranzas por medio, movimientos, pagos sin retiro y correcciones.
+Cada venta mixta cuenta una vez. El arqueo suma fondo, efectivo de ventas
+al cierre (`cash_sales - late_cash`), cobros de fiado en efectivo e ingresos.
+Resta retiros vigentes y reintegros en efectivo. El reporte sin el parámetro
+conserva el formato anterior.
 
 ### Venta recibida después del cierre
 

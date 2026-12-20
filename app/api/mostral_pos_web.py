@@ -98,7 +98,7 @@ def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, n
         BusinessEntry.kind == "sale", BusinessEntry.active.is_(True),
         BusinessEntry.entry_date == report.shift.business_date)) if report.closed_at else None
     return templates.TemplateResponse(request=request, name="mostral_shift.html", status_code=error.status if error else 200,
-                                      context={"report": report, "register": register, "late": late, "sales": sales,
+                                      context={"report": report, "methods": METHODS, "kinds": KINDS, "register": register, "late": late, "sales": sales,
                                                "error": str(error) if error else None, "failed_sale": failed_sale,
                                                "note": note, "daily_sale": daily_sale})
 

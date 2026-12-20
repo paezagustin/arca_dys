@@ -1,5 +1,10 @@
 # Roadmap y condiciones de salida
 
+## 20/12/2026 · MOST-52 y MOST-53
+
+Pagos a proveedores y resumen de cierre implementados. Quedan por ejecutar
+las pruebas de integración y de migración en PostgreSQL descartable.
+
 ## 19/12/2026 · DYS-55 · Cuentas por persona en el chat
 
 Vencimientos y egresos aceptan un operador activo por solicitud, con lista
