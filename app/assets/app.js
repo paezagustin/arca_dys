@@ -289,9 +289,11 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
     if (day.closed_shifts) {
       const shifts = day.closed_shifts + (day.closed_shifts === 1 ? ' turno cerrado' : ' turnos cerrados');
       let first = 'efectivo vendido ' + peso(day.net_cash) + ' (' + shifts +
-        ': ventas en efectivo ' + peso(day.cash_sales) + ' menos reintegros ' + peso(day.cash_refunds) + ').';
-      if (!day.cash) first += ' Los reintegros superan lo vendido: cargá el efectivo a mano.';
+        ': ventas en efectivo ' + peso(day.cash_sales) +
+        (BigInt(day.cash_refunds) ? ' menos devoluciones en efectivo ' + peso(day.cash_refunds) : '') + ').';
+      if (!day.cash) first += ' Las devoluciones en efectivo superan lo vendido: cargá el efectivo a mano.';
       lines.push(['Caja Mostral:', first]);
+      if (day.electronic_detail) lines.push(['Mostral registró en electrónico:', day.electronic_detail]);
       lines.push([null, 'Fiado nuevo ' + peso(day.new_debt) + ': no entra en efectivo ni en Mercado Pago. Efectivo contado ' +
         peso(day.counted_cash) + ': solo como control del arqueo.']);
     } else {

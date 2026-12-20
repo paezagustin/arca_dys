@@ -16,7 +16,8 @@
 <div class="field full-width"><label for="description">Descripción</label><textarea id="description" name="description" maxlength="2000" rows="3">{{ values.description or '' }}</textarea></div>{% endif %}</div>
 </form>
 {% if values.kind == 'sale' %}<div class="notice mostral-day" data-mostral-day aria-live="polite">{% if mostral %}
-{% if mostral.closed_shifts %}<p><strong>Caja Mostral:</strong> efectivo vendido {{ mostral.cash|money }} ({{ mostral.closed_shifts }} {{ 'turno cerrado' if mostral.closed_shifts == 1 else 'turnos cerrados' }}: ventas en efectivo {{ mostral.cash_sales|money }} menos reintegros {{ mostral.cash_refunds|money }}).{% if mostral.cash < 0 %} Los reintegros superan lo vendido: cargá el efectivo a mano.{% elif row %} Al editar no se reemplaza el importe guardado.{% endif %}</p>
+{% if mostral.closed_shifts %}<p><strong>Caja Mostral:</strong> efectivo vendido {{ mostral.cash|money }} ({{ mostral.closed_shifts }} {{ 'turno cerrado' if mostral.closed_shifts == 1 else 'turnos cerrados' }}: ventas en efectivo {{ mostral.cash_sales|money }}{% if mostral.cash_refunds|int %} menos devoluciones en efectivo {{ mostral.cash_refunds|money }}{% endif %}).{% if mostral.cash < 0 %} Las devoluciones en efectivo superan lo vendido: cargá el efectivo a mano.{% elif row %} Al editar no se reemplaza el importe guardado.{% endif %}</p>
+{% if electronic_detail %}<p><strong>Mostral registró en electrónico:</strong> {{ electronic_detail }}</p>{% endif %}
 <p>Fiado nuevo {{ mostral.new_debt|money }}: no entra en efectivo ni en Mercado Pago. Efectivo contado {{ mostral.counted_cash|money }}: solo como control del arqueo.</p>
 {% else %}<p><strong>Caja Mostral:</strong> no hay turnos cerrados con esta fecha. Cargá el efectivo a mano.</p>{% endif %}
 {% if mostral.open_shifts %}<p>{{ mostral.open_shifts }} {{ 'turno abierto' if mostral.open_shifts == 1 else 'turnos abiertos' }} con esta fecha: se suman al cerrarse.</p>{% endif %}

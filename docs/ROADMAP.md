@@ -368,3 +368,8 @@ Configuración en [README](../README.md#vencimientos-por-chat-opcional).
 
 ## ARCA-82 · Ofertas por vencimiento
 Lectura privada de sugerencias de 1 a 15 días. DYS decide precio y vigencia con aprobación humana.
+
+
+### MOST-54 · Venta diaria
+
+El alta muestra las devoluciones en efectivo solo si hay importe y compara los cobros electrónicos de turnos cerrados por fecha comercial. Incluye ventas netas y cobros de fiados. MP sigue usando los pagos recibidos por webhook y la venta se confirma con Guardar. Pendiente la prueba con PostgreSQL.

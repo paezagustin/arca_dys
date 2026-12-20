@@ -1091,3 +1091,8 @@ locales con SQLite y bloqueos PostgreSQL simulados. Pendiente suite Docker con P
 
 ## ARCA-82
 Lectura agregada sin migración. Pruebas de acceso y fechas escritas, pendientes en PostgreSQL.
+
+
+### MOST-54 · Venta diaria
+
+El alta muestra las devoluciones en efectivo solo si hay importe y compara los cobros electrónicos de turnos cerrados por fecha comercial. Incluye ventas netas y cobros de fiados. MP sigue usando los pagos recibidos por webhook y la venta se confirma con Guardar. Pendiente la prueba con PostgreSQL.

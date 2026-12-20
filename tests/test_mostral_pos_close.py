@@ -113,10 +113,15 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
     suggestion = client.get(f"/business/sales/suggestion?date={day}").json()
     assert suggestion["mostral"] == {"closed_shifts": 1, "open_shifts": 1, "cash": "250000", "net_cash": "250000",
                                      "cash_sales": "250000", "cash_refunds": "0", "new_debt": "8000",
-                                     "counted_cash": "234500"}
+                                     "counted_cash": "234500",
+                                     "electronic_detail": "Transferencia $ 4.000 (total $ 4.000)"}
     form = client.get(f"/business/entries/new?kind=sale&entry_date={day}")
     assert 'name="cash_amount" type="number" inputmode="numeric" step="1" min="0" value="250000"' in form.text
     assert f'value="{day}"' in form.text and "Fiado nuevo $ 8.000" in form.text and "1 turno abierto" in form.text
+    assert "ventas en efectivo $ 250.000)." in form.text
+    assert "devoluciones en efectivo" not in form.text
+    assert suggestion["mostral"]["electronic_detail"] in form.text
+    assert suggestion["total"] == ""
     stored = client.post("/business/entries/new", data={
         "csrf_token": client.headers["x-csrf-token"], "kind": "sale", "entry_date": day, "entry_key": str(uuid4()),
         "cash_amount": "250000", "mp_amount": "0"}, follow_redirects=False)
@@ -215,3 +220,16 @@ def test_late_sale_is_preserved_and_explicitly_reconciled_with_frozen_count(pos,
         stored = db.get(PosLateSale, UUID(operation_id))
         assert stored.resolved_by is not None and stored.resolution_note == "Revisé el ticket"
         assert db.scalar(select(func.count()).select_from(PosSale)) == 1
+
+
+def test_electronic_detail_by_method():
+    from app.api.business import electronic_detail
+    from app.services.day_closing import MostralDay
+
+    summary = MostralDay(2, 0, Decimal(0), Decimal(0), Decimal(0), Decimal(0), (
+        ("Transferencia", Decimal(100)), ("Débito", Decimal(200)),
+        ("Crédito", Decimal(300)), ("Mercado Pago", Decimal(400)),
+    ))
+    assert electronic_detail(summary) == (
+        "Transferencia $ 100 · Débito $ 200 · Crédito $ 300 · Mercado Pago $ 400 (total $ 1.000)"
+    )

@@ -11,7 +11,7 @@ from app.services.business import KINDS, EXPENSE_TYPES, snapshot, save_entry, sa
 from app.services.day_closing import approved_mp_total, mostral_day, suggested_cash
 from app.services.listings import paginate, parse_filters, business_today
 from app.services.money import require_whole_pesos, whole_pesos
-from app.web import templates
+from app.web import exact_money, money, templates
 
 router = APIRouter(prefix="/business", tags=["Gestión"])
 
@@ -82,7 +82,7 @@ def entry_form(request, db, row=None, values=None, error=None):
     selected = db.get(Supplier, int(data["supplier_id"])) if str(data.get("supplier_id", "")).isdigit() else None
     return templates.TemplateResponse(request=request, name="business_entry.html", context={"row": row,
         "values": data, "selected_supplier": selected, "expense_types": EXPENSE_TYPES,
-        "mostral": mostral, "error": error}, status_code=422 if error else 200)
+        "mostral": mostral, "electronic_detail": electronic_detail(mostral), "error": error}, status_code=422 if error else 200)
 
 def requested_date(request):
     """Caja Mostral abre el alta con la fecha comercial del turno cerrado."""
@@ -92,9 +92,22 @@ def requested_date(request):
         return business_today().isoformat()
 
 
+def electronic_detail(summary):
+    if not summary or not summary.electronic:
+        return ""
+
+    def currency(amount):
+        return exact_money(amount) if amount % 1 else money(amount)
+
+    parts = " · ".join(f"{label} {currency(amount)}" for label, amount in summary.electronic)
+    total = sum(amount for _, amount in summary.electronic)
+    return f"{parts} (total {currency(total)})"
+
+
 def mostral_payload(summary):
     cash = suggested_cash(summary)
-    return {"closed_shifts": summary.closed_shifts, "open_shifts": summary.open_shifts,
+    return {"electronic_detail": electronic_detail(summary),
+            "closed_shifts": summary.closed_shifts, "open_shifts": summary.open_shifts,
             "cash": "" if cash is None else str(whole_pesos(cash)), "net_cash": str(whole_pesos(summary.cash)),
             "cash_sales": str(whole_pesos(summary.cash_sales)), "cash_refunds": str(whole_pesos(summary.cash_refunds)),
             "new_debt": str(whole_pesos(summary.new_debt)), "counted_cash": str(whole_pesos(summary.counted_cash))}
