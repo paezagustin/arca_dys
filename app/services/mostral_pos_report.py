@@ -6,13 +6,16 @@ from uuid import UUID
 from sqlalchemy import Uuid, case, cast, func, literal, null, select, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.models.business import BusinessEntry, Supplier
 from app.models.credits import CreditMovement
 from app.models.mostral_pos import (
     PosCashClosure, PosCashMovement, PosCashShift, PosCashShiftStation, PosCreditPayment, PosLateSale,
     PosOperation, PosOperator, PosSale, PosSaleCorrection,
 )
-from app.services.mostral_pos_cash import PosCashError, checkpoint_ready, shift_details, station_checkpoints
-from contracts.mostral_pos.v1.models import CashOperatorReport, CashShiftReport, CashStationReport, CashTotals
+from app.services.mostral_pos_cash import BUENOS_AIRES, PosCashError, checkpoint_ready, shift_details, station_checkpoints
+from contracts.mostral_pos.v1.models import (
+    CashOperatorReport, CashShiftReport, CashStationReport, CashTotals, ClosingDetail, MethodTotals, ShiftEvent,
+)
 
 
 def _source(model, shift_ids, kind, amount, **amounts):
@@ -45,7 +48,7 @@ def cash_ledger(shift_ids):
         deposits=case((PosCashMovement.kind == "deposit", PosCashMovement.amount), else_=0),
         withdrawals=case((PosCashMovement.kind == "withdrawal", PosCashMovement.amount), else_=0),
         supplier_withdrawals=case((PosCashMovement.expense_id.is_not(None), PosCashMovement.amount), else_=0),
-    )
+    ).where(PosCashMovement.active)
     corrections = _source(
         PosSaleCorrection, shift_ids, PosSaleCorrection.kind, PosSaleCorrection.amount,
         sales_net=-PosSaleCorrection.amount,
@@ -72,7 +75,7 @@ def _format_totals(amounts):
     return CashTotals(**{key: format(amounts.get(key, Decimal(0)), ".2f") for key in CashTotals.model_fields})
 
 
-def read_report(db, shift_id, *, station_id=None):
+def read_report(db, shift_id, *, station_id=None, detail=True):
     # Block changes to this shift while reading its ledger and checkpoints.
     statement = select(PosCashShift).where(PosCashShift.id == UUID(str(shift_id)))
     if station_id is not None:
@@ -112,4 +115,62 @@ def read_report(db, shift_id, *, station_id=None):
         operators=[CashOperatorReport(operator_id=str(operator_id), username=username, totals=_format_totals(amounts))
                    for (operator_id, username), amounts in by_operator.items()],
         pending_late_sales=pending,
+        closing=_closing(db, shift.id, stations, total) if detail else None,
+    )
+
+
+def _closing(db, shift_id, stations, totals):
+    names = {s.station_id: s.name for s in stations}
+    tickets = defaultdict(int)
+    sales = defaultdict(lambda: defaultdict(Decimal))
+    collections = defaultdict(lambda: defaultdict(Decimal))
+    # Proyectar sólo los pagos. Una venta mixta sigue siendo un solo ticket.
+    for model, target in ((PosSale, sales), (PosCreditPayment, collections)):
+        rows = db.execute(select(model.station_id, model.snapshot["payments"]).where(model.shift_id == shift_id))
+        for station, payments in rows:
+            for scope in (str(station), None):
+                if model is PosSale:
+                    tickets[scope] += 1
+                for payment in payments:
+                    target[scope][payment["method"]] += Decimal(payment["amount"])
+
+    def breakdown(scope):
+        return MethodTotals(tickets=tickets[scope], gross=format(sum(sales[scope].values(), Decimal(0)), ".2f"),
+                            sales={k: format(v, ".2f") for k, v in sales[scope].items()},
+                            collections={k: format(v, ".2f") for k, v in collections[scope].items()})
+
+    def event(operation, kind, amount, reason, supplier=None, method=None, sale_id=None):
+        return ShiftEvent(time=operation.occurred_at.astimezone(BUENOS_AIRES).strftime("%H:%M"),
+                          station=names[str(operation.station_id)], kind=kind, amount=format(amount, ".2f"),
+                          reason=reason, supplier=supplier, method=method, sale_id=str(sale_id) if sale_id else None)
+
+    movements = []
+    cash = (select(PosCashMovement, PosOperation, BusinessEntry, Supplier.name)
+            .join(PosOperation, PosOperation.id == PosCashMovement.id)
+            .outerjoin(BusinessEntry, BusinessEntry.id == PosCashMovement.expense_id)
+            .outerjoin(Supplier, Supplier.id == BusinessEntry.supplier_id)
+            .where(PosCashMovement.shift_id == shift_id, PosCashMovement.active))
+    for move, op, expense, name in db.execute(cash):
+        reason = move.reason
+        if expense and expense.pos_operation_id:
+            reason = expense.description or ("Pago a proveedor" if name else "Gasto del local")
+        movements.append((op.occurred_at, event(op, move.kind, move.amount, reason, name, "cash")))
+    other = (select(BusinessEntry, PosOperation, Supplier.name)
+             .join(PosOperation, PosOperation.id == BusinessEntry.pos_operation_id)
+             .outerjoin(Supplier, Supplier.id == BusinessEntry.supplier_id)
+             .where(BusinessEntry.pos_shift_id == shift_id, BusinessEntry.active, BusinessEntry.payment_method != "cash"))
+    for expense, op, name in db.execute(other):
+        movements.append((op.occurred_at, event(op, "supplier_payment", expense.amount, expense.description,
+                                                name or "Gasto del local", expense.payment_method)))
+    corrections = db.execute(select(PosSaleCorrection, PosOperation)
+                             .join(PosOperation, PosOperation.id == PosSaleCorrection.id)
+                             .where(PosSaleCorrection.shift_id == shift_id)
+                             .order_by(PosOperation.occurred_at, PosOperation.id))
+    return ClosingDetail(
+        total=breakdown(None), stations={station: breakdown(station) for station in names},
+        movements=[row for _, row in sorted(movements, key=lambda pair: pair[0])],
+        corrections=[event(op, row.kind, row.amount, row.snapshot["correction"]["reason"], sale_id=row.sale_id)
+                     for row, op in corrections],
+        # Las ventas tardías conciliadas integran las ventas comerciales, nunca el arqueo congelado.
+        cash_at_close=format(totals["cash_sales"] - totals["late_cash"], ".2f"),
     )

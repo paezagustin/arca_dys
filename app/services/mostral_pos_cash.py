@@ -117,7 +117,7 @@ def read_receipt(db, principal, operation_id):
     receipt = Receipt.model_validate(operation.receipt, strict=False)
     if receipt.operation_type == "cash_checkpoint":
         require_cash_read(principal)
-    else:
+    elif receipt.operation_type not in {"create_supplier", "supplier_payment", "void_payment"}:
         principal.require(RECEIPT_PERMISSIONS[receipt.operation_type])
     if receipt.operation_type == "sale" and db.scalar(
             select(CreditMovement.id).where(CreditMovement.pos_operation_id == operation.id)) is not None:
@@ -174,7 +174,7 @@ def expected_cash_expression():
     # PostgreSQL sums the exact amounts without a maximum balance at the wire limit.
     net_movements = select(func.coalesce(func.sum(case(
         (PosCashMovement.kind == "deposit", PosCashMovement.amount), else_=-PosCashMovement.amount)), 0)
-    ).where(PosCashMovement.shift_id == PosCashShift.id).scalar_subquery()
+    ).where(PosCashMovement.shift_id == PosCashShift.id, PosCashMovement.active).scalar_subquery()
     net_sales = select(func.coalesce(func.sum(PosSale.cash_amount), 0)).where(
         PosSale.shift_id == PosCashShift.id,
         ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists(),
@@ -311,7 +311,8 @@ def record_movement(db, principal, command, operation_id, _received_at):
     if command.expense_id is not None:
         expense = db.get(BusinessEntry, command.expense_id, with_for_update=True)
         linked = db.scalar(select(PosCashMovement.id).where(PosCashMovement.expense_id == command.expense_id))
-        if expense is None or expense.kind != "expense" or not expense.active or expense.amount != amount or linked:
+        if (expense is None or expense.kind != "expense" or not expense.active
+                or expense.amount != amount or linked or expense.pos_operation_id):
             raise PosCashError(409, "reconciliation_required",
                                "El egreso debe estar vigente, coincidir por importe y no tener un retiro vinculado.")
     db.add(PosCashMovement(id=operation_id, shift_id=shift.id, kind=command.kind, amount=amount,

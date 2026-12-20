@@ -216,6 +216,17 @@
     "CashShiftReport": {
       "additionalProperties": false,
       "properties": {
+        "closing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClosingDetail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "shift": {
           "$ref": "#/$defs/CashShift"
         },
@@ -644,6 +655,51 @@
       "title": "CloseShiftCommand",
       "type": "object"
     },
+    "ClosingDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "$ref": "#/$defs/MethodTotals"
+        },
+        "stations": {
+          "patternProperties": {
+            "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$": {
+              "$ref": "#/$defs/MethodTotals"
+            }
+          },
+          "title": "Stations",
+          "type": "object"
+        },
+        "movements": {
+          "items": {
+            "$ref": "#/$defs/ShiftEvent"
+          },
+          "title": "Movements",
+          "type": "array"
+        },
+        "corrections": {
+          "items": {
+            "$ref": "#/$defs/ShiftEvent"
+          },
+          "title": "Corrections",
+          "type": "array"
+        },
+        "cash_at_close": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Cash At Close",
+          "type": "string"
+        }
+      },
+      "required": [
+        "total",
+        "stations",
+        "movements",
+        "corrections",
+        "cash_at_close"
+      ],
+      "title": "ClosingDetail",
+      "type": "object"
+    },
     "CorrectedLine": {
       "additionalProperties": false,
       "properties": {
@@ -822,6 +878,47 @@
         "name"
       ],
       "title": "CreateCustomerCommand",
+      "type": "object"
+    },
+    "CreateSupplierCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 150,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]+$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "name"
+      ],
+      "title": "CreateSupplierCommand",
       "type": "object"
     },
     "CreditAccount": {
@@ -1354,6 +1451,46 @@
       "title": "MPPaymentStatus",
       "type": "object"
     },
+    "MethodTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "gross": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Gross",
+          "type": "string"
+        },
+        "tickets": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Tickets",
+          "type": "integer"
+        },
+        "sales": {
+          "additionalProperties": {
+            "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+            "type": "string"
+          },
+          "title": "Sales",
+          "type": "object"
+        },
+        "collections": {
+          "additionalProperties": {
+            "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+            "type": "string"
+          },
+          "title": "Collections",
+          "type": "object"
+        }
+      },
+      "required": [
+        "gross",
+        "tickets",
+        "sales",
+        "collections"
+      ],
+      "title": "MethodTotals",
+      "type": "object"
+    },
     "OnAccount": {
       "additionalProperties": false,
       "properties": {
@@ -1473,7 +1610,10 @@
             "credit_payment",
             "cash_checkpoint",
             "sale_correction",
-            "restock_notice"
+            "restock_notice",
+            "create_supplier",
+            "supplier_payment",
+            "void_payment"
           ],
           "title": "Operation Type",
           "type": "string"
@@ -2117,6 +2257,85 @@
       "title": "SaleRecord",
       "type": "object"
     },
+    "ShiftEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "time": {
+          "title": "Time",
+          "type": "string"
+        },
+        "station": {
+          "title": "Station",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "deposit",
+            "withdrawal",
+            "supplier_payment",
+            "void",
+            "return"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "amount": {
+          "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "supplier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supplier"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Method"
+        },
+        "sale_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sale Id"
+        }
+      },
+      "required": [
+        "time",
+        "station",
+        "kind",
+        "amount",
+        "reason",
+        "supplier",
+        "method"
+      ],
+      "title": "ShiftEvent",
+      "type": "object"
+    },
     "StationCheckpoint": {
       "additionalProperties": false,
       "properties": {
@@ -2137,6 +2356,284 @@
         "last_sale_seq"
       ],
       "title": "StationCheckpoint",
+      "type": "object"
+    },
+    "SupplierItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647,
+          "title": "Id",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "alias": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Alias"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "alias"
+      ],
+      "title": "SupplierItem",
+      "type": "object"
+    },
+    "SupplierList": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Version",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SupplierItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "version",
+        "generated_at",
+        "items"
+      ],
+      "title": "SupplierList",
+      "type": "object"
+    },
+    "SupplierPaymentCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "shift_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Shift Id",
+          "type": "string"
+        },
+        "supplier_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplier Id"
+        },
+        "amount": {
+          "pattern": "^[1-9][0-9]{0,15}\\.00$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "expense_type": {
+          "enum": [
+            "white",
+            "black"
+          ],
+          "title": "Expense Type",
+          "type": "string"
+        },
+        "payment_method": {
+          "enum": [
+            "cash",
+            "transfer",
+            "mercado_pago",
+            "debit"
+          ],
+          "title": "Payment Method",
+          "type": "string"
+        },
+        "receipt_number": {
+          "default": "",
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Receipt Number",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "shift_id",
+        "amount",
+        "expense_type",
+        "payment_method"
+      ],
+      "title": "SupplierPaymentCommand",
+      "type": "object"
+    },
+    "SupplierPaymentItem": {
+      "additionalProperties": false,
+      "properties": {
+        "payment_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Payment Id",
+          "type": "string"
+        },
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "amount": {
+          "pattern": "^(0|[1-9][0-9]{0,15})\\.[0-9]{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "payment_method": {
+          "enum": [
+            "cash",
+            "transfer",
+            "mercado_pago",
+            "debit"
+          ],
+          "title": "Payment Method",
+          "type": "string"
+        },
+        "expense_type": {
+          "enum": [
+            "white",
+            "black"
+          ],
+          "title": "Expense Type",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "receipt_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Receipt Number"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "payment_id",
+        "active",
+        "name",
+        "amount",
+        "payment_method",
+        "expense_type",
+        "description",
+        "receipt_number",
+        "occurred_at"
+      ],
+      "title": "SupplierPaymentItem",
+      "type": "object"
+    },
+    "SupplierPaymentState": {
+      "additionalProperties": false,
+      "properties": {
+        "shift_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shift Id"
+        },
+        "expected_cash": {
+          "anyOf": [
+            {
+              "pattern": "^((0|-?[1-9][0-9]*)\\.[0-9]{2}|-0\\.(0[1-9]|[1-9][0-9]))$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Cash"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SupplierPaymentItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "shift_id",
+        "expected_cash",
+        "items"
+      ],
+      "title": "SupplierPaymentState",
       "type": "object"
     },
     "UnitLine": {
@@ -2185,6 +2682,51 @@
         "reference_price"
       ],
       "title": "UnitLine",
+      "type": "object"
+    },
+    "VoidPaymentCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "shift_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Shift Id",
+          "type": "string"
+        },
+        "payment_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Payment Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "shift_id",
+        "payment_id"
+      ],
+      "title": "VoidPaymentCommand",
       "type": "object"
     },
     "WeightLine": {

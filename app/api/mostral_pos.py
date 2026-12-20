@@ -13,7 +13,7 @@ from app.api.invoice import invoice_pdf_response
 from app.core.database import get_db
 from app.core.mostral_pos import PREFIX
 from app.models.invoice import Invoice
-from app.services import expiries
+from app.services import expiries, mostral_pos_expenses as expenses
 from app.services.billing import BillingConflict, BillingService, get_billing_service
 from app.services.mostral_pos_access import (
     AccessDenied, Permission, Principal, authenticate_session, authenticate_station, end_session, start_session,
@@ -31,6 +31,7 @@ from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_restock import notice_state, register_notice
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
+    CreateSupplierCommand, SupplierList, SupplierPaymentCommand, SupplierPaymentState, VoidPaymentCommand,
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CatalogStatusReceipt, CatalogStatusReport,
     CatalogPresentationId, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand, ExpiryList, ExpirySummary,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
@@ -215,9 +216,10 @@ def get_cash_shift(shift_id: Id, principal: Principal = Depends(authenticated_po
 
 
 @router.get("/cash-shifts/{shift_id}/report")
-def get_cash_shift_report(shift_id: Id, principal: Principal = Depends(require_permission(Permission.CLOSE_CASH)),
+def get_cash_shift_report(shift_id: Id, detail: bool = False,
+                          principal: Principal = Depends(require_permission(Permission.CLOSE_CASH)),
                           db: Session = Depends(get_db)) -> CashShiftReport:
-    return read_report(db, shift_id, station_id=principal.station_id)
+    return read_report(db, shift_id, station_id=principal.station_id, detail=detail)
 
 
 @router.post("/cash-shifts/{shift_id}/movements", status_code=201)
@@ -439,6 +441,44 @@ def add_credit_payment(customer_id: AccountId, response: Response,
     if customer_id != command.customer_id:
         raise PosCashError(422, "invalid_request", "La cuenta del cuerpo debe coincidir con la de la ruta.")
     result, replay = confirm_operation(db, principal, command, "credit_payment", collect_credit)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.get("/suppliers")
+def list_suppliers(principal: Principal = Depends(authenticated_pos), db: Session = Depends(get_db)) -> SupplierList:
+    return expenses.suppliers(db)
+
+
+@router.get("/supplier-payments")
+def supplier_payments(principal: Principal = Depends(authenticated_pos),
+                      db: Session = Depends(get_db)) -> SupplierPaymentState:
+    return expenses.payment_state(db, principal)
+
+
+@router.post("/suppliers", status_code=201)
+def create_supplier(response: Response, principal: Principal = Depends(authenticated_pos),
+        command: CreateSupplierCommand = Depends(json_command(CreateSupplierCommand)), db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "create_supplier", expenses.create_supplier)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.post("/supplier-payments", status_code=201)
+def supplier_payment(response: Response, principal: Principal = Depends(authenticated_pos),
+        command: SupplierPaymentCommand = Depends(json_command(SupplierPaymentCommand)), db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "supplier_payment", expenses.pay)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.post("/supplier-payments/void", status_code=201)
+def void_payment(response: Response, principal: Principal = Depends(authenticated_pos),
+        command: VoidPaymentCommand = Depends(json_command(VoidPaymentCommand)), db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "void_payment", expenses.void_payment)
     if replay:
         response.status_code = 200
     return result

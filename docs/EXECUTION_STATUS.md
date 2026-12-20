@@ -8,6 +8,17 @@ con `confirmed` conservan su contenido y se interpretan según el medio.
 El detalle de caja identifica la declaración. Mercado Pago mantiene el control
 de la operación acreditada. Sin migración de PostgreSQL. Contrato probado
 localmente, integración con PostgreSQL pendiente.
+## 20/12/2026 · MOST-52 y MOST-53
+
+La revisión 0052_pos_expenses vincula los egresos con el turno y la operación
+del puesto. El puente MP reconoce 0051 y la nueva cabeza. La API incorpora
+altas, pagos y anulaciones con recibo, y un detalle optativo de cierre.
+Gestión y Caja Mostral muestran el origen y el desglose correspondiente.
+
+Se verificaron el contrato v1, la cabeza de Alembic y el renderizado de la
+plantilla del turno con datos ficticios. Sin Docker ni PostgreSQL en esta
+sesión, quedan pendientes los pytest de integración y el ensayo de migración.
+No se desplegó ni se operó sobre datos reales.
 
 ## 19/12/2026 · DYS-55 · Operadores de chat
 

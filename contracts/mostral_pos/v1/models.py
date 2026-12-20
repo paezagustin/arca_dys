@@ -186,6 +186,53 @@ class CashMovementCommand(WithShift):
         return self
 
 
+class CreateSupplierCommand(Command):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150, pattern=r"^[^\x00-\x1f]+$")]
+
+
+class SupplierPaymentCommand(WithShift):
+    supplier_id: AccountId | Id | None = None
+    amount: WholePesos
+    expense_type: Literal["white", "black"]
+    payment_method: Literal["cash", "transfer", "mercado_pago", "debit"]
+    receipt_number: Annotated[str, StringConstraints(max_length=80, pattern=r"^[^\x00-\x1f]*$")] = ""
+    description: Annotated[str, StringConstraints(max_length=200, pattern=r"^[^\x00-\x1f]*$")] = ""
+
+
+class VoidPaymentCommand(WithShift):
+    payment_id: Id
+
+
+class SupplierItem(ContractModel):
+    id: AccountId
+    name: str
+    alias: str | None
+
+
+class SupplierList(ContractModel):
+    version: CatalogRevision
+    generated_at: AwareDatetime
+    items: list[SupplierItem]
+
+
+class SupplierPaymentItem(ContractModel):
+    payment_id: Id
+    active: bool
+    name: str
+    amount: Money
+    payment_method: Literal["cash", "transfer", "mercado_pago", "debit"]
+    expense_type: Literal["white", "black"]
+    description: str
+    receipt_number: str | None
+    occurred_at: AwareDatetime
+
+
+class SupplierPaymentState(ContractModel):
+    shift_id: Id | None
+    expected_cash: SignedMoney | None
+    items: list[SupplierPaymentItem]
+
+
 class StationCheckpoint(ContractModel):
     station_id: Id
     last_sale_seq: Counter
@@ -253,7 +300,8 @@ class RestockNoticeCommand(Command):
 
 
 OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment",
-                        "cash_checkpoint", "sale_correction", "restock_notice"]
+                        "cash_checkpoint", "sale_correction", "restock_notice", "create_supplier",
+                        "supplier_payment", "void_payment"]
 
 
 class Receipt(ContractModel):
@@ -410,7 +458,34 @@ class CashOperatorReport(ContractModel):
     totals: CashTotals
 
 
+class MethodTotals(ContractModel):
+    gross: SignedMoney
+    tickets: Counter
+    sales: dict[str, SignedMoney]
+    collections: dict[str, SignedMoney]
+
+
+class ShiftEvent(ContractModel):
+    time: str
+    station: str
+    kind: Literal["deposit", "withdrawal", "supplier_payment", "void", "return"]
+    amount: SignedMoney
+    reason: str
+    supplier: str | None
+    method: str | None
+    sale_id: Id | None = None
+
+
+class ClosingDetail(ContractModel):
+    total: MethodTotals
+    stations: dict[Id, MethodTotals]
+    movements: list[ShiftEvent]
+    corrections: list[ShiftEvent]
+    cash_at_close: SignedMoney
+
+
 class CashShiftReport(ContractModel):
+    closing: ClosingDetail | None = Field(default=None, exclude_if=lambda value: value is None)
     shift: CashShift
     closed_at: AwareDatetime | None
     closed_by: str | None
@@ -483,6 +558,9 @@ class Error(ContractModel):
 
 
 REQUESTS = {
+    "create_supplier": CreateSupplierCommand,
+    "supplier_payment": SupplierPaymentCommand,
+    "void_payment": VoidPaymentCommand,
     "sale": SaleCommand,
     "open_shift": OpenShiftCommand,
     "cash_movement": CashMovementCommand,
@@ -499,7 +577,7 @@ REQUESTS = {
 def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
-                     CashShift, CashShiftReport, CatalogStatusReceipt, CreditAccount,
+                     CashShift, CashShiftReport, SupplierList, SupplierPaymentState, CatalogStatusReceipt, CreditAccount,
                      CreditAccounts, CreditMovements, ExpiryList, ExpirySummary, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],

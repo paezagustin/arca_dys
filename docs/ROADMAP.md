@@ -5,6 +5,10 @@
 Actualizar primero ArcaDyS y después Mostral. Desde Historial, el operador
 original puede seleccionar la venta rechazada por acreditación y usar Reenviar.
 Si el turno ya cerró, se mantiene la conciliación de ventas tardías.
+## 20/12/2026 · MOST-52 y MOST-53
+
+Pagos a proveedores y resumen de cierre implementados. Quedan por ejecutar
+las pruebas de integración y de migración en PostgreSQL descartable.
 
 ## 19/12/2026 · DYS-55 · Cuentas por persona en el chat
 
