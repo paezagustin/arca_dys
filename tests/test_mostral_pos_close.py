@@ -9,7 +9,6 @@ from app.main import app
 from app.models.billing import utcnow
 from app.models.business import BusinessEntry
 from app.models.mostral_pos import PosCashClosure, PosLateSale, PosOperation, PosSale
-from app.services import mostral_pos_cash
 from test_credit_accounts import person
 from test_mostral_pos_access import identities, pos
 from test_mostral_pos_cash import OPERATIONS, SHIFTS, desks, open_desk, post_movement, simultaneous
@@ -42,7 +41,7 @@ def get_report(pos, desk, shift):
     return result.json()
 
 
-def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, identities, client, monkeypatch):
+def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, identities, client):
     front, back, side = desks
     shift = open_desk(pos, front, "50000.00")
     other = open_desk(pos, side, "123.45")
@@ -65,7 +64,6 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
     assert pos.post(SALES, headers=collector.headers, json=fiado(collector, shift, account)).status_code == 201
     assert expected_cash(pos, back, shift) == "235000.00"
 
-    monkeypatch.setattr(mostral_pos_cash, "verified_electronic_amount", lambda *_: Decimal("4000.00"))
     payment = collection(collector, shift, account, payments=[
         cash("1000.00"),
         {"method": "transfer", "status": "confirmed", "confirmation_reference": "ficticia", "amount": "4000.00"},

@@ -1,5 +1,4 @@
 from datetime import timedelta
-from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -12,7 +11,7 @@ from app.main import app
 from app.models.billing import utcnow
 from app.models.credits import CreditMovement
 from app.models.mostral_pos import PosCashMovement, PosCreditPayment, PosOperation, PosSale
-from app.services import mostral_pos_cash, mostral_pos_credits
+from app.services import mostral_pos_credits
 from app.services.mostral_pos_access import Permission, provision_operator, update_operator
 from test_credit_accounts import add, balance, person
 from test_credit_updates import change_values
@@ -97,7 +96,7 @@ def test_purchase_and_partial_payment_are_shared_and_idempotent(pos, desks, iden
                 FROM credit_movements WHERE id=:id"""), {"id": movement_id})
 
 
-def test_mixed_sale_and_collection_require_exact_independent_evidence(pos, desks, identities, monkeypatch):
+def test_mixed_sale_and_collection_accept_legacy_declarations(pos, desks, identities):
     front = desks[0]
     shift = open_desk(pos, front)
     seller = seller_desk(pos, front, identities[2], "fiados")
@@ -107,14 +106,6 @@ def test_mixed_sale_and_collection_require_exact_independent_evidence(pos, desks
     purchase = fiado(seller, shift, account, amount="30000.00",
                      payments=[cash("10000.00", tendered="12000.00", change="2000.00"), electronic,
                                {"method": "on_account", "amount": "5000.00"}])
-    absent = pos.post(SALES, headers=seller.headers, json=purchase)
-    assert (absent.status_code, absent.json()["code"]) == (422, "electronic_unverified")
-    evidence = {("transfer", "evidencia-venta-ficticia"): Decimal("14999.00"),
-                ("debit", "evidencia-abono-ficticio"): Decimal("3500.00")}
-    monkeypatch.setattr(mostral_pos_cash, "verified_electronic_amount", lambda _db, method, ref: evidence.get((method, ref)))
-    assert pos.post(SALES, headers=seller.headers, json=purchase).json()["code"] == "electronic_unverified"
-    assert expected_cash(pos, seller, shift) == "1000.00" and balance(account) == 0
-    evidence[("transfer", "evidencia-venta-ficticia")] = Decimal("15000.00")
     accepted = pos.post(SALES, headers=seller.headers, json=purchase)
     assert accepted.status_code == 201, accepted.json()
     assert expected_cash(pos, seller, shift) == "11000.00" and balance(account) == 5000

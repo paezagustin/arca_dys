@@ -1093,6 +1093,13 @@
     },
     "Electronic": {
       "additionalProperties": false,
+      "if": {
+        "properties": {
+          "method": {
+            "const": "mercado_pago"
+          }
+        }
+      },
       "properties": {
         "method": {
           "enum": [
@@ -1105,7 +1112,10 @@
           "type": "string"
         },
         "status": {
-          "const": "confirmed",
+          "enum": [
+            "confirmed",
+            "declared"
+          ],
           "title": "Status",
           "type": "string"
         },
@@ -1115,8 +1125,8 @@
           "type": "string"
         },
         "confirmation_reference": {
+          "default": "",
           "maxLength": 160,
-          "minLength": 1,
           "title": "Confirmation Reference",
           "type": "string"
         }
@@ -1124,9 +1134,21 @@
       "required": [
         "method",
         "status",
-        "amount",
-        "confirmation_reference"
+        "amount"
       ],
+      "then": {
+        "properties": {
+          "status": {
+            "const": "confirmed"
+          },
+          "confirmation_reference": {
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "confirmation_reference"
+        ]
+      },
       "title": "Electronic",
       "type": "object"
     },
