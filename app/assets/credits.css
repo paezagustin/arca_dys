@@ -25,3 +25,4 @@
 .credit-directory .table-wrap{margin-top:24px}
 .credit-filter-tail{display:flex;align-items:center;gap:16px}
 .credit-results-count{font-weight:600;color:var(--muted);white-space:nowrap}
+.credit-purchase{list-style:none;margin:0;padding:0}.credit-purchase li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:4px 0}.credit-purchase li>span:first-child{overflow-wrap:anywhere;min-width:0}.credit-purchase li>.money{white-space:nowrap}.credit-report .credit-purchase small{margin-top:1px}

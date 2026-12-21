@@ -264,4 +264,5 @@ def account_detail(identifier: int, request: Request, history: bool = False, cyc
     return templates.TemplateResponse(request=request, name="credits/account.html", context={
         "person": person, "balance": balance, "history": history, "periods": closed,
         "selected_period": selected_period, "movements": movements, "reversed_ids": reversed_ids,
+        "purchases": service.purchase_details(db, [m for m, _ in movements.items]) if movements else {},
         "originals": paginate(db, originals, page), "labels": LABELS})

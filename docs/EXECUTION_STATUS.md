@@ -35,6 +35,12 @@ el puente MP. Se verificaron el contrato v1, la generación del SQL de migració
 y la sintaxis Jinja. Quedan las pruebas pytest con PostgreSQL y la revisión web.
 Sin despliegue.
 
+## 20/12/2026 · ARCA-95 · Compra de Mostral en Fiados
+
+La ficha de Fiados y el mensaje de WhatsApp muestran los productos de cada compra
+cargada desde Mostral, con cantidad o peso, precio e importe. Sin migraciones ni
+cambios en Mostral. Pruebas en `tests/test_credit_purchase_detail.py`. Sin despliegue.
+
 ## 19/12/2026 · DYS-55 · Operadores de chat
 
 Después del Bearer se valida el operador por canal. La revisión 0051 activa
