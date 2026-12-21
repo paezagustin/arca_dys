@@ -8,11 +8,12 @@ from urllib.parse import quote
 from uuid import UUID
 from sqlalchemy import select, func, or_, text
 from app.models.credits import CreditCustomer, CreditMovement, CreditLegacyLink, CreditMovementChange
+from app.models.mostral_pos import PosSale
 from app.models.registers import CustomerCredit
 from app.models.billing import utcnow
 from app.services.business import clean_text, check_version, money, record_date
 from app.services.listings import business_today
-from app.services.money import require_grouped_pesos
+from app.services.money import format_exact_pesos, require_grouped_pesos
 from app.utils.text import normalized
 
 
@@ -94,12 +95,45 @@ def change_movement(db, identifier, values, *, delete=False, actor="Local"):
     return original
 
 
+def _purchase_line(line):
+    """Artículo, cantidad con precio aplicado e importe, tal como se cobró en Mostral."""
+    quantity = ""
+    if line["kind"] == "unit":
+        quantity = f"{line['units']} u. a {format_exact_pesos(line['reference_price'])} c/u"
+    elif line["kind"] == "weight":
+        grams, basis = line["net_grams"], line["price_basis_grams"]
+        weight = f"{grams} g" if grams < 1000 else f"{Decimal(grams) / 1000:.3f} kg".replace(".", ",")
+        per = "kg" if basis == 1000 else f"{basis} g"
+        quantity = f"{weight} a {format_exact_pesos(line['reference_price'])} / {per}"
+    return {"description": " ".join(line["description"].split()), "quantity": quantity,
+            "amount": format_exact_pesos(line["amount"])}
+
+
+def purchase_details(db, movements):
+    """Compra confirmada de cada fiado con origen Mostral, por ID de movimiento."""
+    purchases = {row.pos_operation_id: row for row in movements
+                 if row.kind == "purchase" and row.pos_operation_id is not None}
+    if not purchases:
+        return {}
+    details = {}
+    for sale in db.scalars(select(PosSale).where(PosSale.id.in_(purchases))):
+        movement = purchases[sale.id]
+        paid = sale.total - movement.delta
+        details[movement.id] = {
+            "lines": [_purchase_line(line) for line in sale.snapshot["lines"]],
+            # Con pago mixto, los productos suman más que el importe fiado.
+            "split": f"Total de la compra: {format_exact_pesos(sale.total)} · "
+                     f"Pagado al comprar: {format_exact_pesos(paid)}" if paid > 0 else ""}
+    return details
+
+
 def whatsapp_statement(db, identifier, *, entire=False):
     person = customer(db, identifier, lock=True)
     query = select(CreditMovement).where(CreditMovement.customer_id == identifier, CreditMovement.deleted_at.is_(None))
     if not entire:
         query = query.where(CreditMovement.account_seq > current_boundary(db, identifier))
     rows = db.scalars(query.order_by(CreditMovement.account_seq)).all()
+    purchases = purchase_details(db, rows)
     pesos = lambda value: "$ " + f"{int(value):,}".replace(",", ".")
     labels = {"purchase":"Compra fiada", "payment":"Pago", "opening":"Saldo anterior", "reversal":"Anulación",
               "pos_return":"Devolución Mostral"}
@@ -108,6 +142,11 @@ def whatsapp_statement(db, identifier, *, entire=False):
     for row in rows:
         lines += [f"*{row.entry_date:%d/%m/%Y} · {labels[row.kind]}*",
                   ("+" if row.delta > 0 else "−") + pesos(abs(row.delta))]
+        if purchase := purchases.get(row.id):
+            lines += ["• " + " · ".join(filter(None, (item["description"], item["quantity"], item["amount"])))
+                      for item in purchase["lines"]]
+            if purchase["split"]:
+                lines.append(purchase["split"])
         if row.observation:
             lines.append(row.observation)
         lines.append("")

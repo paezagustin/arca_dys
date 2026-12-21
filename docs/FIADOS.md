@@ -226,6 +226,12 @@ historial completo los pagados legados aparecen como archivo, sin pagos inventad
 El snapshot bloquea brevemente la cuenta para no mezclar operaciones simultáneas.
 Los textos largos se dividen en partes numeradas, sin omitir productos/filas.
 
+Cada compra fiada cargada desde Mostral incluye, en la ficha y en el mensaje, los
+productos confirmados en la venta: descripción, unidades o peso, precio aplicado e
+importe (ARCA-95). Se leen del snapshot de la venta, no del catálogo actual. Si una
+parte se pagó al comprar, se aclaran el total y lo pagado. Las devoluciones siguen
+como movimientos aparte y no modifican el detalle original.
+
 Abrir WhatsApp usa el enlace directo `https://api.whatsapp.com/send?phone=numero&text=texto_codificado`.
 Ese enlace evita la redirección de `wa.me` que podía convertir los emojis en `�`
 al abrir WhatsApp en la netbook. El mensaje separa el encabezado, cada movimiento
