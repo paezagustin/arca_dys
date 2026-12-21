@@ -12,7 +12,7 @@
   ('late_cash', 'Efectivo conciliado')
 ] %}
 {% macro totals_cells(totals) %}
-  {% for key, label in fields %}<td class="money">{{ totals[key]|exact_money }}</td>{% endfor %}
+  {% for key, label in fields %}<td class="money">{{ totals[key]|money }}</td>{% endfor %}
 {% endmacro %}
 {% block title %}Turno · {{ register.name }}{% endblock %}
 {% block content %}
@@ -26,17 +26,86 @@
   </div>
 </div>
 <p>Abierto {{ shift.opened_at|local_date }}{% if report.closed_at %} · Cerrado {{ report.closed_at|local_date }}{% if report.closed_by %} por {{ report.closed_by }}{% endif %}{% endif %}</p>
-<div class="grid">
-  {{ metric_card('Fondo inicial', shift.opening_cash|exact_money) }}
-  {{ metric_card('Efectivo esperado', shift.expected_cash|exact_money) }}
-  {{ metric_card('Efectivo contado', shift.counted_cash|exact_money) }}
-  {{ metric_card('Diferencia', shift.difference|exact_money) }}
-</div>
+{% set t = report.totals %}
+{% set detail = report.closing %}
+<section class="card">
+  <h2>Arqueo</h2>
+  <div class="shift-equation">
+    <p>Fondo inicial {{ shift.opening_cash|money }}
+      + Ventas en efectivo {{ detail.cash_at_close|money }}
+      + Cobros de fiado en efectivo {{ t.cash_collections|money }}
+      + Ingresos {{ t.deposits|money }}
+      − Retiros {{ t.withdrawals|money }}
+      − Devoluciones en efectivo {{ t.cash_refunds|money }}
+      <strong>= Efectivo esperado {{ shift.expected_cash|money }}</strong></p>
+    <div>
+      <p>Efectivo contado <strong>{{ shift.counted_cash|money }}</strong></p>
+      {% if shift.difference is not none %}
+        {% set delta = shift.difference|float %}
+        <strong class="shift-difference {{ 'short' if delta < 0 else 'over' if delta > 0 else 'even' }}"
+                data-exact="{{ shift.difference|exact_money }}">
+          Diferencia {{ shift.difference|money }} · {{ 'Falta' if delta < 0 else 'Sobra' if delta > 0 else 'Caja exacta' }}
+        </strong>
+      {% else %}Pendiente de recuento{% endif %}
+    </div>
+  </div>
+  {% if t.late_cash|float %}<p>Las ventas conciliadas después del cierre no modifican el arqueo.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Ventas y fiados</h2>
+  <p>Fiado nuevo {{ t.new_debt|money }} · Cobros de fiado {{ t.debt_collections|money }}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Puesto</th><th>Tickets</th><th>Ventas brutas</th><th>Ventas netas</th>
+      {% for label in methods.values() %}<th>{{ label }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for station in report.stations + [none] %}
+      {% set row = detail.stations[station.station_id] if station else detail.total %}
+      <tr><th scope="row">{{ station.name if station else 'Total' }}</th><td>{{ row.tickets }}</td>
+        <td class="money">{{ row.gross|money }}</td>
+        <td class="money">{{ (station.totals.sales_net if station else t.sales_net)|money }}</td>
+        {% for method in methods %}<td class="money">{{ row.sales.get(method, 0)|money }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <h3>Cobros de fiado por medio</h3>
+  <p>{% for method, amount in detail.total.collections.items() %}
+    {{ methods[method] }} {{ amount|money }}{{ ' · ' if not loop.last }}
+  {% else %}Sin cobros de fiado.{% endfor %}</p>
+</section>
+{% if payment_changes %}
+<section class="card">
+  <h2>Pagos corregidos después del cierre</h2>
+  <p>El arqueo queda como se confirmó. Estos cambios explican parte de la diferencia de caja.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Pago</th><th>Efectivo en el arqueo</th><th>Efectivo corregido</th><th>Diferencia</th></tr></thead>
+    <tbody>{% for row in payment_changes %}
+      <tr><td>{{ row.name }}{% if not row.active %} · Anulado{% endif %}</td><td class="money">{{ row.closed|money }}</td>
+        <td class="money">{{ row.current|money }}</td><td class="money">{{ row.difference|money }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% for title, rows in [('Movimientos de caja y pagos', detail.movements), ('Correcciones y devoluciones', detail.corrections)] %}
+<section class="card">
+  <h2>{{ title }}</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Hora</th><th>Puesto</th><th>Operación</th><th>Motivo</th><th>Medio</th><th>Importe</th></tr></thead>
+    <tbody>{% for row in rows %}
+      <tr><td>{{ row.time }}</td><td>{{ row.station }}</td>
+        <td>{{ kinds.get(row.kind, 'Pago sin retiro') }}{% if row.supplier %} · {{ row.supplier }}{% endif %}</td>
+        <td class="wrap">{{ row.reason }}{% if row.sale_id %} · <a href="/caja-mostral/ventas/{{ row.sale_id }}">Ver venta</a>{% endif %}</td>
+        <td>{{ methods.get(row.method, '—') }}</td><td class="money">{{ row.amount|money }}</td></tr>
+    {% else %}<tr><td colspan="6">Sin movimientos.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endfor %}
 <section class="card">
   <h2>Totales del turno</h2>
   <div class="table-wrap"><table><thead><tr><th>Concepto</th><th>Importe</th></tr></thead>
     <tbody>{% for key, label in fields %}
-      <tr><th scope="row" class="wrap">{{ label }}</th><td class="money">{{ report.totals[key]|exact_money }}</td></tr>
+      <tr><th scope="row" class="wrap">{{ label }}</th><td class="money">{{ report.totals[key]|money }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
 </section>
@@ -76,13 +145,13 @@
   {% for row, station, operator in late.items %}
     {% set sale = sales[row.id] %}
     <details{% if row.id == failed_sale %} open{% endif %}>
-      <summary>{{ sale.total|exact_money }} · {{ station }} · Venta {{ sale.station_sale_seq }} · {{ 'Conciliada' if row.resolved_at else 'Por conciliar' }}</summary>
+      <summary>{{ sale.total|money }} · {{ station }} · Venta {{ sale.station_sale_seq }} · {{ 'Conciliada' if row.resolved_at else 'Por conciliar' }}</summary>
       <p>{{ operator }} · Operada {{ sale.occurred_at|local_date }} · Recibida {{ row.received_at|local_date }}</p>
       <p>Operación {{ row.id }}</p>
       {% if sale.customer_id %}<p>Cuenta de Fiados {{ sale.customer_id }}</p>{% endif %}
-      <ul>{% for line in sale.lines %}<li>{{ line.description }} · {{ line.amount|exact_money }}</li>{% endfor %}</ul>
+      <ul>{% for line in sale.lines %}<li>{{ line.description }} · {{ line.amount|money }}</li>{% endfor %}</ul>
       <ul>{% for payment in sale.payments %}
-        <li>{{ {'cash':'Efectivo', 'transfer':'Transferencia', 'debit':'Débito', 'credit_card':'Crédito', 'mercado_pago':'Mercado Pago', 'on_account':'Fiado'}[payment.method] }} · {{ payment.amount|exact_money }}{% if payment.confirmation_reference is defined %} · {{ payment.confirmation_reference }}{% endif %}</li>
+        <li>{{ {'cash':'Efectivo', 'transfer':'Transferencia', 'debit':'Débito', 'credit_card':'Crédito', 'mercado_pago':'Mercado Pago', 'on_account':'Fiado'}[payment.method] }} · {{ payment.amount|money }}{% if payment.confirmation_reference is defined %} · {{ payment.confirmation_reference }}{% endif %}</li>
       {% endfor %}</ul>
       {% if row.resolved_at %}
         <p>Conciliada {{ row.resolved_at|local_date }} · {{ row.resolution_note }}</p>

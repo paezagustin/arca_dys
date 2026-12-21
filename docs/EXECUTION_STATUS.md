@@ -1,5 +1,46 @@
 # Estado de ejecución
 
+## 20/12/2026 · MOST-56 · Corregir pagos y fiado en la venta del día
+
+Los pagos a proveedores se corrigen o anulan sin límite de tiempo ni permisos,
+también con el turno cerrado, sin cambiar el arqueo. La revisión
+`0054_credit_daily_sale` agrega el fiado a la venta del día y vincula los abonos
+con su cobro de MP. Desplegar ArcaDyS antes que Mostral. Pasó la suite completa
+con PostgreSQL 17 descartable. Sin despliegue.
+
+## 20/12/2026 · MOST-45 · Cobros declarados
+
+Transferencia, débito y crédito admiten referencia opcional y repetida.
+El snapshot guarda `declared` para las ventas nuevas. Los comandos anteriores
+con `confirmed` conservan su contenido y se interpretan según el medio.
+El detalle de caja identifica la declaración. Mercado Pago mantiene el control
+de la operación acreditada. Sin migración de PostgreSQL. Contrato probado
+localmente, integración con PostgreSQL pendiente.
+## 20/12/2026 · MOST-52 y MOST-53
+
+La revisión 0052_pos_expenses vincula los egresos con el turno y la operación
+del puesto. El puente MP reconoce 0051 y la nueva cabeza. La API incorpora
+altas, pagos y anulaciones con recibo, y un detalle optativo de cierre.
+Gestión y Caja Mostral muestran el origen y el desglose correspondiente.
+
+Se verificaron el contrato v1, la cabeza de Alembic y el renderizado de la
+plantilla del turno con datos ficticios. Sin Docker ni PostgreSQL en esta
+sesión, quedan pendientes los pytest de integración y el ensayo de migración.
+No se desplegó ni se operó sobre datos reales.
+## 20/12/2026 · MOST-49 y MOST-48 · Fiados en el puesto
+
+Revisión `0053_offline_credit` sobre `0051_chat_operators`. Al integrar la otra
+rama, encadenar 0053 después de 0052 y revisar las revisiones reconocidas por
+el puente MP. Se verificaron el contrato v1, la generación del SQL de migración
+y la sintaxis Jinja. Quedan las pruebas pytest con PostgreSQL y la revisión web.
+Sin despliegue.
+
+## 20/12/2026 · ARCA-95 · Compra de Mostral en Fiados
+
+La ficha de Fiados y el mensaje de WhatsApp muestran los productos de cada compra
+cargada desde Mostral, con cantidad o peso, precio e importe. Sin migraciones ni
+cambios en Mostral. Pruebas en `tests/test_credit_purchase_detail.py`. Sin despliegue.
+
 ## 19/12/2026 · DYS-55 · Operadores de chat
 
 Después del Bearer se valida el operador por canal. La revisión 0051 activa
@@ -1092,6 +1133,11 @@ locales con SQLite y bloqueos PostgreSQL simulados. Pendiente suite Docker con P
 ## ARCA-82
 Lectura agregada sin migración. Pruebas de acceso y fechas escritas, pendientes en PostgreSQL.
 
+
+### MOST-54 · Venta diaria
+
+El alta muestra las devoluciones en efectivo solo si hay importe y compara los cobros electrónicos de turnos cerrados por fecha comercial. Incluye ventas netas y cobros de fiados. MP sigue usando los pagos recibidos por webhook y la venta se confirma con Guardar. Pendiente la prueba con PostgreSQL.
+
 ## ARCA-94 · Puntos de miles en el efectivo de la venta diaria (20/12/2026)
 
-El campo agrupa los miles mientras se escribe con el componente de Fiados (`credit-money.js`, ahora cargado desde `base.html`). El servidor acepta `1.000` como mil pesos y rechaza puntos ambiguos (`1.00`, `1.000,50`). Mercado Pago, egresos y sueldos siguen con campos numéricos. Suite Docker: 740 pruebas. Chrome a 1366 y 375 px con datos ficticios: escribir, borrar, pegar, guardar y editar. Sin migración ni despliegue.
+El campo agrupa los miles mientras se escribe con el componente de Fiados (`credit-money.js`, ahora cargado desde `base.html`). El servidor acepta `1.000` como mil pesos y rechaza puntos ambiguos (`1.00`, `1.000,50`). Mercado Pago, egresos y sueldos siguen con campos numéricos. Suite Docker sobre `main` 06680fd: 768 pruebas. Chrome a 1366 y 375 px con datos ficticios: escribir, borrar, pegar, guardar y editar. Sin migración ni despliegue.

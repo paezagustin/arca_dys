@@ -8,11 +8,12 @@ from urllib.parse import quote
 from uuid import UUID
 from sqlalchemy import select, func, or_, text
 from app.models.credits import CreditCustomer, CreditMovement, CreditLegacyLink, CreditMovementChange
+from app.models.mostral_pos import PosSale
 from app.models.registers import CustomerCredit
 from app.models.billing import utcnow
 from app.services.business import clean_text, check_version, money, record_date
 from app.services.listings import business_today
-from app.services.money import require_grouped_pesos
+from app.services.money import format_exact_pesos, require_grouped_pesos
 from app.utils.text import normalized
 
 
@@ -94,12 +95,45 @@ def change_movement(db, identifier, values, *, delete=False, actor="Local"):
     return original
 
 
+def _purchase_line(line):
+    """Artículo, cantidad con precio aplicado e importe, tal como se cobró en Mostral."""
+    quantity = ""
+    if line["kind"] == "unit":
+        quantity = f"{line['units']} u. a {format_exact_pesos(line['reference_price'])} c/u"
+    elif line["kind"] == "weight":
+        grams, basis = line["net_grams"], line["price_basis_grams"]
+        weight = f"{grams} g" if grams < 1000 else f"{Decimal(grams) / 1000:.3f} kg".replace(".", ",")
+        per = "kg" if basis == 1000 else f"{basis} g"
+        quantity = f"{weight} a {format_exact_pesos(line['reference_price'])} / {per}"
+    return {"description": " ".join(line["description"].split()), "quantity": quantity,
+            "amount": format_exact_pesos(line["amount"])}
+
+
+def purchase_details(db, movements):
+    """Compra confirmada de cada fiado con origen Mostral, por ID de movimiento."""
+    purchases = {row.pos_operation_id: row for row in movements
+                 if row.kind == "purchase" and row.pos_operation_id is not None}
+    if not purchases:
+        return {}
+    details = {}
+    for sale in db.scalars(select(PosSale).where(PosSale.id.in_(purchases))):
+        movement = purchases[sale.id]
+        paid = sale.total - movement.delta
+        details[movement.id] = {
+            "lines": [_purchase_line(line) for line in sale.snapshot["lines"]],
+            # Con pago mixto, los productos suman más que el importe fiado.
+            "split": f"Total de la compra: {format_exact_pesos(sale.total)} · "
+                     f"Pagado al comprar: {format_exact_pesos(paid)}" if paid > 0 else ""}
+    return details
+
+
 def whatsapp_statement(db, identifier, *, entire=False):
     person = customer(db, identifier, lock=True)
     query = select(CreditMovement).where(CreditMovement.customer_id == identifier, CreditMovement.deleted_at.is_(None))
     if not entire:
         query = query.where(CreditMovement.account_seq > current_boundary(db, identifier))
     rows = db.scalars(query.order_by(CreditMovement.account_seq)).all()
+    purchases = purchase_details(db, rows)
     pesos = lambda value: "$ " + f"{int(value):,}".replace(",", ".")
     labels = {"purchase":"Compra fiada", "payment":"Pago", "opening":"Saldo anterior", "reversal":"Anulación",
               "pos_return":"Devolución Mostral"}
@@ -108,6 +142,11 @@ def whatsapp_statement(db, identifier, *, entire=False):
     for row in rows:
         lines += [f"*{row.entry_date:%d/%m/%Y} · {labels[row.kind]}*",
                   ("+" if row.delta > 0 else "−") + pesos(abs(row.delta))]
+        if purchase := purchases.get(row.id):
+            lines += ["• " + " · ".join(filter(None, (item["description"], item["quantity"], item["amount"])))
+                      for item in purchase["lines"]]
+            if purchase["split"]:
+                lines.append(purchase["split"])
         if row.observation:
             lines.append(row.observation)
         lines.append("")
@@ -219,6 +258,13 @@ def _person_values(values):
             "phone": normalize_phone(values.get("phone", "")), "search_text": normalized(name + " " + alias)}
 
 
+def _credit_limit(values):
+    limit = str(values["credit_limit"]).strip()
+    if limit and not re.fullmatch(r"[0-9]{1,16}", limit):
+        raise ValueError("Ingresá el límite en pesos enteros, sin puntos ni comas.")
+    return Decimal(limit) if limit else None
+
+
 def _exact_customer_match(db, data):
     # search_text also contains the alias. Compare the name itself after filtering the prefix in SQL.
     name = normalized(data["name"])
@@ -234,6 +280,8 @@ def create_customer(db, values, key, *, check_exact=False):
     """Create a person inside the caller's transaction."""
     _lock_command(db, "customer-names")
     data = _person_values(values)
+    if "credit_limit" in values:
+        data["credit_limit"] = _credit_limit(values)
     if check_exact:
         match = _exact_customer_match(db, data)
         if match is not None:
@@ -249,13 +297,15 @@ def create_customer(db, values, key, *, check_exact=False):
 
 def save_customer(db, values, identifier=None):
     data = _person_values(values)
+    if "credit_limit" in values:
+        data["credit_limit"] = _credit_limit(values)
     key = _key(values.get("entry_key"))
     _lock_command(db, key)
     _lock_command(db, "customer-names")
     if identifier is None:
         previous = db.scalar(select(CreditCustomer).where(CreditCustomer.entry_key == key))
         if previous:
-            if previous.name == data["name"] and previous.alias == data["alias"] and previous.phone == data["phone"]:
+            if all(getattr(previous, field) == value for field, value in data.items()):
                 return previous
             raise CreditConflict("Este formulario ya fue usado con otros datos")
         row = create_customer(db, values, key)
@@ -265,6 +315,8 @@ def save_customer(db, values, identifier=None):
         matches = similar_customers(db, data["name"], identifier) if normalized(data["name"]) != normalized(row.name) else []
         if matches and values.get("distinct_person") != "1":
             raise SimilarCustomers(matches)
+        if row.phone != data["phone"]:
+            row.possible_duplicate = False
         for field, value in data.items():
             setattr(row, field, value)
         row.version += 1
@@ -307,17 +359,21 @@ def _amount(value):
 
 
 def record_locked_movement(db, row, *, key, digest, kind, delta, day, note, actor,
-                           reversal_of=None, pos_operation_id=None):
+                           reversal_of=None, pos_operation_id=None, offline=False, after_close=False):
     """Append to a locked account inside the caller's transaction."""
     resulting = account_balance(db, row.id) + delta
     if resulting < 0:
         raise InsufficientBalance("El pago o la anulación supera la deuda. No se admite saldo a favor")
     money(resulting, allow_zero=True)
+    over_limit = row.credit_limit is not None and resulting > row.credit_limit
+    if over_limit and kind == "purchase" and pos_operation_id and not offline:
+        raise CreditConflict("La compra supera el límite de crédito de la cuenta.")
     row.last_seq += 1
     row.version += 1
     movement = CreditMovement(customer_id=row.id, account_seq=row.last_seq,
         entry_key=key, payload_hash=digest, kind=kind, delta=delta, entry_date=day,
-        observation=note, actor=actor, reversal_of=reversal_of, pos_operation_id=pos_operation_id, created_at=utcnow())
+        observation=note, actor=actor, offline=offline, over_limit=over_limit, after_close=after_close,
+        reversal_of=reversal_of, pos_operation_id=pos_operation_id, created_at=utcnow())
     db.add(movement)
     db.flush()
     return movement

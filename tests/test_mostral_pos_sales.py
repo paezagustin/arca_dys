@@ -130,6 +130,21 @@ def test_sale_rolls_back_receipt_snapshot_and_cash_on_database_failure(pos, desk
     assert expected_cash(pos, front, shift) == "1400.03"
 
 
+@pytest.mark.parametrize("method,reference", [("transfer", ""), ("debit", "1234"), ("credit_card", "")])
+def test_declared_sale(pos, desks, identities, method, reference):
+    shift = open_desk(pos, desks[0])
+    seller = seller_desk(pos, desks[0], identities[2])
+    payment = dict(method=method, amount="200.00", status="declared", confirmation_reference=reference)
+    command = sale(seller, shift, payments=[
+        payment, dict(method="cash", amount="200.03", tendered="200.03", change="0.00")])
+    assert pos.post(SALES, headers=seller.headers, json=command).status_code == 201
+    assert pos.post(SALES, headers=seller.headers, json=command).status_code == 200
+    with SessionLocal() as db:
+        snapshot = db.get(PosSale, UUID(command["operation_id"])).snapshot
+        assert snapshot["operator_id"] == command["operator_id"]
+        assert snapshot["payments"][0] == payment
+
+
 @pytest.mark.parametrize(("payments", "status", "code"), [
     ([{"method": "cash", "amount": "400.02", "tendered": "500.00", "change": "99.98"}], 422, "payment_total_mismatch"),
     ([{"method": "cash", "amount": "400.03", "tendered": "500.00", "change": "99.98"}], 422, "cash_change_mismatch"),
@@ -138,7 +153,7 @@ def test_sale_rolls_back_receipt_snapshot_and_cash_on_database_failure(pos, desk
       {"method": "transfer", "amount": "200.00", "status": "pending", "confirmation_reference": "sim-1"}],
      422, "electronic_unverified"),
     ([{"method": "cash", "amount": "200.03", "tendered": "200.03", "change": "0.00"},
-      {"method": "transfer", "amount": "200.00", "status": "confirmed", "confirmation_reference": "sim-1"}],
+      {"method": "mercado_pago", "amount": "200.00", "status": "confirmed", "confirmation_reference": "12345"}],
      422, "electronic_unverified"),
     ([{"method": "cash", "amount": "200.03", "tendered": "200.03", "change": "0.00"},
       {"method": "on_account", "amount": "200.00"}], 404, "not_found"),

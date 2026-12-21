@@ -8,18 +8,27 @@
 {% if values.kind == 'sale' %}
 <div class="field"><label for="cash_amount">Monto en efectivo</label><input id="cash_amount" name="cash_amount" type="text" inputmode="numeric" autocomplete="off" maxlength="21" value="{{ values.get('cash_amount')|credit_input }}" placeholder="0"></div>
 <div class="field"><label for="mp_amount">Monto de Mercado Pago</label><input id="mp_amount" name="mp_amount" type="number" inputmode="numeric" step="1" min="0" value="{{ values.get('mp_amount')|money_input }}" placeholder="0"><span class="sr-only" data-mp-status role="status"></span></div>
+<div class="field"><label for="credit_amount">Fiado del día</label><input id="credit_amount" name="credit_amount" type="number" inputmode="numeric" step="1" min="0" value="{{ values.get('credit_amount')|money_input }}" placeholder="0"></div>
 <div class="field"><label for="sale_total">Total vendido</label><input id="sale_total" data-sale-total readonly placeholder="0" value="{{ values.amount|money if values.get('amount') is not none else '' }}"></div>
 {% if row and row.cash_amount is none %}<button type="button" class="help-trigger" data-help="El total anterior es {{ row.amount|money }}. Este registro no tiene desglose. Ingresá los importes reales de efectivo y Mercado Pago para editarlo." aria-label="Ayuda sobre el desglose anterior">?</button>{% endif %}
 {% else %}<div class="field"><label for="amount">Importe</label><input id="amount" name="amount" type="number" inputmode="numeric" step="1" min="1" value="{{ values.get('amount')|money_input }}" required placeholder="0"></div>{% endif %}
 {% if values.kind == 'expense' %}<div class="field"><label for="expense_type">Tipo de egreso</label><select id="expense_type" name="expense_type" required><option value="">Seleccionar</option>{% for key,label in expense_types.items() %}<option value="{{ key }}" {% if values.expense_type == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+{% if row and row.pos_operation_id %}
+<div class="field"><label for="receipt_number">Número de comprobante</label>
+<input id="receipt_number" name="receipt_number" maxlength="80" value="{{ values.receipt_number or '' }}"></div>
+<div class="field"><label for="payment_method">Medio de pago</label><select id="payment_method" name="payment_method">{% for key,label in methods.items() %}<option value="{{ key }}"{% if (values.payment_method or row.payment_method) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<p>Pagado desde la caja. Se puede corregir en cualquier momento. Si el turno ya cerró, cambia el egreso y el arqueo queda como se confirmó.</p>
+{% endif %}
 <div class="field supplier-picker" data-supplier-picker><label for="supplier-search">Proveedor</label><input type="hidden" name="supplier_id" value="{{ values.supplier_id or '' }}"><input id="supplier-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="supplier-options" autocomplete="off" maxlength="150" placeholder="Buscar proveedor…" value="{{ selected_supplier.name if selected_supplier else '' }}"><ul id="supplier-options" role="listbox" hidden></ul><span class="sr-only" data-supplier-status role="status"></span></div>
 <div class="field full-width"><label for="description">Descripción</label><textarea id="description" name="description" maxlength="2000" rows="3">{{ values.description or '' }}</textarea></div>{% endif %}</div>
 </form>
 {% if values.kind == 'sale' %}<div class="notice mostral-day" data-mostral-day aria-live="polite">{% if mostral %}
-{% if mostral.closed_shifts %}<p><strong>Caja Mostral:</strong> efectivo vendido {{ mostral.cash|money }} ({{ mostral.closed_shifts }} {{ 'turno cerrado' if mostral.closed_shifts == 1 else 'turnos cerrados' }}: ventas en efectivo {{ mostral.cash_sales|money }} menos reintegros {{ mostral.cash_refunds|money }}).{% if mostral.cash < 0 %} Los reintegros superan lo vendido: cargá el efectivo a mano.{% elif row %} Al editar no se reemplaza el importe guardado.{% endif %}</p>
-<p>Fiado nuevo {{ mostral.new_debt|money }}: no entra en efectivo ni en Mercado Pago. Efectivo contado {{ mostral.counted_cash|money }}: solo como control del arqueo.</p>
+{% if mostral.closed_shifts %}<p><strong>Caja Mostral:</strong> efectivo vendido {{ mostral.cash|money }} ({{ mostral.closed_shifts }} {{ 'turno cerrado' if mostral.closed_shifts == 1 else 'turnos cerrados' }}: ventas en efectivo {{ mostral.cash_sales|money }}{% if mostral.cash_refunds|int %} menos devoluciones en efectivo {{ mostral.cash_refunds|money }}{% endif %}).{% if mostral.cash < 0 %} Las devoluciones en efectivo superan lo vendido: cargá el efectivo a mano.{% elif row %} Al editar no se reemplaza el importe guardado.{% endif %}</p>
+{% if electronic_detail %}<p><strong>Mostral registró en electrónico:</strong> {{ electronic_detail }}</p>{% endif %}
+<p>Efectivo contado {{ mostral.counted_cash|money }}: solo como control del arqueo.</p>
 {% else %}<p><strong>Caja Mostral:</strong> no hay turnos cerrados con esta fecha. Cargá el efectivo a mano.</p>{% endif %}
 {% if mostral.open_shifts %}<p>{{ mostral.open_shifts }} {{ 'turno abierto' if mostral.open_shifts == 1 else 'turnos abiertos' }} con esta fecha: se suman al cerrarse.</p>{% endif %}
+{% for line in credit_lines %}<p>{{ line }}</p>{% endfor %}
 {% endif %}</div>{% endif %}
 <div class="actions crud-actions">
   <a class="button quiet crud-cancel" href="/business">Cancelar</a>

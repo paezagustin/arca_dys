@@ -69,7 +69,11 @@ Detener una instancia conserva su volumen; no hace falta borrar datos.
 - Los saldos legados incorporados y movimientos con una anulación anterior no
   se editan desde estos controles; su fuente y la relación histórica se conservan.
 - Las compras y los abonos de Mostral actualizan el mismo saldo y se muestran
-  como **Mostral POS**. La ficha conserva esos movimientos para consulta.
+  como **Mostral POS**. La ficha distingue las cargas sin conexión, los
+  movimientos recibidos después del cierre y los saldos superiores al límite.
+  El límite se puede dejar vacío o ingresar en pesos enteros al editar la persona.
+  Las altas diferidas con un celular repetido aparecen como posible duplicado.
+  Revisá el celular antes de volver a usar la cuenta.
   [Contrato de Mostral POS](MOSTRAL_POS_API_V1.md#cuentas-y-movimientos-de-fiados)
 
 Los pagos se aplican al saldo de la persona. Los registrados desde Fiados web
@@ -225,6 +229,12 @@ saldo actual. Las bajas quedan excluidas; se usan las correcciones vigentes. En
 historial completo los pagados legados aparecen como archivo, sin pagos inventados.
 El snapshot bloquea brevemente la cuenta para no mezclar operaciones simultáneas.
 Los textos largos se dividen en partes numeradas, sin omitir productos/filas.
+
+Cada compra fiada cargada desde Mostral incluye, en la ficha y en el mensaje, los
+productos confirmados en la venta: descripción, unidades o peso, precio aplicado e
+importe (ARCA-95). Se leen del snapshot de la venta, no del catálogo actual. Si una
+parte se pagó al comprar, se aclaran el total y lo pagado. Las devoluciones siguen
+como movimientos aparte y no modifican el detalle original.
 
 Abrir WhatsApp usa el enlace directo `https://api.whatsapp.com/send?phone=numero&text=texto_codificado`.
 Ese enlace evita la redirección de `wa.me` que podía convertir los emojis en `�`

@@ -16,6 +16,7 @@ from app.services.mostral_pos_cash import PosCashError
 from app.services.mostral_pos_catalog import (
     STATUS_LABELS, latest_publication, station_statuses, stations_needing_review,
 )
+from app.services.mostral_pos_expenses import changes_after_close
 from app.services.mostral_pos_history import GROUPS, KINDS, METHODS, HistoryFilters, read_history, read_operation
 from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_sales import reconcile_late_sale
@@ -98,9 +99,10 @@ def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, n
         BusinessEntry.kind == "sale", BusinessEntry.active.is_(True),
         BusinessEntry.entry_date == report.shift.business_date)) if report.closed_at else None
     return templates.TemplateResponse(request=request, name="mostral_shift.html", status_code=error.status if error else 200,
-                                      context={"report": report, "register": register, "late": late, "sales": sales,
+                                      context={"report": report, "methods": METHODS, "kinds": KINDS, "register": register, "late": late, "sales": sales,
                                                "error": str(error) if error else None, "failed_sale": failed_sale,
-                                               "note": note, "daily_sale": daily_sale})
+                                               "note": note, "daily_sale": daily_sale,
+                                               "payment_changes": changes_after_close(db, db.get(PosCashShift, shift_id))})
 
 
 @router.get("/{shift_id}")

@@ -37,7 +37,7 @@ def correction_path(original):
     return f"{SALES}/{original['operation_id']}/corrections"
 
 
-def test_weighted_return_rounding_concurrency_and_closed_turn(pos, desks, identities):
+def test_weighted_return_rounding_concurrency_and_closed_turn(pos, desks, identities, client):
     front, back, side = desks
     shift = open_desk(pos, front)
     seller = seller_desk(pos, front, identities[2])
@@ -91,6 +91,9 @@ def test_weighted_return_rounding_concurrency_and_closed_turn(pos, desks, identi
         assert (summary.closed_shifts, summary.open_shifts) == (2, 0)
         assert summary.cash == Decimal(frozen["totals"]["cash_sales"]) - Decimal("150.02")
         assert mostral_day(db, day + timedelta(days=1)).closed_shifts == 0
+    form = client.get(f"/business/entries/new?kind=sale&entry_date={day}")
+    assert "ventas en efectivo $ 400 menos devoluciones en efectivo $ 150)." in form.text
+    assert "Mostral registr? en electr?nico" not in form.text
     assert pos.get(f"{SALES}/{original['operation_id']}", headers=seller.headers).json()["sale"]["lines"] == original["lines"]
 
 

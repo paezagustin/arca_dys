@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.core import config
-from app.models.mostral_pos import PosSaleMPPayment
+from app.models.mostral_pos import PosCreditMPPayment, PosSaleMPPayment
 from app.models.payment import Payment
 from app.services.mostral_pos_cash import PosCashError
 from app.services.mp_identity import operational_payment
@@ -36,15 +36,19 @@ def _status(reference, amount, state):
     return MPPaymentStatus(reference=reference, amount=format(amount, ".2f"), state=state)
 
 
+def _linked(db, payment_id):
+    return any(db.get(model, payment_id) is not None for model in (PosSaleMPPayment, PosCreditMPPayment))
+
+
 def lookup_mp_payment(db, reference, amount):
     row = _mp_payment(db, reference)
     state = _evidence_state(row, amount)
-    if state == "approved" and db.get(PosSaleMPPayment, row.id) is not None:
+    if state == "approved" and _linked(db, row.id):
         state = "linked"
     return _status(reference, amount, state)
 
 
-def confirm_mp_payments(db, sale_id, payments):
+def confirm_mp_payments(db, operation_id, payments, *, credit=False):
     electronic = sorted((p for p in payments if p.method == "mercado_pago"),
                         key=lambda p: p.confirmation_reference)
     for payment in electronic:
@@ -52,9 +56,10 @@ def confirm_mp_payments(db, sale_id, payments):
         state = _evidence_state(row, Decimal(payment.amount))
         if state != "approved":
             raise PosCashError(422, "electronic_unverified", "ARCA no pudo verificar ese cobro de Mercado Pago.")
-        if db.get(PosSaleMPPayment, row.id) is not None:
-            raise PosCashError(409, "reconciliation_required", "Ese cobro de Mercado Pago ya está vinculado a una venta.")
-        db.add(PosSaleMPPayment(payment_id=row.id, sale_id=sale_id))
+        if _linked(db, row.id):
+            raise PosCashError(409, "reconciliation_required", "Ese cobro de Mercado Pago ya está vinculado a una venta o a un fiado.")
+        db.add(PosCreditMPPayment(payment_id=row.id, credit_payment_id=operation_id) if credit
+               else PosSaleMPPayment(payment_id=row.id, sale_id=operation_id))
 
 
 def sale_mp_payments(db, sale_id, payments):

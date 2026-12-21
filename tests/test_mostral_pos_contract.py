@@ -56,6 +56,20 @@ class ExampleSaleReceiver:
 
 
 class MostralPosContractTests(TestCase):
+    def test_declarations_and_mp_are_distinct(self):
+        data = deepcopy(EXAMPLES["commands"]["sale_combined"])
+        payment = next(p for p in data["payments"] if "confirmation_reference" in p)
+        payment.update(method="transfer", status="declared")
+        del payment["confirmation_reference"]
+        sale = parse(SaleCommand, data)
+        self.assertTrue(next(p for p in sale.payments if p.method == "transfer").declared_by_cashier)
+        payment.update(method="mercado_pago", confirmation_reference="1234")
+        with self.assertRaises(ValidationError):
+            parse(SaleCommand, data)
+        payment.update(status="confirmed", confirmation_reference="")
+        with self.assertRaises(ValidationError):
+            parse(SaleCommand, data)
+
     def test_published_schema_matches_models(self):
         published = json.loads((CONTRACT / "schema.json").read_text(encoding="utf-8"))
         self.assertEqual(published, contract_schema())
@@ -79,6 +93,23 @@ class MostralPosContractTests(TestCase):
         self.assertEqual(record.sale.operation_id, receipt.resource_id)
         self.assertEqual(record.received_at, receipt.received_at)
         self.assertLess(record.sale.occurred_at, record.received_at)
+
+    def test_offline_is_opt_in_and_preserves_legacy_fingerprints(self):
+        for name in ("sale_on_account", "create_customer", "credit_payment"):
+            model = REQUESTS[COMMAND_TYPES.get(name, name)]
+            payload = EXAMPLES["commands"][name]
+            legacy = parse(model, payload).model_dump(mode="json")
+            self.assertNotIn("offline", legacy)
+            self.assertEqual(parse(model, payload | {"offline": False}).model_dump(mode="json"), legacy)
+            self.assertEqual(parse(model, payload | {"offline": True}).model_dump(mode="json"),
+                             legacy | {"offline": True})
+        for name in ("sale_cash", "sale_combined"):
+            with self.assertRaises(ValidationError):
+                parse(SaleCommand, EXAMPLES["commands"][name] | {"offline": True})
+        with self.assertRaises(ValidationError):
+            parse(CreditPaymentCommand, EXAMPLES["commands"]["credit_payment"] | {
+                "offline": True, "payments": [{"method": "debit", "status": "confirmed",
+                                               "amount": "2000.00", "confirmation_reference": "ref"}]})
 
     def test_cash_and_change(self):
         sale = command("sale_cash")

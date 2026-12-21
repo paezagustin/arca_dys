@@ -58,7 +58,7 @@ def _original_item(array, line, number):
     return array.op("->", return_type=JSONB)(cast(line[number].astext, Integer) - 1)
 
 
-def _payment_breakdown(ledger):
+def payment_breakdown(ledger):
     payments = _array_items(ledger.c.snapshot["payments"], "payments")
     allocations = _array_items(ledger.c.snapshot["correction"]["allocations"], "allocations")
     original = _original_item(PosSale.snapshot["payments"], allocations.c.item, "payment_no")
@@ -125,7 +125,7 @@ def _label_ledger(ledger):
 
 def _breakdown(ledger, rows, group):
     if group == "method":
-        return _payment_breakdown(ledger)
+        return payment_breakdown(ledger)
     if group in ("product", "category"):
         return _line_breakdown(ledger, group)
     group_field, label_field = {

@@ -72,7 +72,8 @@ def new_customer(request: Request, db: Session = Depends(get_db)):
 @router.get("/personas/{identifier}/editar")
 def edit_customer(identifier: int, request: Request, db: Session = Depends(get_db)):
     person = found(service.customer, db, identifier)
-    return form_page(request, db, "customer", defaults(name=person.name, alias=person.alias, phone=person.phone, version=person.version), person=person)
+    return form_page(request, db, "customer", defaults(name=person.name, alias=person.alias, phone=person.phone,
+        credit_limit=person.credit_limit if person.credit_limit is not None else "", version=person.version), person=person)
 
 
 @router.post("/personas")
@@ -263,4 +264,5 @@ def account_detail(identifier: int, request: Request, history: bool = False, cyc
     return templates.TemplateResponse(request=request, name="credits/account.html", context={
         "person": person, "balance": balance, "history": history, "periods": closed,
         "selected_period": selected_period, "movements": movements, "reversed_ids": reversed_ids,
+        "purchases": service.purchase_details(db, [m for m, _ in movements.items]) if movements else {},
         "originals": paginate(db, originals, page), "labels": LABELS})

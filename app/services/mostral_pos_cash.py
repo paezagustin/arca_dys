@@ -117,7 +117,7 @@ def read_receipt(db, principal, operation_id):
     receipt = Receipt.model_validate(operation.receipt, strict=False)
     if receipt.operation_type == "cash_checkpoint":
         require_cash_read(principal)
-    else:
+    elif receipt.operation_type not in {"create_supplier", "supplier_payment", "correct_payment", "void_payment"}:
         principal.require(RECEIPT_PERMISSIONS[receipt.operation_type])
     if receipt.operation_type == "sale" and db.scalar(
             select(CreditMovement.id).where(CreditMovement.pos_operation_id == operation.id)) is not None:
@@ -174,7 +174,7 @@ def expected_cash_expression():
     # PostgreSQL sums the exact amounts without a maximum balance at the wire limit.
     net_movements = select(func.coalesce(func.sum(case(
         (PosCashMovement.kind == "deposit", PosCashMovement.amount), else_=-PosCashMovement.amount)), 0)
-    ).where(PosCashMovement.shift_id == PosCashShift.id).scalar_subquery()
+    ).where(PosCashMovement.shift_id == PosCashShift.id, PosCashMovement.active).scalar_subquery()
     net_sales = select(func.coalesce(func.sum(PosSale.cash_amount), 0)).where(
         PosSale.shift_id == PosCashShift.id,
         ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists(),
@@ -219,6 +219,13 @@ def within_session(shift, principal, occurred_at, received_at):
 
 def lock_active_shift(db, principal, command, received_at):
     shift = lock_member_shift(db, principal, command.shift_id)
+    # Una carga diferida puede llegar con otra sesión del mismo operador.
+    # La hora original debe pertenecer al turno, incluso si ya se cerró.
+    if getattr(command, "offline", False):
+        end = min(received_at, shift.closed_at or received_at)
+        if not shift.opened_at - CLOCK_SKEW <= command.occurred_at <= end + CLOCK_SKEW:
+            raise PosCashError(409, "reconciliation_required", "La hora original queda fuera del turno.")
+        return shift
     if shift.closed_at is not None:
         raise PosCashError(409, "reconciliation_required", "El turno está cerrado. Conciliá la operación original.")
     if not within_session(shift, principal, command.occurred_at, received_at):
@@ -234,9 +241,11 @@ def invalidate_checkpoint(db, shift_id, station_id):
 
 
 def checkpoint_rows(shift_ids):
+    after_close = select(CreditMovement.id).where(CreditMovement.pos_operation_id == PosSale.id,
+                                                  CreditMovement.after_close.is_(True)).exists()
     sequences = (select(PosSale.shift_id, PosSale.station_id, func.count().label("sale_count"),
                         func.max(PosSale.station_sale_seq).label("last_sale_seq"))
-                 .where(PosSale.shift_id.in_(shift_ids), ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
+                 .where(PosSale.shift_id.in_(shift_ids), ~after_close, ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
                  .group_by(PosSale.shift_id, PosSale.station_id).subquery())
     return (
         select(PosCashShiftStation.shift_id, PosStation.id, PosStation.name,
@@ -295,15 +304,10 @@ def net_cash(payments):
     return sum((Decimal(payment.amount) for payment in payments if isinstance(payment, Cash)), Decimal(0))
 
 
-def verified_electronic_amount(_db, _method, _reference):
-    # Non-MP sale methods and electronic collections still have no evidence adapter.
-    return None
-
-
 def require_verified_electronic(db, payments):
+    # Las ventas y los abonos separan MP para vincularlo en confirm_mp_payments.
     for payment in payments:
-        if isinstance(payment, Electronic) and verified_electronic_amount(
-                db, payment.method, payment.confirmation_reference) != Decimal(payment.amount):
+        if isinstance(payment, Electronic) and not payment.declared_by_cashier:
             raise PosCashError(422, "electronic_unverified", "ARCA no pudo verificar ese cobro electrónico.")
 
 
@@ -315,7 +319,8 @@ def record_movement(db, principal, command, operation_id, _received_at):
     if command.expense_id is not None:
         expense = db.get(BusinessEntry, command.expense_id, with_for_update=True)
         linked = db.scalar(select(PosCashMovement.id).where(PosCashMovement.expense_id == command.expense_id))
-        if expense is None or expense.kind != "expense" or not expense.active or expense.amount != amount or linked:
+        if (expense is None or expense.kind != "expense" or not expense.active
+                or expense.amount != amount or linked or expense.pos_operation_id):
             raise PosCashError(409, "reconciliation_required",
                                "El egreso debe estar vigente, coincidir por importe y no tener un retiro vinculado.")
     db.add(PosCashMovement(id=operation_id, shift_id=shift.id, kind=command.kind, amount=amount,

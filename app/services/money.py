@@ -15,6 +15,14 @@ def format_whole_pesos(value):
     return "$ " + f"{whole_pesos(value):,}".replace(",", ".")
 
 
+def format_exact_pesos(value):
+    """Pesos enteros sin decimales; si el importe tiene centavos, los muestra."""
+    amount = Decimal(str(value))
+    if amount == amount.to_integral_value():
+        return format_whole_pesos(amount)
+    return format_whole_pesos(amount) + "," + f"{abs(amount) % 1:.2f}"[2:]
+
+
 def require_whole_pesos(value):
     raw = str(value).strip()
     digits = raw.lstrip("0")

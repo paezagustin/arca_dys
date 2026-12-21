@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 from sqlalchemy import (
-    CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
     String, UniqueConstraint, Uuid, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -126,6 +126,7 @@ class PosCashMovement(Base):
     kind = Column(String(10), nullable=False)
     amount = Column(Numeric(18, 2), nullable=False)
     reason = Column(String(200), nullable=False)
+    active = Column(Boolean, nullable=False, server_default=text("true"))
     expense_id = Column(Integer, ForeignKey("business_entries.id"), unique=True)
 
 
@@ -167,6 +168,13 @@ class PosSaleMPPayment(Base):
     __tablename__ = "pos_sale_mp_payments"
     payment_id = Column(Integer, ForeignKey("payments.id"), primary_key=True)
     sale_id = Column(Uuid, ForeignKey("pos_sales.id"), nullable=False, index=True)
+
+
+class PosCreditMPPayment(Base):
+    """Cobro de MP aplicado a un fiado: la venta ya contó al fiarse."""
+    __tablename__ = "pos_credit_mp_payments"
+    payment_id = Column(Integer, ForeignKey("payments.id"), primary_key=True)
+    credit_payment_id = Column(Uuid, ForeignKey("pos_credit_payments.id"), nullable=False, index=True)
 
 
 class PosSaleCorrection(Base):

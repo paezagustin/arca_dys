@@ -9,7 +9,6 @@ from app.main import app
 from app.models.billing import utcnow
 from app.models.business import BusinessEntry
 from app.models.mostral_pos import PosCashClosure, PosLateSale, PosOperation, PosSale
-from app.services import mostral_pos_cash
 from test_credit_accounts import person
 from test_mostral_pos_access import identities, pos
 from test_mostral_pos_cash import OPERATIONS, SHIFTS, desks, open_desk, post_movement, simultaneous
@@ -42,7 +41,7 @@ def get_report(pos, desk, shift):
     return result.json()
 
 
-def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, identities, client, monkeypatch):
+def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, identities, client):
     front, back, side = desks
     shift = open_desk(pos, front, "50000.00")
     other = open_desk(pos, side, "123.45")
@@ -65,7 +64,6 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
     assert pos.post(SALES, headers=collector.headers, json=fiado(collector, shift, account)).status_code == 201
     assert expected_cash(pos, back, shift) == "235000.00"
 
-    monkeypatch.setattr(mostral_pos_cash, "verified_electronic_amount", lambda *_: Decimal("4000.00"))
     payment = collection(collector, shift, account, payments=[
         cash("1000.00"),
         {"method": "transfer", "status": "confirmed", "confirmation_reference": "ficticia", "amount": "4000.00"},
@@ -113,10 +111,17 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
     suggestion = client.get(f"/business/sales/suggestion?date={day}").json()
     assert suggestion["mostral"] == {"closed_shifts": 1, "open_shifts": 1, "cash": "250000", "net_cash": "250000",
                                      "cash_sales": "250000", "cash_refunds": "0", "new_debt": "8000",
-                                     "counted_cash": "234500"}
+                                     "counted_cash": "234500",
+                                     "electronic_detail": "Transferencia $ 4.000 (total $ 4.000)"}
     form = client.get(f"/business/entries/new?kind=sale&entry_date={day}")
     assert 'name="cash_amount" type="text" inputmode="numeric" autocomplete="off" maxlength="21" value="250.000"' in form.text
-    assert f'value="{day}"' in form.text and "Fiado nuevo $ 8.000" in form.text and "1 turno abierto" in form.text
+    assert f'value="{day}"' in form.text and "Fiado del día $ 8.000: Mostral $ 8.000 y cargado en Fiados $ 0" in form.text and "1 turno abierto" in form.text
+    assert "ventas en efectivo $ 250.000)." in form.text
+    assert "devoluciones en efectivo" not in form.text
+    assert suggestion["mostral"]["electronic_detail"] in form.text
+    assert suggestion["total"] == "" and suggestion["credit"] == "8000"
+    assert 'name="credit_amount" type="number" inputmode="numeric" step="1" min="0" value="8000"' in form.text
+    assert any("Otros cobros de fiado $ 4.000" in line for line in suggestion["credit_lines"])
     stored = client.post("/business/entries/new", data={
         "csrf_token": client.headers["x-csrf-token"], "kind": "sale", "entry_date": day, "entry_key": str(uuid4()),
         "cash_amount": "250000", "mp_amount": "0"}, follow_redirects=False)
@@ -215,3 +220,16 @@ def test_late_sale_is_preserved_and_explicitly_reconciled_with_frozen_count(pos,
         stored = db.get(PosLateSale, UUID(operation_id))
         assert stored.resolved_by is not None and stored.resolution_note == "Revisé el ticket"
         assert db.scalar(select(func.count()).select_from(PosSale)) == 1
+
+
+def test_electronic_detail_by_method():
+    from app.api.business import electronic_detail
+    from app.services.day_closing import MostralDay
+
+    summary = MostralDay(2, 0, Decimal(0), Decimal(0), Decimal(0), Decimal(0), (
+        ("Transferencia", Decimal(100)), ("Débito", Decimal(200)),
+        ("Crédito", Decimal(300)), ("Mercado Pago", Decimal(400)),
+    ))
+    assert electronic_detail(summary) == (
+        "Transferencia $ 100 · Débito $ 200 · Crédito $ 300 · Mercado Pago $ 400 (total $ 1.000)"
+    )

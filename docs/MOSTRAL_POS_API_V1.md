@@ -228,6 +228,9 @@ autorización de origen de POS 18.
    `409 reconciliation_required`. El mismo UUID recupera su recibo. Para una
    venta ya confirmada, consultar `/payments` para leer el estado posterior
    de sus cobros MP. El snapshot comercial conserva lo aceptado al vender.
+   Un abono de Fiados con `mercado_pago` pasa el mismo control y queda vinculado
+   a su acreditación. Esos pagos no se sugieren en la venta del día, porque el
+   fiado ya se contó al venderse.
 3. Una venta confirmada parte de `not_requested`. Con `sell` y `bill_sale`,
    el puesto que la registró y su operador pueden pedir una Factura C por el
    total de la venta con `POST /invoice` bajo su ruta de venta. Se conserva el
@@ -304,9 +307,9 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
 - Un retiro con `expense_id` enlaza un egreso vigente de Gestión del mismo
   importe exacto. Si falta, es una venta, está dado de baja, difiere en importe
   o tiene otro retiro vinculado, ARCA devuelve `409 reconciliation_required`.
-  La referencia es única entre cajones. El retiro conserva su propio importe y
-  el egreso conserva el suyo. Las ediciones posteriores del egreso dejan intacto
-  el retiro confirmado. El movimiento afecta el esperado del turno una sola vez.
+  La referencia es única entre cajones. Al modificar el importe desde Gestión
+  con la caja abierta se actualiza el retiro vinculado. Anular cualquiera de
+  los dos desactiva ambos. Con el turno cerrado quedan bloqueados.
 - El esperado suma fondo, ventas en efectivo, cobranzas de deuda en efectivo
   e ingresos. Resta retiros y los reintegros en efectivo cuando se incorporen.
   El arqueo devuelve efectivo contado y `difference = counted_cash - expected_cash`.
@@ -323,8 +326,40 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
   mediante operaciones trazables, conservando su origen.
 - Con LAN caída, Mostral podrá guardar efectivo con turno autorizado, última
   revisión válida y su secuencia local. Se verifica la autorización al
-  sincronizar. Fiado nuevo, abonos y confirmaciones electrónicas requieren
-  conexión y se validan antes de operar.
+  sincronizar. Fiados admite carga diferida con efectivo. Las confirmaciones
+  electrónicas requieren conexión.
+
+### Pagos a proveedores y gastos del local
+
+Cualquier operador autenticado puede usar estas rutas del puesto. Los
+comandos llevan su propio UUID y devuelven un recibo con 201 o con 200 al
+repetir el mismo contenido. Los ejemplos están en el contrato v1.
+
+| Ruta | Datos |
+| --- | --- |
+| `GET /suppliers` | Proveedores activos con ID, nombre y alias, versión del contenido y hora de consulta. |
+| `POST /suppliers` | `CreateSupplierCommand`. Resuelve el nombre normalizado a un único ID numérico. Un proveedor archivado requiere revisión. |
+| `GET /supplier-payments` | Turno abierto del puesto, pagos activos y anulados. El esperado se entrega solo con acceso a la consulta de caja. |
+| `POST /supplier-payments` | `SupplierPaymentCommand`. Usa el ID numérico del proveedor, el UUID de su alta ya recibida desde el mismo puesto o `null` para un gasto del local. |
+| `GET /supplier-payments/history` | Pagos de todos los puestos y turnos, del más nuevo al más viejo, de a 50. `next_cursor` se envía como `before` para seguir. |
+| `POST /supplier-payments/correct` | `CorrectPaymentCommand`. Los datos completos del pago corregido, con `payment_id` y el `shift_id` del turno del pago, abierto o cerrado. |
+| `POST /supplier-payments/void` | `VoidPaymentCommand`. El campo `payment_id` identifica el pago original y, en efectivo, su retiro. El turno puede estar cerrado. |
+
+El egreso usa la fecha comercial del turno y la operación conserva puesto
+y operador. Se exige importe positivo en pesos enteros, factura (`white`) o
+remito (`black`) y un único medio. Sólo `cash` genera retiro. Los otros
+medios registran el pago informado. El comando no ejecuta transferencias.
+
+Mostral guarda localmente el último listado y los comandos pendientes. Al
+volver a conectar reenvía con el mismo puesto y operador, primero el alta
+y después el pago. Un rechazo queda para revisión. La preparación cuenta
+pagos y anulaciones pendientes. Un pago confirmado no se reactiva al reenviarlo.
+
+Cualquier operador puede corregir o anular cualquier pago, sin límite de
+tiempo. Con el turno abierto también se ajusta el retiro de efectivo. Con el
+turno cerrado cambia sólo el egreso: el retiro y el arqueo confirmado se
+conservan, y la página del turno muestra la diferencia. Un pago anulado no se
+corrige.
 
 ### Confirmación por puesto y arqueo
 
@@ -356,9 +391,17 @@ las anulaciones y devoluciones de ese turno, y el efectivo esperado resta sus
 reintegros en efectivo. La web administradora muestra **Caja Mostral** con el
 listado de turnos y su detalle adaptable a móvil.
 
+El parámetro opcional `?detail=true` de `/cash-shifts/{shift_id}/report`
+agrega `closing`. Incluye tickets y ventas brutas por medio y puesto,
+cobranzas por medio, movimientos, pagos sin retiro y correcciones.
+Cada venta mixta cuenta una vez. El arqueo suma fondo, efectivo de ventas
+al cierre (`cash_sales - late_cash`), cobros de fiado en efectivo e ingresos.
+Resta retiros vigentes y reintegros en efectivo. El reporte sin el parámetro
+conserva el formato anterior.
+
 ### Venta recibida después del cierre
 
-Un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
+Salvo los fiados con `offline=true`, un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
 y guarda el comando completo como caso pendiente, con el mismo UUID. Mostral
 conserva su mensaje original. Aún no existe un recibo de venta. En **Caja Mostral**,
 una cuenta administradora revisa hora, puesto, operador, secuencia, líneas y cobro.
@@ -396,14 +439,14 @@ al cerrar. Las secuencias de `/report` muestran las verificadas en ese arqueo.
   cuenta que se abre también en la web. Alta y recibo se guardan juntos. El
   mismo puesto y operador, con el permiso vigente, pueden recuperar el recibo
   con `GET /operations/{operation_id}` desde otra sesión.
-- Una posible coincidencia de nombre o un celular ya registrado produce
+- En línea, una posible coincidencia de nombre o un celular ya registrado produce
   `409 customer_conflict`. Con `read_credit`, consultar las cuentas y confirmar
   el ID correcto. Si se confirma que se trata de otra persona, usar el alta con
   revisión de coincidencias de la web. El contrato v1 mantiene el alta mínima
   y la decisión explícita de homonimia en la web.
 
 - `POST /credit-customers/{customer_id}/payments` requiere `collect_credit`,
-  el ID de cuenta de la ruta y del cuerpo iguales y un turno vigente del puesto.
+  el ID de cuenta de la ruta y del cuerpo iguales y un turno del puesto vigente al operar.
   Usa la fecha comercial de ese turno. Un pago mayor que el saldo vigente
   devuelve `422 insufficient_balance`. Un pago del saldo completo salda la cuenta.
   El `resource_id` del recibo es el ID entero del movimiento de Fiados. El
@@ -411,6 +454,25 @@ al cerrar. Las secuencias de `/report` muestran las verificadas en ese arqueo.
 - La web muestra el origen Mostral POS en las filas vinculadas. La edición,
   baja y anulación manual de esas filas se rechazan para preservar el vínculo.
   El circuito de corrección de ventas está previsto en ARCA-60.
+
+### Fiados sin conexión
+
+El listado paginado con `q` vacío permite copiar todas las cuentas con saldo.
+El booleano opcional `offline` vale falso por defecto. Se omite al serializar
+ese valor para mantener las huellas de los comandos anteriores.
+
+- Alta diferida con `offline=true`. El UUID local se envía como `operation_id`.
+  Se reutiliza ante cortes y el recibo asocia el UUID al `resource_id` entero
+  que se usa en los movimientos. Un celular coincidente marca la nueva cuenta
+  para revisión sin fusionarla con otra.
+- Venta con `on_account` o abono con `offline=true`. Sólo se admite efectivo
+  como medio adicional. Se validan los permisos actuales y el puesto original.
+  La fecha y hora deben corresponder al turno original, aunque la sesión haya
+  cambiado. Se conserva el día comercial del turno y se marca el movimiento.
+  Si el turno ya cerró se mantiene el arqueo y la venta integra `late_sales`.
+- El límite opcional se configura en pesos enteros en la ficha web. Una compra
+  POS en línea que lo supera devuelve `422 invalid_request`. En carga diferida,
+  la cuenta se bloquea al sumar y se marca el exceso sin rechazar la compra.
 
 Los ejemplos `credit_lookup`, `credit_movements`, `credit_customer_creation`
 y `credit_payment` muestran consultas, altas y abonos.

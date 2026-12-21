@@ -1152,3 +1152,10 @@ form[data-report-filter] > .actions { margin:0; flex-wrap:nowrap; }
   .expiry-bell + .sidebar-content summary { margin-right:52px; }
   .expiry-bell { grid-area:2/1; justify-self:end; position:relative; inset:auto; z-index:1; }
 }
+
+.shift-equation { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.shift-equation > p { flex: 2 1 24rem; line-height: 1.7; }
+.shift-equation > div { flex: 1 1 14rem; }
+.shift-difference.even { color: #137043; }
+.shift-difference.short { color: #b42318; }
+.shift-difference.over { color: #925500; }

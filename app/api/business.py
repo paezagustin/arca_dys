@@ -6,12 +6,13 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db
+from app.models.mostral_pos import PosOperation, PosStation
 from app.models.business import BusinessEntry, Supplier
-from app.services.business import KINDS, EXPENSE_TYPES, snapshot, save_entry, save_supplier, record_date, delete_entry
-from app.services.day_closing import approved_mp_total, mostral_day, suggested_cash
+from app.services.business import KINDS, EXPENSE_TYPES, PAYMENT_METHODS as METHODS, snapshot, save_entry, save_supplier, record_date, delete_entry
+from app.services.day_closing import approved_mp_total, credit_day, mostral_day, suggested_cash, suggested_credit
 from app.services.listings import paginate, parse_filters, business_today
 from app.services.money import require_grouped_pesos, require_whole_pesos, whole_pesos
-from app.web import templates
+from app.web import exact_money, money, templates
 
 router = APIRouter(prefix="/business", tags=["Gestión"])
 
@@ -53,7 +54,11 @@ def entries(request: Request, kind: str = "all", fecha_desde: str = "", fecha_ha
     result = paginate(db, query.order_by(BusinessEntry.entry_date.desc(), BusinessEntry.id.desc()), page)
     ids = {row.supplier_id for row in result.items if row.supplier_id}
     suppliers = {s.id: s.name for s in db.scalars(select(Supplier).where(Supplier.id.in_(ids)))} if ids else {}
-    return templates.TemplateResponse(request=request, name="business.html", context={"entries": result, "filters": filters,
+    ops = [row.pos_operation_id for row in result.items if row.pos_operation_id]
+    stations = dict(db.execute(select(PosOperation.id, PosStation.name).join(
+        PosStation, PosOperation.station_id == PosStation.id).where(PosOperation.id.in_(ops))).all()) if ops else {}
+    return templates.TemplateResponse(request=request, name="business.html", context={
+        "stations": stations, "methods": METHODS, "entries": result, "filters": filters,
         "kind": kind, "kinds": KINDS, "expense_types": EXPENSE_TYPES, "suppliers": suppliers, "totals": totals,
         "supplier_id": supplier_id, "supplier_options": list(db.scalars(select(Supplier).order_by(Supplier.name_key, Supplier.id)))})
 
@@ -64,27 +69,32 @@ def entry_form(request, db, row=None, values=None, error=None):
         raise HTTPException(422, "Elegí ventas del día o egresos")
     data = values if values is not None else (dict(snapshot(row), entry_key=row.entry_key) if row else {
         "kind": kind, "entry_date": requested_date(request), "entry_key": str(uuid4())})
+    if row and row.pos_operation_id:
+        data.setdefault("receipt_number", row.receipt_number)
     data["kind"] = kind
     if row and values is None and row.cash_amount is not None:
         data["cash_amount"] = whole_pesos(row.cash_amount)
     if kind == "sale" and values is not None:
         # Un total enviado por el navegador no participa ni del guardado ni del error.
         data.pop("amount", None)
-    mostral = None
+    mostral = credit = None
     if kind == "sale":
         try:
-            mostral = mostral_day(db, record_date(data.get("entry_date")))
+            day = record_date(data.get("entry_date"))
+            mostral = mostral_day(db, day)
+            credit = credit_day(db, day, mostral)
         except ValueError:
-            mostral = None
+            mostral = credit = None
     if not row and values is None and kind == "sale":
         suggested_mp = approved_mp_total(db, record_date(data["entry_date"]))
         cash = suggested_cash(mostral)
-        data.update(cash_amount="" if cash is None else whole_pesos(cash),
+        debt = suggested_credit(credit)
+        data.update(credit_amount="" if debt is None else whole_pesos(debt), cash_amount="" if cash is None else whole_pesos(cash),
                     mp_amount=whole_pesos(suggested_mp) if suggested_mp else "")
     selected = db.get(Supplier, int(data["supplier_id"])) if str(data.get("supplier_id", "")).isdigit() else None
     return templates.TemplateResponse(request=request, name="business_entry.html", context={"row": row,
-        "values": data, "selected_supplier": selected, "expense_types": EXPENSE_TYPES,
-        "mostral": mostral, "error": error}, status_code=422 if error else 200)
+        "methods": METHODS, "values": data, "selected_supplier": selected, "expense_types": EXPENSE_TYPES,
+        "mostral": mostral, "electronic_detail": electronic_detail(mostral), "credit_lines": credit_lines(credit), "error": error}, status_code=422 if error else 200)
 
 def requested_date(request):
     """Caja Mostral abre el alta con la fecha comercial del turno cerrado."""
@@ -94,9 +104,37 @@ def requested_date(request):
         return business_today().isoformat()
 
 
+def electronic_detail(summary):
+    if not summary or not summary.electronic:
+        return ""
+
+    def currency(amount):
+        return exact_money(amount) if amount % 1 else money(amount)
+
+    parts = " · ".join(f"{label} {currency(amount)}" for label, amount in summary.electronic)
+    total = sum(amount for _, amount in summary.electronic)
+    return f"{parts} (total {currency(total)})"
+
+
+def credit_lines(credit):
+    """Explica qué fiado suma a la venta del día y qué cobros no se cuentan otra vez."""
+    if not credit:
+        return []
+    lines = [f"Fiado del día {money(credit.total)}: Mostral {money(credit.mostral)} y "
+             f"cargado en Fiados {money(credit.web)}. Cuenta como venta del día."]
+    if credit.mp_collections:
+        lines.append(f"Cobros de fiado por Mercado Pago {money(credit.mp_collections)}: ya descontados, "
+                     "porque esa venta se contó al fiarla.")
+    if credit.other_collections:
+        lines.append(f"Otros cobros de fiado {money(credit.other_collections)}: si alguno entró por Mercado Pago, "
+                     "restalo de ese monto para no contarlo dos veces.")
+    return lines
+
+
 def mostral_payload(summary):
     cash = suggested_cash(summary)
-    return {"closed_shifts": summary.closed_shifts, "open_shifts": summary.open_shifts,
+    return {"electronic_detail": electronic_detail(summary),
+            "closed_shifts": summary.closed_shifts, "open_shifts": summary.open_shifts,
             "cash": "" if cash is None else str(whole_pesos(cash)), "net_cash": str(whole_pesos(summary.cash)),
             "cash_sales": str(whole_pesos(summary.cash_sales)), "cash_refunds": str(whole_pesos(summary.cash_refunds)),
             "new_debt": str(whole_pesos(summary.new_debt)), "counted_cash": str(whole_pesos(summary.counted_cash))}
@@ -109,7 +147,11 @@ def sale_suggestion(date: str, db: Session = Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     total = approved_mp_total(db, day)
-    return {"total": str(whole_pesos(total)) if total else "", "mostral": mostral_payload(mostral_day(db, day))}
+    summary = mostral_day(db, day)
+    credit = credit_day(db, day, summary)
+    debt = suggested_credit(credit)
+    return {"total": str(whole_pesos(total)) if total else "", "mostral": mostral_payload(summary),
+            "credit": "" if debt is None else str(whole_pesos(debt)), "credit_lines": credit_lines(credit)}
 
 
 @router.get("/sales/mp-total")

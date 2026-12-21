@@ -101,10 +101,28 @@ class Cash(ContractModel):
 
 
 class Electronic(ContractModel):
+    model_config = ConfigDict(json_schema_extra={
+        "if": {"properties": {"method": {"const": "mercado_pago"}}},
+        "then": {"required": ["confirmation_reference"], "properties": {
+            "status": {"const": "confirmed"}, "confirmation_reference": {"pattern": r"\S"},
+        }},
+    })
     method: Literal["transfer", "debit", "credit_card", "mercado_pago"]
-    status: Literal["confirmed"]
+    status: Literal["confirmed", "declared"]
     amount: Money
-    confirmation_reference: Reference
+    confirmation_reference: Annotated[str, StringConstraints(max_length=160)] = ""
+
+    @property
+    def declared_by_cashier(self):
+        # Los puestos anteriores envían "confirmed". Conservar el comando
+        # original para que puedan conciliar una respuesta perdida.
+        return self.method in ("transfer", "debit", "credit_card")
+
+    @model_validator(mode="after")
+    def check_evidence(self):
+        if not self.declared_by_cashier and (self.status != "confirmed" or not self.confirmation_reference.strip()):
+            raise ValueError("electronic_unverified")
+        return self
 
 
 class OnAccount(ContractModel):
@@ -125,12 +143,13 @@ def validate_payments(payments, total):
     if len(methods) != len(set(methods)):
         raise ValueError("duplicate_payment")
     references = [(payment.method, payment.confirmation_reference) for payment in payments
-                  if isinstance(payment, Electronic)]
+                  if isinstance(payment, Electronic) and not payment.declared_by_cashier]
     if len(references) != len(set(references)):
         raise ValueError("duplicate_payment")
 
 
 class SaleCommand(WithShift):
+    offline: bool = Field(default=False, exclude_if=lambda value: not value)
     station_sale_seq: Sequence
     catalog_revision: Reference
     customer_id: AccountId | None = None
@@ -144,7 +163,10 @@ class SaleCommand(WithShift):
         if sum(Decimal(line.amount) for line in self.lines) != Decimal(self.total):
             raise ValueError("sale_total_mismatch")
         validate_payments(self.payments, self.total)
-        if self.customer_id is None and any(isinstance(p, OnAccount) for p in self.payments):
+        has_credit = any(isinstance(p, OnAccount) for p in self.payments)
+        if self.offline and (not has_credit or any(isinstance(p, Electronic) for p in self.payments)):
+            raise ValueError("invalid_request")
+        if self.customer_id is None and has_credit:
             raise ValueError("customer_required")
         return self
 
@@ -166,6 +188,66 @@ class CashMovementCommand(WithShift):
                 or (self.expense_id is not None and self.kind != "withdrawal")):
             raise ValueError("invalid_cash_movement")
         return self
+
+
+class CreateSupplierCommand(Command):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150, pattern=r"^[^\x00-\x1f]+$")]
+
+
+class SupplierPaymentCommand(WithShift):
+    supplier_id: AccountId | Id | None = None
+    amount: WholePesos
+    expense_type: Literal["white", "black"]
+    payment_method: Literal["cash", "transfer", "mercado_pago", "debit"]
+    receipt_number: Annotated[str, StringConstraints(max_length=80, pattern=r"^[^\x00-\x1f]*$")] = ""
+    description: Annotated[str, StringConstraints(max_length=200, pattern=r"^[^\x00-\x1f]*$")] = ""
+
+
+class CorrectPaymentCommand(SupplierPaymentCommand):
+    """Valores completos del pago corregido. shift_id es el turno del pago, abierto o cerrado."""
+    payment_id: Id
+
+
+class VoidPaymentCommand(WithShift):
+    payment_id: Id
+
+
+class SupplierItem(ContractModel):
+    id: AccountId
+    name: str
+    alias: str | None
+
+
+class SupplierList(ContractModel):
+    version: CatalogRevision
+    generated_at: AwareDatetime
+    items: list[SupplierItem]
+
+
+class SupplierPaymentItem(ContractModel):
+    payment_id: Id
+    shift_id: Id
+    business_date: date
+    supplier_id: AccountId | None
+    active: bool
+    name: str
+    amount: Money
+    payment_method: Literal["cash", "transfer", "mercado_pago", "debit"]
+    expense_type: Literal["white", "black"]
+    description: str
+    receipt_number: str | None
+    occurred_at: AwareDatetime
+
+
+class SupplierPaymentState(ContractModel):
+    shift_id: Id | None
+    expected_cash: SignedMoney | None
+    items: list[SupplierPaymentItem]
+
+
+class SupplierPaymentHistory(ContractModel):
+    items: list[SupplierPaymentItem]
+    next_cursor: AccountId | None
 
 
 class StationCheckpoint(ContractModel):
@@ -212,12 +294,14 @@ class CloseShiftCommand(WithShift):
 
 
 class CreateCustomerCommand(Command):
+    offline: bool = Field(default=False, exclude_if=lambda value: not value)
     name: Annotated[str, StringConstraints(min_length=1, max_length=150)]
     alias: Annotated[str, StringConstraints(max_length=80)] = ""
     phone: Phone | None = None
 
 
 class CreditPaymentCommand(WithShift):
+    offline: bool = Field(default=False, exclude_if=lambda value: not value)
     customer_id: AccountId
     amount: WholePesos
     payments: Annotated[list[Collection], Field(min_length=1, max_length=20)]
@@ -225,6 +309,8 @@ class CreditPaymentCommand(WithShift):
     @model_validator(mode="after")
     def check_distribution(self):
         validate_payments(self.payments, self.amount)
+        if self.offline and any(p.method != "cash" for p in self.payments):
+            raise ValueError("invalid_request")
         return self
 
 
@@ -235,7 +321,8 @@ class RestockNoticeCommand(Command):
 
 
 OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment",
-                        "cash_checkpoint", "sale_correction", "restock_notice"]
+                        "cash_checkpoint", "sale_correction", "restock_notice", "create_supplier",
+                        "supplier_payment", "correct_payment", "void_payment"]
 
 
 class Receipt(ContractModel):
@@ -392,7 +479,34 @@ class CashOperatorReport(ContractModel):
     totals: CashTotals
 
 
+class MethodTotals(ContractModel):
+    gross: SignedMoney
+    tickets: Counter
+    sales: dict[str, SignedMoney]
+    collections: dict[str, SignedMoney]
+
+
+class ShiftEvent(ContractModel):
+    time: str
+    station: str
+    kind: Literal["deposit", "withdrawal", "supplier_payment", "void", "return"]
+    amount: SignedMoney
+    reason: str
+    supplier: str | None
+    method: str | None
+    sale_id: Id | None = None
+
+
+class ClosingDetail(ContractModel):
+    total: MethodTotals
+    stations: dict[Id, MethodTotals]
+    movements: list[ShiftEvent]
+    corrections: list[ShiftEvent]
+    cash_at_close: SignedMoney
+
+
 class CashShiftReport(ContractModel):
+    closing: ClosingDetail | None = Field(default=None, exclude_if=lambda value: value is None)
     shift: CashShift
     closed_at: AwareDatetime | None
     closed_by: str | None
@@ -465,6 +579,10 @@ class Error(ContractModel):
 
 
 REQUESTS = {
+    "create_supplier": CreateSupplierCommand,
+    "supplier_payment": SupplierPaymentCommand,
+    "correct_payment": CorrectPaymentCommand,
+    "void_payment": VoidPaymentCommand,
     "sale": SaleCommand,
     "open_shift": OpenShiftCommand,
     "cash_movement": CashMovementCommand,
@@ -481,7 +599,7 @@ REQUESTS = {
 def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
-                     CashShift, CashShiftReport, CatalogStatusReceipt, CreditAccount,
+                     CashShift, CashShiftReport, SupplierList, SupplierPaymentState, SupplierPaymentHistory, CatalogStatusReceipt, CreditAccount,
                      CreditAccounts, CreditMovements, ExpiryList, ExpirySummary, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],

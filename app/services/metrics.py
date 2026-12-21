@@ -37,7 +37,7 @@ def period_metrics(db, start, end):
 
 
 def collect_metrics(db, start, end, *, monthly):
-    rows = [{"month": n, "label": MONTHS[n-1], "sale": None, "sale_cash": None, "sale_mp": None, "sale_unknown": None,
+    rows = [{"month": n, "label": MONTHS[n-1], "sale": None, "sale_cash": None, "sale_mp": None, "sale_credit": None, "sale_unknown": None,
         "expense_white": None, "expense_black": None, "expense_unknown": None, "expense": None,
         "salary": None, "salary_count": 0, "employees": {name: None for name in EMPLOYEES},
         "result": None, "days": 0, "entries": 0, "min_sale": None, "max_sale": None,
@@ -45,9 +45,9 @@ def collect_metrics(db, start, end, *, monthly):
     def group(column):
         return func.extract("month", column) if monthly else func.cast(1, Integer)
     month = group(BusinessEntry.entry_date)
-    for number, kind, expense_type, count, amount, minimum, maximum, cash, mp, unknown in db.execute(select(month, BusinessEntry.kind, BusinessEntry.expense_type,
+    for number, kind, expense_type, count, amount, minimum, maximum, cash, mp, credit, unknown in db.execute(select(month, BusinessEntry.kind, BusinessEntry.expense_type,
         func.count(), func.sum(BusinessEntry.amount), func.min(BusinessEntry.amount), func.max(BusinessEntry.amount),
-        func.sum(BusinessEntry.cash_amount), func.sum(BusinessEntry.mp_amount),
+        func.sum(BusinessEntry.cash_amount), func.sum(BusinessEntry.mp_amount), func.sum(BusinessEntry.credit_amount),
         func.sum(case((BusinessEntry.cash_amount.is_(None), BusinessEntry.amount), else_=None))).where(
         BusinessEntry.active.is_(True), BusinessEntry.entry_date.between(start, end)).group_by(month, BusinessEntry.kind, BusinessEntry.expense_type)):
         row = rows[int(number)-1]
@@ -56,7 +56,7 @@ def collect_metrics(db, start, end, *, monthly):
             row[{"white": "expense_white", "black": "expense_black"}.get(expense_type, "expense_unknown")] = amount
         if kind == "sale":
             row["days"], row["min_sale"], row["max_sale"] = count, minimum, maximum
-            row["sale_cash"], row["sale_mp"], row["sale_unknown"] = cash, mp, unknown
+            row["sale_cash"], row["sale_mp"], row["sale_credit"], row["sale_unknown"] = cash, mp, credit, unknown
     salary_month = group(SalaryPayment.entry_date)
     for number, employee, count, amount in db.execute(select(salary_month, SalaryPayment.employee, func.count(), func.sum(SalaryPayment.amount)).where(
         SalaryPayment.deleted_at.is_(None), SalaryPayment.entry_date.between(start, end)).group_by(salary_month, SalaryPayment.employee)):
@@ -83,7 +83,7 @@ def period_total(rows):
         "mp_count": sum(row["mp_count"] for row in rows),
         "invoice_count": sum(row["invoice_count"] for row in rows)}
     result["employees"] = {name: sum((row["employees"][name] for row in rows if row["employees"][name] is not None), ZERO) if any(row["employees"][name] is not None for row in rows) else None for name in EMPLOYEES}
-    for key in ("sale", "sale_cash", "sale_mp", "sale_unknown", "salary", "expense_white", "expense_black", "expense_unknown", "expense", "mp", "invoices"):
+    for key in ("sale", "sale_cash", "sale_mp", "sale_credit", "sale_unknown", "salary", "expense_white", "expense_black", "expense_unknown", "expense", "mp", "invoices"):
         values = [row[key] for row in rows if row[key] is not None]
         result[key] = sum(values, ZERO) if values else None
     for key, reducer in (("min_sale", min), ("max_sale", max)):

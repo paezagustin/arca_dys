@@ -12,6 +12,7 @@ from app.services import credits
 from app.services.mostral_pos_cash import (
     PosCashError, invalidate_checkpoint, lock_active_shift, net_cash, require_verified_electronic,
 )
+from app.services.mostral_pos_payments import confirm_mp_payments
 from app.utils.text import normalized
 from contracts.mostral_pos.v1.models import CreditAccount, CreditAccounts, CreditMovement as Movement, CreditMovements
 
@@ -91,6 +92,13 @@ def register_customer(db, _principal, command, _operation_id, _received_at):
     values = {"name": command.name, "alias": command.alias, "phone": command.phone}
     # Form IDs belong to Fiados. The POS operation owns its separate, durable receipt.
     try:
+        if command.offline:
+            # El UUID del puesto es la operación de alta. Nunca fusionar por teléfono.
+            row = credits.create_customer(db, dict(values, distinct_person="1"), str(uuid4()))
+            if row.phone:
+                row.possible_duplicate = db.scalar(select(CreditCustomer.id).where(
+                    CreditCustomer.id != row.id, CreditCustomer.phone == row.phone).limit(1)) is not None
+            return row.id
         return credits.create_customer(db, values, str(uuid4()), check_exact=True).id
     except credits.SimilarCustomers:
         raise PosCashError(409, "customer_conflict",
@@ -99,7 +107,7 @@ def register_customer(db, _principal, command, _operation_id, _received_at):
         raise PosCashError(422, "invalid_request", "Revisá los datos de la persona.") from None
 
 
-def record_credit_movement(db, customer_id, *, operation_id, kind, delta, business_date):
+def record_credit_movement(db, customer_id, *, operation_id, kind, delta, business_date, offline=False, after_close=False):
     try:
         account = credits.customer(db, customer_id, lock=True)
     except LookupError:
@@ -108,8 +116,10 @@ def record_credit_movement(db, customer_id, *, operation_id, kind, delta, busine
         return credits.record_locked_movement(
             db, account, key=str(uuid4()), digest=db.get(PosOperation, operation_id).command_hash,
             kind=kind, delta=delta, day=business_date, note="", actor="Mostral POS",
-            pos_operation_id=operation_id,
+            pos_operation_id=operation_id, offline=offline, after_close=after_close,
         )
+    except credits.CreditConflict as error:
+        raise PosCashError(422, "invalid_request", str(error)) from None
     except credits.InsufficientBalance:
         raise PosCashError(422, "insufficient_balance", "El abono supera el saldo pendiente.") from None
     except ValueError:
@@ -118,12 +128,16 @@ def record_credit_movement(db, customer_id, *, operation_id, kind, delta, busine
 
 def collect_credit(db, principal, command, operation_id, received_at):
     shift = lock_active_shift(db, principal, command, received_at)
-    require_verified_electronic(db, command.payments)
+    require_verified_electronic(db, [p for p in command.payments if p.method != "mercado_pago"])
     amount = Decimal(command.amount)
     db.add(PosCreditPayment(id=operation_id, shift_id=shift.id, station_id=principal.station_id,
                            amount=amount, cash_amount=net_cash(command.payments),
                            snapshot=command.model_dump(mode="json")))
+    db.flush()
+    confirm_mp_payments(db, operation_id, command.payments, credit=True)
     movement = record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="payment",
-                                      delta=-amount, business_date=shift.business_date)
-    invalidate_checkpoint(db, shift.id, principal.station_id)
+                                      delta=-amount, business_date=shift.business_date, offline=command.offline,
+                                      after_close=shift.closed_at is not None)
+    if shift.closed_at is None:
+        invalidate_checkpoint(db, shift.id, principal.station_id)
     return movement.id
