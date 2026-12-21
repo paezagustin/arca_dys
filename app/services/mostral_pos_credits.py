@@ -12,6 +12,7 @@ from app.services import credits
 from app.services.mostral_pos_cash import (
     PosCashError, invalidate_checkpoint, lock_active_shift, net_cash, require_verified_electronic,
 )
+from app.services.mostral_pos_payments import confirm_mp_payments
 from app.utils.text import normalized
 from contracts.mostral_pos.v1.models import CreditAccount, CreditAccounts, CreditMovement as Movement, CreditMovements
 
@@ -127,11 +128,13 @@ def record_credit_movement(db, customer_id, *, operation_id, kind, delta, busine
 
 def collect_credit(db, principal, command, operation_id, received_at):
     shift = lock_active_shift(db, principal, command, received_at)
-    require_verified_electronic(db, command.payments)
+    require_verified_electronic(db, [p for p in command.payments if p.method != "mercado_pago"])
     amount = Decimal(command.amount)
     db.add(PosCreditPayment(id=operation_id, shift_id=shift.id, station_id=principal.station_id,
                            amount=amount, cash_amount=net_cash(command.payments),
                            snapshot=command.model_dump(mode="json")))
+    db.flush()
+    confirm_mp_payments(db, operation_id, command.payments, credit=True)
     movement = record_credit_movement(db, command.customer_id, operation_id=operation_id, kind="payment",
                                       delta=-amount, business_date=shift.business_date, offline=command.offline,
                                       after_close=shift.closed_at is not None)

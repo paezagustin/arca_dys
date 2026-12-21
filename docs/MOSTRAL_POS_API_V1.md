@@ -228,6 +228,9 @@ autorización de origen de POS 18.
    `409 reconciliation_required`. El mismo UUID recupera su recibo. Para una
    venta ya confirmada, consultar `/payments` para leer el estado posterior
    de sus cobros MP. El snapshot comercial conserva lo aceptado al vender.
+   Un abono de Fiados con `mercado_pago` pasa el mismo control y queda vinculado
+   a su acreditación. Esos pagos no se sugieren en la venta del día, porque el
+   fiado ya se contó al venderse.
 3. Una venta confirmada parte de `not_requested`. Con `sell` y `bill_sale`,
    el puesto que la registró y su operador pueden pedir una Factura C por el
    total de la venta con `POST /invoice` bajo su ruta de venta. Se conserva el
@@ -328,7 +331,7 @@ venta, la solicitud fiscal y el comprobante mantienen sus identidades propias.
 
 ### Pagos a proveedores y gastos del local
 
-Cualquier operador autenticado puede usar estas rutas del puesto. Los tres
+Cualquier operador autenticado puede usar estas rutas del puesto. Los
 comandos llevan su propio UUID y devuelven un recibo con 201 o con 200 al
 repetir el mismo contenido. Los ejemplos están en el contrato v1.
 
@@ -338,7 +341,9 @@ repetir el mismo contenido. Los ejemplos están en el contrato v1.
 | `POST /suppliers` | `CreateSupplierCommand`. Resuelve el nombre normalizado a un único ID numérico. Un proveedor archivado requiere revisión. |
 | `GET /supplier-payments` | Turno abierto del puesto, pagos activos y anulados. El esperado se entrega solo con acceso a la consulta de caja. |
 | `POST /supplier-payments` | `SupplierPaymentCommand`. Usa el ID numérico del proveedor, el UUID de su alta ya recibida desde el mismo puesto o `null` para un gasto del local. |
-| `POST /supplier-payments/void` | `VoidPaymentCommand`. El campo `payment_id` identifica el pago original y, en efectivo, su retiro. |
+| `GET /supplier-payments/history` | Pagos de todos los puestos y turnos, del más nuevo al más viejo, de a 50. `next_cursor` se envía como `before` para seguir. |
+| `POST /supplier-payments/correct` | `CorrectPaymentCommand`. Los datos completos del pago corregido, con `payment_id` y el `shift_id` del turno del pago, abierto o cerrado. |
+| `POST /supplier-payments/void` | `VoidPaymentCommand`. El campo `payment_id` identifica el pago original y, en efectivo, su retiro. El turno puede estar cerrado. |
 
 El egreso usa la fecha comercial del turno y la operación conserva puesto
 y operador. Se exige importe positivo en pesos enteros, factura (`white`) o
@@ -348,8 +353,13 @@ medios registran el pago informado. El comando no ejecuta transferencias.
 Mostral guarda localmente el último listado y los comandos pendientes. Al
 volver a conectar reenvía con el mismo puesto y operador, primero el alta
 y después el pago. Un rechazo queda para revisión. La preparación cuenta
-pagos y anulaciones pendientes. Para corregir el medio, anular y volver a
-cargar con turno abierto. Un pago confirmado no se reactiva al reenviarlo.
+pagos y anulaciones pendientes. Un pago confirmado no se reactiva al reenviarlo.
+
+Cualquier operador puede corregir o anular cualquier pago, sin límite de
+tiempo. Con el turno abierto también se ajusta el retiro de efectivo. Con el
+turno cerrado cambia sólo el egreso: el retiro y el arqueo confirmado se
+conservan, y la página del turno muestra la diferencia. Un pago anulado no se
+corrige.
 
 ### Confirmación por puesto y arqueo
 

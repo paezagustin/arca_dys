@@ -15,8 +15,6 @@ from app.services.mostral_pos_cash import (
 )
 from contracts.mostral_pos.v1.models import SupplierItem, SupplierList
 
-METHODS = {"cash": "Efectivo", "transfer": "Transferencia", "mercado_pago": "Mercado Pago", "debit": "Débito"}
-
 
 def suppliers(db):
     items = [SupplierItem(id=row.id, name=row.name, alias=row.alias) for row in db.scalars(
@@ -51,14 +49,37 @@ def _supplier(db, key, station_id):
     return supplier
 
 
+def _check_time(shift, command, now):
+    # Una cola puede sobrevivir a la sesión que la creó. confirm_operation valida puesto y operador.
+    if not shift.opened_at - CLOCK_SKEW <= command.occurred_at <= now + CLOCK_SKEW:
+        raise PosCashError(409, "reconciliation_required", "La hora del pago queda fuera del turno.")
+
+
 def _open(db, principal, command, now):
     shift = lock_member_shift(db, principal, command.shift_id)
     if shift.closed_at:
         raise PosCashError(409, "shift_conflict", "El turno ya está cerrado.")
-    # Una cola puede sobrevivir a la sesión que la creó. confirm_operation valida puesto y operador.
-    if not shift.opened_at - CLOCK_SKEW <= command.occurred_at <= now + CLOCK_SKEW:
-        raise PosCashError(409, "reconciliation_required", "La hora del pago queda fuera del turno.")
+    _check_time(shift, command, now)
     return shift
+
+
+def _recorded(db, command, now):
+    """Pago ya registrado, de cualquier puesto y turno: corregir no tiene límite (MOST-56)."""
+    shift = db.get(PosCashShift, UUID(command.shift_id), with_for_update={"key_share": True})
+    if shift is None:
+        raise PosCashError(404, "not_found", "No encontramos ese turno.")
+    _check_time(shift, command, now)
+    target = UUID(command.payment_id)
+    movement = db.scalar(select(PosCashMovement).where(PosCashMovement.id == target,
+                          PosCashMovement.shift_id == shift.id, PosCashMovement.kind == "withdrawal"))
+    if movement and not movement.expense_id:
+        raise PosCashError(422, "invalid_request", "El retiro no corresponde a un egreso.")
+    condition = (BusinessEntry.id == movement.expense_id if movement else
+                 (BusinessEntry.pos_operation_id == target) & (BusinessEntry.pos_shift_id == shift.id))
+    expense = db.scalar(select(BusinessEntry).where(condition).with_for_update())
+    if not expense:
+        raise PosCashError(404, "not_found", "No encontramos el pago en este turno.")
+    return shift, expense
 
 
 def reason(supplier, detail):
@@ -84,29 +105,100 @@ def pay(db, principal, command, operation_id, received_at):
     invalidate_checkpoint(db, shift.id, principal.station_id)
 
 
+def sync_movement(db, expense, shift):
+    """Lleva el egreso al retiro de caja. Un arqueo confirmado queda como se cerró."""
+    if shift.closed_at:
+        return
+    movement = db.scalar(select(PosCashMovement).where(PosCashMovement.expense_id == expense.id))
+    from_pos = expense.pos_operation_id is not None
+    if expense.active and (not from_pos or expense.payment_method == "cash"):
+        supplier = db.get(Supplier, expense.supplier_id) if expense.supplier_id else None
+        if movement is None:
+            movement = PosCashMovement(id=expense.pos_operation_id, shift_id=shift.id, kind="withdrawal",
+                                       amount=expense.amount, reason="", expense_id=expense.id)
+            db.add(movement)
+        movement.active, movement.amount = True, expense.amount
+        if from_pos:
+            movement.reason = reason(supplier, expense.description)
+    elif movement:
+        movement.active = False
+    operation = db.get(PosOperation, expense.pos_operation_id or movement.id)
+    invalidate_checkpoint(db, shift.id, operation.station_id)
+
+
+def correct_payment(db, principal, command, operation_id, received_at):
+    shift, expense = _recorded(db, command, received_at)
+    if not expense.active:
+        raise PosCashError(409, "reconciliation_required", "El pago está anulado. Cargalo de nuevo.")
+    if expense.pos_operation_id is None:
+        raise PosCashError(422, "invalid_request", "Este egreso se corrige desde Gestión.")
+    if command.supplier_id is None or command.supplier_id != expense.supplier_id:
+        supplier = _supplier(db, command.supplier_id, principal.station_id)
+        expense.supplier_id = supplier.id if supplier else None
+    expense.amount = Decimal(command.amount)
+    expense.expense_type, expense.payment_method = command.expense_type, command.payment_method
+    expense.receipt_number = command.receipt_number.strip() or None
+    expense.description = command.description.strip() or ("" if expense.supplier_id else "Gasto del local")
+    expense.version += 1
+    sync_movement(db, expense, shift)
+    if not shift.closed_at:
+        invalidate_checkpoint(db, shift.id, principal.station_id)
+    return command.payment_id
+
+
 def void_payment(db, principal, command, operation_id, received_at):
-    shift = _open(db, principal, command, received_at)
-    target = UUID(command.payment_id)
-    movement = db.scalar(select(PosCashMovement).where(PosCashMovement.id == target,
-                          PosCashMovement.shift_id == shift.id, PosCashMovement.kind == "withdrawal"))
-    if movement:
-        if not movement.expense_id:
-            raise PosCashError(422, "invalid_request", "El retiro no corresponde a un egreso.")
-        condition = BusinessEntry.id == movement.expense_id
-    else:
-        condition = (BusinessEntry.pos_operation_id == target) & (BusinessEntry.pos_shift_id == shift.id)
-    expense = db.scalar(select(BusinessEntry).where(condition).with_for_update())
-    if not expense:
-        raise PosCashError(404, "not_found", "No encontramos el pago en este turno.")
+    shift, expense = _recorded(db, command, received_at)
     if expense.active:
         expense.active = False
         expense.version += 1
-        if movement:
-            movement.active = False
-        original = db.get(PosOperation, target)
-        invalidate_checkpoint(db, shift.id, original.station_id)
-        invalidate_checkpoint(db, shift.id, principal.station_id)
+        sync_movement(db, expense, shift)
+        if not shift.closed_at:
+            invalidate_checkpoint(db, shift.id, principal.station_id)
     return command.payment_id
+
+
+def _payments():
+    return (select(BusinessEntry, Supplier.name, PosOperation.occurred_at, PosCashShift.business_date)
+            .join(PosOperation, PosOperation.id == BusinessEntry.pos_operation_id)
+            .join(PosCashShift, PosCashShift.id == BusinessEntry.pos_shift_id)
+            .outerjoin(Supplier, Supplier.id == BusinessEntry.supplier_id))
+
+
+def _items(rows):
+    return [dict(payment_id=str(e.pos_operation_id), shift_id=str(e.pos_shift_id), business_date=day,
+                 supplier_id=e.supplier_id, active=e.active, name=name or "Gasto del local",
+                 amount=format(e.amount, ".2f"), payment_method=e.payment_method, expense_type=e.expense_type,
+                 description=e.description, receipt_number=e.receipt_number, occurred_at=at)
+            for e, name, at, day in rows]
+
+
+def payment_history(db, before=None, size=50):
+    """Pagos de todos los puestos y turnos, del más nuevo al más viejo."""
+    query = _payments().order_by(BusinessEntry.id.desc()).limit(size + 1)
+    if before is not None:
+        query = query.where(BusinessEntry.id < before)
+    rows = db.execute(query).all()
+    return {"items": _items(rows[:size]), "next_cursor": rows[size - 1][0].id if len(rows) > size else None}
+
+
+def changes_after_close(db, shift):
+    """Pagos cuyo efectivo ya no coincide con el retiro que quedó en el arqueo."""
+    if not shift.closed_at:
+        return []
+    rows = db.execute(select(BusinessEntry, PosCashMovement, Supplier.name)
+                      .outerjoin(PosCashMovement, PosCashMovement.expense_id == BusinessEntry.id)
+                      .outerjoin(Supplier, Supplier.id == BusinessEntry.supplier_id)
+                      .where((BusinessEntry.pos_shift_id == shift.id) | (PosCashMovement.shift_id == shift.id))
+                      .order_by(BusinessEntry.id))
+    changes = []
+    for expense, movement, name in rows:
+        closed = movement.amount if movement and movement.active else Decimal(0)
+        cash = expense.active and (expense.pos_operation_id is None or expense.payment_method == "cash")
+        current = expense.amount if cash else Decimal(0)
+        if closed != current:
+            changes.append(dict(name=name or "Gasto del local", closed=closed, current=current,
+                                difference=closed - current, active=expense.active))
+    return changes
 
 
 def payment_state(db, principal):
@@ -117,12 +209,5 @@ def payment_state(db, principal):
     if not shift:
         return {"shift_id": None, "expected_cash": None, "items": []}
     expected = shift_details(db, statement).expected_cash if principal.permissions & SHIFT_PERMISSIONS else None
-    rows = db.execute(select(BusinessEntry, Supplier.name, PosOperation.occurred_at)
-                      .join(PosOperation, PosOperation.id == BusinessEntry.pos_operation_id)
-                      .outerjoin(Supplier, Supplier.id == BusinessEntry.supplier_id)
-                      .where(BusinessEntry.pos_shift_id == shift.id).order_by(PosOperation.occurred_at))
-    return {"shift_id": str(shift.id), "expected_cash": expected, "items": [
-        dict(payment_id=str(e.pos_operation_id), active=e.active, name=name or "Gasto del local",
-             amount=format(e.amount, ".2f"), payment_method=e.payment_method, expense_type=e.expense_type,
-             description=e.description, receipt_number=e.receipt_number, occurred_at=at)
-        for e, name, at in rows]}
+    rows = db.execute(_payments().where(BusinessEntry.pos_shift_id == shift.id).order_by(PosOperation.occurred_at))
+    return {"shift_id": str(shift.id), "expected_cash": expected, "items": _items(rows)}

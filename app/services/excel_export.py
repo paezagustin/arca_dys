@@ -58,7 +58,7 @@ def export_business(db, start, end):
             raise ValueError("Hay egresos anteriores sin tipo. Editalos en Gestión y elegí En Blanco o En Negro antes de exportar.")
         if entry.kind == "sale":
             days[entry.entry_date]["sale"] = entry.amount
-            sales.append((entry.entry_date, entry.cash_amount, entry.mp_amount, entry.amount))
+            sales.append((entry.entry_date, entry.cash_amount, entry.mp_amount, entry.credit_amount, entry.amount))
         else:
             label = " · ".join(value for value in (supplier, entry.description) if value) or "Sin proveedor"
             days[entry.entry_date][entry.expense_type].append((label, entry.amount))
@@ -103,7 +103,7 @@ def export_business(db, start, end):
     sheet.page_setup.orientation = "landscape"
     sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
     sheet.page_setup.fitToWidth = 1
-    detail_sheet(workbook, "Ventas", ("FECHA", "EFECTIVO", "MERCADO PAGO", "TOTAL"), sales, {2, 3, 4})
+    detail_sheet(workbook, "Ventas", ("FECHA", "EFECTIVO", "MERCADO PAGO", "FIADO", "TOTAL"), sales, {2, 3, 4, 5})
     salaries = db.scalars(select(SalaryPayment).where(SalaryPayment.deleted_at.is_(None), SalaryPayment.entry_date.between(start, end)).order_by(SalaryPayment.entry_date, SalaryPayment.id))
     detail_sheet(workbook, "Sueldos", ("FECHA", "EMPLEADO", "MONTO", "TIPO"),
         ((item.entry_date, item.employee, item.amount, item.medium) for item in salaries), {3})

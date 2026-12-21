@@ -4,27 +4,35 @@ Se usa sin login en la red local. Ventas y egresos son independientes de MP y de
 las facturas. No se crean ventas al emitir un comprobante ni al recibir un pago.
 
 ## Ventas del día
-Fecha (hoy en Buenos Aires, editable), monto en efectivo y monto de Mercado Pago.
+Fecha (hoy en Buenos Aires, editable), monto en efectivo, monto de Mercado Pago y
+fiado del día.
 El efectivo se sugiere desde los turnos cerrados de Caja Mostral con esa fecha
 comercial (MOST-37): ventas en efectivo de todos los puestos menos reintegros en
 efectivo, del mismo diario del cierre. No suma abonos de fiados ni el efectivo
-contado; el fiado nuevo y el contado se muestran aparte como referencia. Los turnos
+contado, que se muestra aparte como referencia. Los turnos
 abiertos se informan y no se suman. Si los reintegros superan lo vendido, el
 efectivo queda vacío. Al editar no se recalcula. El turno cerrado enlaza al alta
 con su fecha, o a la venta ya registrada.
+El fiado cuenta como venta el día en que se vende (MOST-54). Se sugiere con las
+ventas fiadas de los turnos cerrados, menos las devoluciones que bajaron deuda,
+más las compras cargadas a mano en Fiados con esa fecha. Su cobro posterior no se
+suma: los abonos cobrados en Mostral con Mercado Pago se descuentan de MP. Los
+cobrados por transferencia o tarjeta y los cargados a mano en Fiados no se pueden
+reconocer entre los cobros de MP: el formulario los informa para restarlos a mano
+si entraron por ahí.
 MP se sugiere desde los cobros locales aprobados de esa fecha, incluidos los
 facturados. Los cobros históricos repetidos pendientes de conciliación se excluyen.
-El importe sugerido se puede modificar. El servidor suma ambos importes y el
+El importe sugerido se puede modificar. El servidor suma los tres importes y el
 total visible es de solo lectura. Al cambiar la fecha vuelve a sugerir MP.
 Los formularios aceptan pesos enteros. Si un importe histórico tiene centavos,
 se muestra truncado sin cambiar el registro al abrirlo. Al guardar una edición
 se registran los importes enteros del formulario.
 En altas, efectivo queda vacío con el indicador 0. MP queda vacío si no hubo
 cobros elegibles y muestra 0 si el total aprobado es menor a un peso.
-Un componente vacío equivale a cero cuando se completó el otro.
-Los dos vacíos se rechazan. Escribir 0 explícito registra una caja de cero.
+Un componente vacío equivale a cero cuando se completó otro.
+Todos vacíos se rechazan. Escribir 0 explícito registra una caja de cero.
 Una venta por fecha; cero es válido, un día sin registrar sigue sin información.
-El icono de lápiz abre Editar con fecha y ambos importes. No exige motivo.
+El icono de lápiz abre Editar con fecha e importes. No exige motivo.
 Eliminar permite retirar una carga equivocada, por ejemplo un domingo sin ventas.
 Después se puede registrar nuevamente esa fecha con un formulario nuevo.
 
@@ -32,6 +40,8 @@ Después se puede registrar nuevamente esa fecha con un formulario nuevo.
 Fecha, importe positivo, tipo En Blanco o En Negro, proveedor opcional y descripción
 opcional. La búsqueda consulta hasta 20 coincidencias por nombre; permite escribir,
 seleccionar con clic o flechas/Enter y borrar para dejar Sin proveedor.
+Los pagos hechos desde la caja se corrigen o eliminan en cualquier momento, también
+el medio de pago. Si el turno ya cerró, el arqueo queda como se confirmó (MOST-52).
 No hay medios, categorías adicionales, estados de registro ni otros ingresos.
 
 ## Filtrar y eliminar cargas equivocadas

@@ -7,10 +7,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db
 from app.models.mostral_pos import PosOperation, PosStation
-from app.services.mostral_pos_expenses import METHODS
 from app.models.business import BusinessEntry, Supplier
-from app.services.business import KINDS, EXPENSE_TYPES, snapshot, save_entry, save_supplier, record_date, delete_entry
-from app.services.day_closing import approved_mp_total, mostral_day, suggested_cash
+from app.services.business import KINDS, EXPENSE_TYPES, PAYMENT_METHODS as METHODS, snapshot, save_entry, save_supplier, record_date, delete_entry
+from app.services.day_closing import approved_mp_total, credit_day, mostral_day, suggested_cash, suggested_credit
 from app.services.listings import paginate, parse_filters, business_today
 from app.services.money import require_whole_pesos, whole_pesos
 from app.web import exact_money, money, templates
@@ -76,21 +75,24 @@ def entry_form(request, db, row=None, values=None, error=None):
     if kind == "sale" and values is not None:
         # Un total enviado por el navegador no participa ni del guardado ni del error.
         data.pop("amount", None)
-    mostral = None
+    mostral = credit = None
     if kind == "sale":
         try:
-            mostral = mostral_day(db, record_date(data.get("entry_date")))
+            day = record_date(data.get("entry_date"))
+            mostral = mostral_day(db, day)
+            credit = credit_day(db, day, mostral)
         except ValueError:
-            mostral = None
+            mostral = credit = None
     if not row and values is None and kind == "sale":
         suggested_mp = approved_mp_total(db, record_date(data["entry_date"]))
         cash = suggested_cash(mostral)
-        data.update(cash_amount="" if cash is None else whole_pesos(cash),
+        debt = suggested_credit(credit)
+        data.update(credit_amount="" if debt is None else whole_pesos(debt), cash_amount="" if cash is None else whole_pesos(cash),
                     mp_amount=whole_pesos(suggested_mp) if suggested_mp else "")
     selected = db.get(Supplier, int(data["supplier_id"])) if str(data.get("supplier_id", "")).isdigit() else None
     return templates.TemplateResponse(request=request, name="business_entry.html", context={"row": row,
         "methods": METHODS, "values": data, "selected_supplier": selected, "expense_types": EXPENSE_TYPES,
-        "mostral": mostral, "electronic_detail": electronic_detail(mostral), "error": error}, status_code=422 if error else 200)
+        "mostral": mostral, "electronic_detail": electronic_detail(mostral), "credit_lines": credit_lines(credit), "error": error}, status_code=422 if error else 200)
 
 def requested_date(request):
     """Caja Mostral abre el alta con la fecha comercial del turno cerrado."""
@@ -112,6 +114,21 @@ def electronic_detail(summary):
     return f"{parts} (total {currency(total)})"
 
 
+def credit_lines(credit):
+    """Explica qué fiado suma a la venta del día y qué cobros no se cuentan otra vez."""
+    if not credit:
+        return []
+    lines = [f"Fiado del día {money(credit.total)}: Mostral {money(credit.mostral)} y "
+             f"cargado en Fiados {money(credit.web)}. Cuenta como venta del día."]
+    if credit.mp_collections:
+        lines.append(f"Cobros de fiado por Mercado Pago {money(credit.mp_collections)}: ya descontados, "
+                     "porque esa venta se contó al fiarla.")
+    if credit.other_collections:
+        lines.append(f"Otros cobros de fiado {money(credit.other_collections)}: si alguno entró por Mercado Pago, "
+                     "restalo de ese monto para no contarlo dos veces.")
+    return lines
+
+
 def mostral_payload(summary):
     cash = suggested_cash(summary)
     return {"electronic_detail": electronic_detail(summary),
@@ -128,7 +145,11 @@ def sale_suggestion(date: str, db: Session = Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     total = approved_mp_total(db, day)
-    return {"total": str(whole_pesos(total)) if total else "", "mostral": mostral_payload(mostral_day(db, day))}
+    summary = mostral_day(db, day)
+    credit = credit_day(db, day, summary)
+    debt = suggested_credit(credit)
+    return {"total": str(whole_pesos(total)) if total else "", "mostral": mostral_payload(summary),
+            "credit": "" if debt is None else str(whole_pesos(debt)), "credit_lines": credit_lines(credit)}
 
 
 @router.get("/sales/mp-total")

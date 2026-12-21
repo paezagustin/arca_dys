@@ -117,7 +117,7 @@ def read_receipt(db, principal, operation_id):
     receipt = Receipt.model_validate(operation.receipt, strict=False)
     if receipt.operation_type == "cash_checkpoint":
         require_cash_read(principal)
-    elif receipt.operation_type not in {"create_supplier", "supplier_payment", "void_payment"}:
+    elif receipt.operation_type not in {"create_supplier", "supplier_payment", "correct_payment", "void_payment"}:
         principal.require(RECEIPT_PERMISSIONS[receipt.operation_type])
     if receipt.operation_type == "sale" and db.scalar(
             select(CreditMovement.id).where(CreditMovement.pos_operation_id == operation.id)) is not None:
@@ -305,8 +305,7 @@ def net_cash(payments):
 
 
 def require_verified_electronic(db, payments):
-    # Las ventas separan MP para vincularlo en confirm_mp_payments.
-    # Los abonos de fiados aún no tienen esa vinculación.
+    # Las ventas y los abonos separan MP para vincularlo en confirm_mp_payments.
     for payment in payments:
         if isinstance(payment, Electronic) and not payment.declared_by_cashier:
             raise PosCashError(422, "electronic_unverified", "ARCA no pudo verificar ese cobro electrónico.")

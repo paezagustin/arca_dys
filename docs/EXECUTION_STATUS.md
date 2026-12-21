@@ -1,5 +1,13 @@
 # Estado de ejecución
 
+## 20/12/2026 · MOST-56 · Corregir pagos y fiado en la venta del día
+
+Los pagos a proveedores se corrigen o anulan sin límite de tiempo ni permisos,
+también con el turno cerrado, sin cambiar el arqueo. La revisión
+`0054_credit_daily_sale` agrega el fiado a la venta del día y vincula los abonos
+con su cobro de MP. Desplegar ArcaDyS antes que Mostral. Pasó la suite completa
+con PostgreSQL 17 descartable. Sin despliegue.
+
 ## 20/12/2026 · MOST-45 · Cobros declarados
 
 Transferencia, débito y crédito admiten referencia opcional y repetida.

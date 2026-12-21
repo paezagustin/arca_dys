@@ -115,11 +115,13 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
                                      "electronic_detail": "Transferencia $ 4.000 (total $ 4.000)"}
     form = client.get(f"/business/entries/new?kind=sale&entry_date={day}")
     assert 'name="cash_amount" type="number" inputmode="numeric" step="1" min="0" value="250000"' in form.text
-    assert f'value="{day}"' in form.text and "Fiado nuevo $ 8.000" in form.text and "1 turno abierto" in form.text
+    assert f'value="{day}"' in form.text and "Fiado del día $ 8.000: Mostral $ 8.000 y cargado en Fiados $ 0" in form.text and "1 turno abierto" in form.text
     assert "ventas en efectivo $ 250.000)." in form.text
     assert "devoluciones en efectivo" not in form.text
     assert suggestion["mostral"]["electronic_detail"] in form.text
-    assert suggestion["total"] == ""
+    assert suggestion["total"] == "" and suggestion["credit"] == "8000"
+    assert 'name="credit_amount" type="number" inputmode="numeric" step="1" min="0" value="8000"' in form.text
+    assert any("Otros cobros de fiado $ 4.000" in line for line in suggestion["credit_lines"])
     stored = client.post("/business/entries/new", data={
         "csrf_token": client.headers["x-csrf-token"], "kind": "sale", "entry_date": day, "entry_key": str(uuid4()),
         "cash_amount": "250000", "mp_amount": "0"}, follow_redirects=False)

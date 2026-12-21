@@ -208,7 +208,7 @@ def test_metrics_and_export_reconcile_cash_mp_legacy_salaries_and_cross_year_ran
     book = load_workbook(BytesIO(result.content), data_only=True)
     assert book.sheetnames == ["ingresos y egresos", "Ventas", "Sueldos"]
     assert book.active.max_column == 6
-    assert [c.value for c in book["Ventas"][2]][1:] == [600,400,1000]
+    assert [c.value for c in book["Ventas"][2]][1:] == [600,400,0,1000]
     assert [r[2].value for r in book["Sueldos"].iter_rows(min_row=2)] == [10,50]
     assert client.get("/dashboard?fecha_desde=2026-01-01").status_code == 422
     assert client.get("/dashboard/export?fecha_desde=2026-02-01&fecha_hasta=2026-01-01").status_code == 422

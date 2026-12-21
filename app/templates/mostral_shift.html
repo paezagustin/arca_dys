@@ -74,6 +74,19 @@
     {{ methods[method] }} {{ amount|money }}{{ ' · ' if not loop.last }}
   {% else %}Sin cobros de fiado.{% endfor %}</p>
 </section>
+{% if payment_changes %}
+<section class="card">
+  <h2>Pagos corregidos después del cierre</h2>
+  <p>El arqueo queda como se confirmó. Estos cambios explican parte de la diferencia de caja.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Pago</th><th>Efectivo en el arqueo</th><th>Efectivo corregido</th><th>Diferencia</th></tr></thead>
+    <tbody>{% for row in payment_changes %}
+      <tr><td>{{ row.name }}{% if not row.active %} · Anulado{% endif %}</td><td class="money">{{ row.closed|money }}</td>
+        <td class="money">{{ row.current|money }}</td><td class="money">{{ row.difference|money }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
 {% for title, rows in [('Movimientos de caja y pagos', detail.movements), ('Correcciones y devoluciones', detail.corrections)] %}
 <section class="card">
   <h2>{{ title }}</h2>

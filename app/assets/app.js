@@ -262,6 +262,7 @@ document.querySelectorAll('[data-supplier-picker]').forEach(picker => {
 document.querySelectorAll('[data-daily-sale]').forEach(form => {
   const cash = form.querySelector('[name=cash_amount]');
   const mp = form.querySelector('[name=mp_amount]');
+  const credit = form.querySelector('[name=credit_amount]');
   const date = form.querySelector('[name=entry_date]');
   const total = form.querySelector('[data-sale-total]');
   const status = form.querySelector('[data-mp-status]');
@@ -275,14 +276,14 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
     return BigInt(input.value);
   }
   function update() {
-    if (!cash.value && !mp.value) { total.value = ''; return; }
-    const a = pesos(cash), b = pesos(mp);
-    total.value = a === null || b === null ? '' : format.format(a + b);
+    if (!cash.value && !mp.value && !credit.value) { total.value = ''; return; }
+    const amounts = [cash, mp, credit].map(pesos);
+    total.value = amounts.includes(null) ? '' : format.format(amounts.reduce((sum, amount) => sum + amount, 0n));
   }
   // Caja Mostral (MOST-37): el efectivo sugerido sigue a la fecha mientras no se escriba a mano.
   const mostral = form.parentElement.querySelector('[data-mostral-day]');
-  let cashTouched = form.hasAttribute('data-editing');
-  function showMostral(day) {
+  let cashTouched = form.hasAttribute('data-editing'), creditTouched = cashTouched;
+  function showMostral(day, creditLines) {
     if (!mostral) return;
     const peso = value => format.format(BigInt(value || '0'));
     const lines = [];
@@ -294,13 +295,13 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
       if (!day.cash) first += ' Las devoluciones en efectivo superan lo vendido: cargá el efectivo a mano.';
       lines.push(['Caja Mostral:', first]);
       if (day.electronic_detail) lines.push(['Mostral registró en electrónico:', day.electronic_detail]);
-      lines.push([null, 'Fiado nuevo ' + peso(day.new_debt) + ': no entra en efectivo ni en Mercado Pago. Efectivo contado ' +
-        peso(day.counted_cash) + ': solo como control del arqueo.']);
+      lines.push([null, 'Efectivo contado ' + peso(day.counted_cash) + ': solo como control del arqueo.']);
     } else {
       lines.push(['Caja Mostral:', 'no hay turnos cerrados con esta fecha. Cargá el efectivo a mano.']);
     }
     if (day.open_shifts) lines.push([null, day.open_shifts + (day.open_shifts === 1 ? ' turno abierto' : ' turnos abiertos') +
       ' con esta fecha: se suman al cerrarse.']);
+    lines.push(...creditLines.map(text => [null, text]));
     mostral.replaceChildren(...lines.map(([label, text]) => {
       const p = document.createElement('p');
       if (label) { const strong = document.createElement('strong'); strong.textContent = label; p.append(strong, ' '); }
@@ -309,6 +310,7 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
     }));
   }
   cash.addEventListener('input', () => { cashTouched = true; update(); });
+  credit.addEventListener('input', () => { creditTouched = true; update(); });
   mp.addEventListener('input', () => { ++version; controller?.abort(); status.textContent = ''; update(); });
   date.addEventListener('change', async () => {
     const current = ++version;
@@ -322,7 +324,8 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
       if (current !== version) return;
       mp.value = data.total;
       if (!cashTouched) cash.value = data.mostral.cash;
-      showMostral(data.mostral);
+      if (!creditTouched) credit.value = data.credit;
+      showMostral(data.mostral, data.credit_lines);
       status.textContent = 'Montos de Mercado Pago y Caja Mostral actualizados para la fecha elegida.'; update();
     } catch (error) {
       if (current === version && error.name !== 'AbortError') {
@@ -333,5 +336,5 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
   });
   const savedTotal = total.value;
   update();
-  if (!cash.value && !mp.value && savedTotal) total.value = savedTotal;
+  if (!cash.value && !mp.value && !credit.value && savedTotal) total.value = savedTotal;
 });

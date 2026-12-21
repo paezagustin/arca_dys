@@ -146,7 +146,7 @@ def test_supplier_bank_migration_preserves_existing_data(scratch_database):
         assert supplier_after == dict(supplier_before, cbu=None, alias=None)
         expense_after = db.execute(text("SELECT to_jsonb(business_entries) FROM business_entries")).scalar_one()
         assert expense_after == dict(expense_before, created_by=None, payment_method=None, pos_operation_id=None,
-                                     pos_shift_id=None, receipt_number=None)
+                                     pos_shift_id=None, receipt_number=None, credit_amount=None)
 
 
 @pytest.mark.parametrize("amount", ["NaN", "Infinity", "-1", "1.005", "10000000000000000", "", "1.000,00"])

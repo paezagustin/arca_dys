@@ -203,6 +203,11 @@ class SupplierPaymentCommand(WithShift):
     description: Annotated[str, StringConstraints(max_length=200, pattern=r"^[^\x00-\x1f]*$")] = ""
 
 
+class CorrectPaymentCommand(SupplierPaymentCommand):
+    """Valores completos del pago corregido. shift_id es el turno del pago, abierto o cerrado."""
+    payment_id: Id
+
+
 class VoidPaymentCommand(WithShift):
     payment_id: Id
 
@@ -221,6 +226,9 @@ class SupplierList(ContractModel):
 
 class SupplierPaymentItem(ContractModel):
     payment_id: Id
+    shift_id: Id
+    business_date: date
+    supplier_id: AccountId | None
     active: bool
     name: str
     amount: Money
@@ -235,6 +243,11 @@ class SupplierPaymentState(ContractModel):
     shift_id: Id | None
     expected_cash: SignedMoney | None
     items: list[SupplierPaymentItem]
+
+
+class SupplierPaymentHistory(ContractModel):
+    items: list[SupplierPaymentItem]
+    next_cursor: AccountId | None
 
 
 class StationCheckpoint(ContractModel):
@@ -309,7 +322,7 @@ class RestockNoticeCommand(Command):
 
 OperationType = Literal["sale", "open_shift", "cash_movement", "close_shift", "create_customer", "credit_payment",
                         "cash_checkpoint", "sale_correction", "restock_notice", "create_supplier",
-                        "supplier_payment", "void_payment"]
+                        "supplier_payment", "correct_payment", "void_payment"]
 
 
 class Receipt(ContractModel):
@@ -568,6 +581,7 @@ class Error(ContractModel):
 REQUESTS = {
     "create_supplier": CreateSupplierCommand,
     "supplier_payment": SupplierPaymentCommand,
+    "correct_payment": CorrectPaymentCommand,
     "void_payment": VoidPaymentCommand,
     "sale": SaleCommand,
     "open_shift": OpenShiftCommand,
@@ -585,7 +599,7 @@ REQUESTS = {
 def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
                      SaleCorrection, SaleCorrections, CorrectionOptions,
-                     CashShift, CashShiftReport, SupplierList, SupplierPaymentState, CatalogStatusReceipt, CreditAccount,
+                     CashShift, CashShiftReport, SupplierList, SupplierPaymentState, SupplierPaymentHistory, CatalogStatusReceipt, CreditAccount,
                      CreditAccounts, CreditMovements, ExpiryList, ExpirySummary, Error)
     _, schema = models_json_schema(
         [(model, "validation") for model in public_models],

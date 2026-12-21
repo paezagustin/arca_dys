@@ -18,6 +18,18 @@
       "expense_type": "black",
       "payment_method": "cash"
     },
+    "correct_payment": {
+      "operation_id": "10000000-0000-4000-8000-000000000013",
+      "station_id": "20000000-0000-4000-8000-000000000001",
+      "operator_id": "30000000-0000-4000-8000-000000000001",
+      "occurred_at": "2026-12-07T14:00:00-03:00",
+      "shift_id": "10000000-0000-4000-8000-000000000001",
+      "payment_id": "10000000-0000-4000-8000-000000000011",
+      "supplier_id": 7,
+      "amount": "13000.00",
+      "expense_type": "white",
+      "payment_method": "transfer"
+    },
     "void_payment": {
       "operation_id": "10000000-0000-4000-8000-000000000012",
       "station_id": "20000000-0000-4000-8000-000000000001",

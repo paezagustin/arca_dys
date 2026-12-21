@@ -700,6 +700,110 @@
       "title": "ClosingDetail",
       "type": "object"
     },
+    "CorrectPaymentCommand": {
+      "additionalProperties": false,
+      "description": "Valores completos del pago corregido. shift_id es el turno del pago, abierto o cerrado.",
+      "properties": {
+        "operation_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "operator_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "title": "Occurred At",
+          "type": "string"
+        },
+        "shift_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Shift Id",
+          "type": "string"
+        },
+        "supplier_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplier Id"
+        },
+        "amount": {
+          "pattern": "^[1-9][0-9]{0,15}\\.00$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "expense_type": {
+          "enum": [
+            "white",
+            "black"
+          ],
+          "title": "Expense Type",
+          "type": "string"
+        },
+        "payment_method": {
+          "enum": [
+            "cash",
+            "transfer",
+            "mercado_pago",
+            "debit"
+          ],
+          "title": "Payment Method",
+          "type": "string"
+        },
+        "receipt_number": {
+          "default": "",
+          "maxLength": 80,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Receipt Number",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Description",
+          "type": "string"
+        },
+        "payment_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Payment Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "station_id",
+        "operator_id",
+        "occurred_at",
+        "shift_id",
+        "amount",
+        "expense_type",
+        "payment_method",
+        "payment_id"
+      ],
+      "title": "CorrectPaymentCommand",
+      "type": "object"
+    },
     "CorrectedLine": {
       "additionalProperties": false,
       "properties": {
@@ -1623,6 +1727,7 @@
             "restock_notice",
             "create_supplier",
             "supplier_payment",
+            "correct_payment",
             "void_payment"
           ],
           "title": "Operation Type",
@@ -2534,6 +2639,37 @@
       "title": "SupplierPaymentCommand",
       "type": "object"
     },
+    "SupplierPaymentHistory": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SupplierPaymentItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "title": "SupplierPaymentHistory",
+      "type": "object"
+    },
     "SupplierPaymentItem": {
       "additionalProperties": false,
       "properties": {
@@ -2541,6 +2677,29 @@
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
           "title": "Payment Id",
           "type": "string"
+        },
+        "shift_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "title": "Shift Id",
+          "type": "string"
+        },
+        "business_date": {
+          "format": "date",
+          "title": "Business Date",
+          "type": "string"
+        },
+        "supplier_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supplier Id"
         },
         "active": {
           "title": "Active",
@@ -2596,6 +2755,9 @@
       },
       "required": [
         "payment_id",
+        "shift_id",
+        "business_date",
+        "supplier_id",
         "active",
         "name",
         "amount",

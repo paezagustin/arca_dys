@@ -158,7 +158,10 @@ def _closing(db, shift_id, stations, totals):
     other = (select(BusinessEntry, PosOperation, Supplier.name)
              .join(PosOperation, PosOperation.id == BusinessEntry.pos_operation_id)
              .outerjoin(Supplier, Supplier.id == BusinessEntry.supplier_id)
-             .where(BusinessEntry.pos_shift_id == shift_id, BusinessEntry.active, BusinessEntry.payment_method != "cash"))
+             .where(BusinessEntry.pos_shift_id == shift_id, BusinessEntry.active, BusinessEntry.payment_method != "cash",
+                    # Un retiro corregido después del cierre ya figura arriba, con el importe del arqueo.
+                    ~select(PosCashMovement.id).where(PosCashMovement.expense_id == BusinessEntry.id,
+                                                     PosCashMovement.active).exists()))
     for expense, op, name in db.execute(other):
         movements.append((op.occurred_at, event(op, "supplier_payment", expense.amount, expense.description,
                                                 name or "Gasto del local", expense.payment_method)))

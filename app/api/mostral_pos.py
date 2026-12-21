@@ -31,7 +31,7 @@ from app.services.mostral_pos_report import read_report
 from app.services.mostral_pos_restock import notice_state, register_notice
 from app.services.mostral_pos_sales import prepare_sale, read_sale, record_sale
 from contracts.mostral_pos.v1.models import (
-    CreateSupplierCommand, SupplierList, SupplierPaymentCommand, SupplierPaymentState, VoidPaymentCommand,
+    CreateSupplierCommand, SupplierList, SupplierPaymentCommand, CorrectPaymentCommand, SupplierPaymentHistory, SupplierPaymentState, VoidPaymentCommand,
     AccountId, CashMovementCommand, CashShift, CashShiftReport, CatalogStatusReceipt, CatalogStatusReport,
     CatalogPresentationId, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand, ExpiryList, ExpirySummary,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
@@ -470,6 +470,21 @@ def create_supplier(response: Response, principal: Principal = Depends(authentic
 def supplier_payment(response: Response, principal: Principal = Depends(authenticated_pos),
         command: SupplierPaymentCommand = Depends(json_command(SupplierPaymentCommand)), db: Session = Depends(get_db)) -> Receipt:
     result, replay = confirm_operation(db, principal, command, "supplier_payment", expenses.pay)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.get("/supplier-payments/history")
+def supplier_payment_history(principal: Principal = Depends(authenticated_pos), db: Session = Depends(get_db),
+                             before: int | None = Query(None, ge=1, le=2_147_483_647)) -> SupplierPaymentHistory:
+    return expenses.payment_history(db, before)
+
+
+@router.post("/supplier-payments/correct", status_code=201)
+def correct_payment(response: Response, principal: Principal = Depends(authenticated_pos),
+        command: CorrectPaymentCommand = Depends(json_command(CorrectPaymentCommand)), db: Session = Depends(get_db)) -> Receipt:
+    result, replay = confirm_operation(db, principal, command, "correct_payment", expenses.correct_payment)
     if replay:
         response.status_code = 200
     return result

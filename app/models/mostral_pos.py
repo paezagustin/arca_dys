@@ -170,6 +170,13 @@ class PosSaleMPPayment(Base):
     sale_id = Column(Uuid, ForeignKey("pos_sales.id"), nullable=False, index=True)
 
 
+class PosCreditMPPayment(Base):
+    """Cobro de MP aplicado a un fiado: la venta ya contó al fiarse."""
+    __tablename__ = "pos_credit_mp_payments"
+    payment_id = Column(Integer, ForeignKey("payments.id"), primary_key=True)
+    credit_payment_id = Column(Uuid, ForeignKey("pos_credit_payments.id"), nullable=False, index=True)
+
+
 class PosSaleCorrection(Base):
     __tablename__ = "pos_sale_corrections"
     __table_args__ = (
