@@ -1,4 +1,4 @@
-/* Importes de Fiados: agrupar cadenas enteras sin convertir dinero a Number. */
+/* Importes con puntos de miles (Fiados y efectivo de la venta diaria): agrupar cadenas enteras sin convertir dinero a Number. */
 (() => {
   'use strict';
   const format = digits => digits.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -43,11 +43,13 @@
         const before = input.value.slice(0, start).replace(/\D/g, '').length - 1;
         input.value = input.value.slice(0, start - 2) + input.value.slice(start);
         update(before);
+        input.dispatchEvent(new Event('input', {bubbles:true}));
       } else if (event.inputType === 'deleteContentForward' && input.value[start] === '.') {
         event.preventDefault();
         const before = input.value.slice(0, start).replace(/\D/g, '').length;
         input.value = input.value.slice(0, start) + input.value.slice(start + 2);
         update(before);
+        input.dispatchEvent(new Event('input', {bubbles:true}));
       }
     });
     input.addEventListener('paste', event => {

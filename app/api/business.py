@@ -10,7 +10,7 @@ from app.models.business import BusinessEntry, Supplier
 from app.services.business import KINDS, EXPENSE_TYPES, snapshot, save_entry, save_supplier, record_date, delete_entry
 from app.services.day_closing import approved_mp_total, mostral_day, suggested_cash
 from app.services.listings import paginate, parse_filters, business_today
-from app.services.money import require_whole_pesos, whole_pesos
+from app.services.money import require_grouped_pesos, require_whole_pesos, whole_pesos
 from app.web import templates
 
 router = APIRouter(prefix="/business", tags=["Gestión"])
@@ -65,6 +65,8 @@ def entry_form(request, db, row=None, values=None, error=None):
     data = values if values is not None else (dict(snapshot(row), entry_key=row.entry_key) if row else {
         "kind": kind, "entry_date": requested_date(request), "entry_key": str(uuid4())})
     data["kind"] = kind
+    if row and values is None and row.cash_amount is not None:
+        data["cash_amount"] = whole_pesos(row.cash_amount)
     if kind == "sale" and values is not None:
         # Un total enviado por el navegador no participa ni del guardado ni del error.
         data.pop("amount", None)
@@ -138,7 +140,9 @@ async def store_entry(request, db, entry_id=None):
         fields = ("cash_amount", "mp_amount") if values.get("kind") == "sale" else ("amount",)
         for field in fields:
             if str(values.get(field, "")).strip():
-                values[field] = require_whole_pesos(values[field])
+                # El efectivo se escribe con puntos de miles; el resto usa campos numéricos.
+                parse = require_grouped_pesos if field == "cash_amount" else require_whole_pesos
+                values[field] = parse(values[field])
         row = save_entry(db, values, request.state.user.username, entry_id)
     except (ValueError, IntegrityError) as error:
         db.rollback()

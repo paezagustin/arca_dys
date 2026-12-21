@@ -1091,3 +1091,7 @@ locales con SQLite y bloqueos PostgreSQL simulados. Pendiente suite Docker con P
 
 ## ARCA-82
 Lectura agregada sin migración. Pruebas de acceso y fechas escritas, pendientes en PostgreSQL.
+
+## ARCA-94 · Puntos de miles en el efectivo de la venta diaria (20/12/2026)
+
+El campo agrupa los miles mientras se escribe con el componente de Fiados (`credit-money.js`, ahora cargado desde `base.html`). El servidor acepta `1.000` como mil pesos y rechaza puntos ambiguos (`1.00`, `1.000,50`). Mercado Pago, egresos y sueldos siguen con campos numéricos. Suite Docker: 740 pruebas. Chrome a 1366 y 375 px con datos ficticios: escribir, borrar, pegar, guardar y editar. Sin migración ni despliegue.

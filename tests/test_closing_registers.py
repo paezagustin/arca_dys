@@ -79,6 +79,30 @@ def test_invalid_breakdown_is_rejected_without_saving(client, cash, mp):
         assert db.scalar(select(func.count()).select_from(BusinessEntry)) == 0
 
 
+def test_cash_accepts_thousands_dots_and_shows_them_when_editing(client):
+    assert client.post("/business/entries/new", data=values(cash_amount="1.000", mp_amount="200")).status_code == 200
+    with Session(engine) as db:
+        row = db.scalar(select(BusinessEntry))
+        identifier = row.id
+        assert (row.cash_amount, row.amount) == (Decimal("1000"), Decimal("1200"))
+    page = client.get(f"/business/entries/{identifier}")
+    assert 'maxlength="21" value="1.000"' in page.text
+    assert page.text.index("credit-money.js") < page.text.index("/assets/app.js")
+
+
+@pytest.mark.parametrize("cash", ["1.00", "1.0000", "1.000,50", "10.00.000"])
+def test_cash_rejects_ambiguous_dots(client, cash):
+    response = client.post("/business/entries/new", data=values(cash_amount=cash, mp_amount="0"))
+    assert response.status_code == 422 and "pesos enteros" in response.text
+    with Session(engine) as db:
+        assert db.scalar(select(func.count()).select_from(BusinessEntry)) == 0
+
+
+def test_failed_save_keeps_the_grouped_cash(client):
+    response = client.post("/business/entries/new", data=values(cash_amount="12.500", mp_amount="1,5"))
+    assert response.status_code == 422 and 'maxlength="21" value="12.500"' in response.text
+
+
 def test_manual_expenses_salaries_and_credits_reject_cents(client):
     for path, data in (
         ("/business/entries/new", values(kind="expense", amount="123.99")),

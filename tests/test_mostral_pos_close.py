@@ -115,7 +115,7 @@ def test_close_shared_drawer_and_report_cash_debt_and_exact_count(pos, desks, id
                                      "cash_sales": "250000", "cash_refunds": "0", "new_debt": "8000",
                                      "counted_cash": "234500"}
     form = client.get(f"/business/entries/new?kind=sale&entry_date={day}")
-    assert 'name="cash_amount" type="number" inputmode="numeric" step="1" min="0" value="250000"' in form.text
+    assert 'name="cash_amount" type="text" inputmode="numeric" autocomplete="off" maxlength="21" value="250.000"' in form.text
     assert f'value="{day}"' in form.text and "Fiado nuevo $ 8.000" in form.text and "1 turno abierto" in form.text
     stored = client.post("/business/entries/new", data={
         "csrf_token": client.headers["x-csrf-token"], "kind": "sale", "entry_date": day, "entry_key": str(uuid4()),

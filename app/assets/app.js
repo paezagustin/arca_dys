@@ -276,7 +276,8 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
   }
   function update() {
     if (!cash.value && !mp.value) { total.value = ''; return; }
-    const a = pesos(cash), b = pesos(mp);
+    const digits = cash.value ? CreditMoney.parse(cash.value) : '0';
+    const a = digits === null ? null : BigInt(digits), b = pesos(mp);
     total.value = a === null || b === null ? '' : format.format(a + b);
   }
   // Caja Mostral (MOST-37): el efectivo sugerido sigue a la fecha mientras no se escriba a mano.
@@ -306,7 +307,9 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
       return p;
     }));
   }
-  cash.addEventListener('input', () => { cashTouched = true; update(); });
+  // Primero se agrupan los miles; al pegar, el componente avisa con change.
+  CreditMoney.attach(cash);
+  ['input', 'change'].forEach(name => cash.addEventListener(name, () => { cashTouched = true; update(); }));
   mp.addEventListener('input', () => { ++version; controller?.abort(); status.textContent = ''; update(); });
   date.addEventListener('change', async () => {
     const current = ++version;
@@ -319,7 +322,7 @@ document.querySelectorAll('[data-daily-sale]').forEach(form => {
       const data = await response.json();
       if (current !== version) return;
       mp.value = data.total;
-      if (!cashTouched) cash.value = data.mostral.cash;
+      if (!cashTouched) cash.value = CreditMoney.format(data.mostral.cash);
       showMostral(data.mostral);
       status.textContent = 'Montos de Mercado Pago y Caja Mostral actualizados para la fecha elegida.'; update();
     } catch (error) {
