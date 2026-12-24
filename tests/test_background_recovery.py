@@ -21,7 +21,7 @@ from test_migrations import migrate, scratch_database
 
 
 def test_migration_preserves_pending_request(scratch_database):
-    before, after = "0054_credit_daily_sale", "0055_background_recovery"
+    before, after = "0054_credit_daily_sale", "0057_background_recovery"
     migrate(scratch_database, before)
     with scratch_database.begin() as db:
         db.execute(text("""INSERT INTO billing_requests

@@ -73,14 +73,17 @@ def test_sessions_bind_two_stations_and_three_operators_without_disclosing_clien
         assert response.headers["Cache-Control"] == "no-store"
         assert "set-cookie" not in response.headers
         secret = data.pop("operator_token")
-        assert set(data) == {"station_id", "operator_id", "permissions", "expires_at", "offline_cash",
+        assert data.pop("server_time")
+        assert data["station_expires_at"] and data["last_sale_seq"] is None
+        assert set(data) == {"station_expires_at", "last_sale_seq", "station_id", "operator_id", "permissions", "expires_at", "offline_cash",
                              "cash_register_id", "active_cash_shift"}
         assert data["cash_register_id"] is None and data["active_cash_shift"] is None
         assert data["station_id"] == str(station[0])
         assert data["operator_id"] == str(operators[username])
         assert data["permissions"] == sorted(GRANTS[username])
         assert (data["offline_cash"] is not None) == (username != "supervisor")
-        assert pos.get(SESSION, headers=credentials(station, secret)).json() == data
+        current = pos.get(SESSION, headers=credentials(station, secret)).json()
+        assert current.pop("server_time") and current == data
         other_station = back if station == front else front
         assert pos.get(SESSION, headers=credentials(other_station, secret)).status_code == 401
         assert secret not in caplog.text

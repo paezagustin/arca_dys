@@ -2,7 +2,7 @@
 
 ## 24/12/2026 · ARCA-100 y ARCA-101
 
-Cambios locales con `0055_background_recovery` sobre `0054_credit_daily_sale`.
+Cambios locales con `0057_background_recovery` sobre `0054_credit_daily_sale`.
 Se incorporaron pruebas de búsqueda y recuperación MP, consulta sin emisión,
 esperas, antigüedad, monitor, migración y puente MP. Pasaron la compilación
 en memoria de Python, el análisis de plantillas y ensayos aislados con dobles
@@ -14,6 +14,23 @@ Cambios locales con `0055_pos_recovery` sobre `0054_credit_daily_sale`.
 Caja Mostral permite conciliar por ID y cerrar excepcionalmente con baja de
 un puesto. El downgrade se detiene si hay datos que 0054 no representa.
 Pruebas de PostgreSQL y web pendientes del supervisor. Sin despliegue.
+## 24/12/2026 · MOST-57, MOST-58, MOST-60 y MOST-61
+
+La revisión `0056_pos_backups` incorpora copias de Mostral y auditoría de descargas.
+La sesión POS agrega hora del servidor, vencimiento del puesto y máxima secuencia
+del turno por puesto. Mostral 0.8.0 puede ignorar los campos nuevos. Las pruebas
+de API, autorización, retención y migración quedan para PostgreSQL descartable.
+Sin despliegue ni ensayo con datos reales.
+
+El puesto autenticado consulta su identidad y sube el archivo binario por
+`GET` y `POST /api/mostral/pos/v1/backups`. El límite es 32 MiB por archivo.
+La primera línea contiene puesto, versión de esquema, secuencias y SHA-256
+del gzip. El servidor calcula además el SHA-256 del archivo completo, conserva
+las diez últimas copias y la última de cada día de Buenos Aires durante 14 días.
+Se incluyen en el respaldo de PostgreSQL. La descarga requiere administrador
+y CSRF en **Caja Mostral → Estado de los puestos → Copias operativas**.
+La auditoría conserva administrador, fecha, puesto, identificador y hash incluso
+después de la rotación. Los archivos tienen datos de clientes.
 
 ## 20/12/2026 · MOST-56 · Corregir pagos y fiado en la venta del día
 

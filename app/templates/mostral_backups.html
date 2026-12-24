@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "components.html" import breadcrumb, pager with context %}
+{% block title %}Copias operativas{% endblock %}
+{% block content %}
+{{ breadcrumb([('Caja Mostral', '/caja-mostral'), ('Puestos', '/caja-mostral/puestos'), ('Copias operativas', none)]) }}
+<div class="page-head"><h1>Copias operativas</h1></div>
+<section class="card">
+  <p>Contienen datos de clientes. Cada descarga queda registrada. Guardá el archivo en un lugar seguro.</p>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Copias por puesto">
+    <table>
+      <thead><tr><th>Puesto</th><th>Recibida</th><th>Antigüedad</th><th>Tamaño</th><th>Esquema</th><th>Archivo</th></tr></thead>
+      <tbody>
+      {% for station, id, received, size, version in copies.items %}
+        <tr><th scope="row">{{ station }}</th>
+        {% if received %}
+          {% set minutes = ((now - received).total_seconds() / 60)|int %}
+          <td>{{ received|local_date }}</td><td>{{ minutes // 60 }} h {{ minutes % 60 }} min</td>
+          <td>{{ (size + 1023) // 1024 }} KiB</td><td>{{ version }}</td>
+          <td><form method="post" action="/caja-mostral/copias/{{ id }}">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <button type="submit">Descargar</button>
+          </form></td>
+        {% else %}<td colspan="5">Sin copias</td>{% endif %}</tr>
+      {% else %}<tr><td colspan="6">Sin puestos.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(copies) }}
+</section>
+{% endblock %}

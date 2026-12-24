@@ -3,7 +3,7 @@
 {% block title %}Estado de los puestos{% endblock %}
 {% block content %}
 {{ breadcrumb([('Caja Mostral', '/caja-mostral'), ('Estado de los puestos', none)]) }}
-<div class="page-head"><h1>Estado de los puestos</h1></div>
+<div class="page-head"><h1>Estado de los puestos</h1><a class="button" href="/caja-mostral/copias">Copias operativas</a></div>
 <section class="card" aria-labelledby="published-revision">
   <h2 id="published-revision">Última publicación de precios confirmada por DYS</h2>
   {% if publication %}

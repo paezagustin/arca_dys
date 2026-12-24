@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, Numeric,
     String, UniqueConstraint, Uuid, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -20,6 +20,30 @@ class PosStation(Base):
     login_failures = Column(Integer, nullable=False, default=0)
     login_window_until = Column(DateTime(timezone=True))
     cash_register_id = Column(Uuid, ForeignKey("pos_cash_registers.id"), index=True)
+
+
+class PosBackup(Base):
+    __tablename__ = "pos_backups"
+    __table_args__ = (UniqueConstraint("station_id", "sha256", name="uq_pos_backup_content"),)
+    id = Column(Uuid, primary_key=True, default=uuid4)
+    station_id = Column(Uuid, ForeignKey("pos_stations.id"), nullable=False)
+    received_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    sha256 = Column(String(64), nullable=False)
+    size = Column(Integer, nullable=False)
+    version = Column(Integer, nullable=False)
+    sequences = Column(JSONB, nullable=False)
+    content = Column(LargeBinary, nullable=False)
+
+
+class PosBackupDownload(Base):
+    __tablename__ = "pos_backup_downloads"
+    id = Column(Integer, primary_key=True)
+    occurred_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    admin_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    station_id = Column(Uuid, ForeignKey("pos_stations.id"), nullable=False)
+    # La auditoría sobrevive a la rotación del archivo.
+    backup_id = Column(Uuid, nullable=False)
+    sha256 = Column(String(64), nullable=False)
 
 
 class PosOperator(Base):

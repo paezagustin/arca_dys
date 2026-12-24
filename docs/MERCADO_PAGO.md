@@ -2,7 +2,7 @@
 
 ## Búsqueda de avisos faltantes
 
-Desde `0055_background_recovery`, `MP_SEARCH_ENABLED` vale `true` por defecto.
+Desde `0057_background_recovery`, `MP_SEARCH_ENABLED` vale `true` por defecto.
 Con `false`, en simulación o sin token o cuenta receptora, se omite la búsqueda.
 No cambia la recepción de notificaciones. El primer intento empieza un minuto
 después del arranque. Entre búsquedas hay diez minutos de espera.

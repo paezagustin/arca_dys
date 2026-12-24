@@ -307,7 +307,7 @@ ya fue confirmada y el worker puede emitir al arrancar; una uncertain debe consu
 por su número. El despliegue no autoriza otra factura ni borra esas operaciones.
 En una migración desde el sistema original, esta tabla será nueva y estará vacía.
 
-Con `0055_background_recovery` se consulta automáticamente cada emisión incierta
+Con `0057_background_recovery` se consulta automáticamente cada emisión incierta
 sin reenviarla. Revisar antes de arrancar también las búsquedas de MP, habilitadas
 por defecto según [la guía de Mercado Pago](MERCADO_PAGO.md). Una reversión de
 0055 elimina el cursor y las esperas. Revisar primero las solicitudes activas,

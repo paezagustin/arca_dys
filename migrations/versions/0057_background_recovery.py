@@ -2,8 +2,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0055_background_recovery"
-down_revision = "0054_credit_daily_sale"
+revision = "0057_background_recovery"
+down_revision = "0056_pos_backups"
 branch_labels = None
 depends_on = None
 

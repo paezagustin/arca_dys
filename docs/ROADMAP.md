@@ -11,6 +11,12 @@ Probar la migración 0055, la conciliación por ID con turno abierto y la pérdi
 de un puesto en PostgreSQL descartable. Verificar el arqueo congelado tras
 recuperar una venta tardía. Actualizar ArcaDyS antes de aprovechar la prueba
 de origen en Mostral.
+## 24/12/2026 · Continuidad de Mostral
+
+Antes del piloto, verificar `0056_pos_backups` en PostgreSQL descartable y
+ensayar descarga y restauración por puesto con datos ficticios. Actualizar
+ArcaDyS primero. Verificar la numeración de efectivo y fiado y el control
+de Caja compartida tras recuperar una copia atrasada.
 
 ## 20/12/2026 · MOST-45 · Cobros declarados
 
