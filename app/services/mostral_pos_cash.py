@@ -1,5 +1,6 @@
 """Turnos de cajón físico y movimientos manuales de Mostral POS."""
 import json
+from contextlib import nullcontext
 from datetime import UTC, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -15,7 +16,7 @@ from app.models.mostral_pos import (
     PosCashCheckpoint, PosCashClosure, PosCashMovement, PosCashRegister, PosCashShift, PosCashShiftStation,
     PosCreditPayment, PosLateSale, PosOperation, PosSale, PosSaleCorrection, PosStation,
 )
-from app.services.mostral_pos_access import Permission
+from app.services.mostral_pos_access import Permission, revoke_station_access
 from contracts.mostral_pos.v1.models import Cash, CashShift, Electronic, Receipt
 
 BUENOS_AIRES = ZoneInfo("America/Argentina/Buenos_Aires")
@@ -79,12 +80,16 @@ def insert_operation(db, command, operation_type, fingerprint, received_at):
     return operation, receipt
 
 
-def confirm_operation(db, principal, command, operation_type, apply, *, prepare=None):
-    principal.validate_ids(command.station_id, command.operator_id)
+def command_hash(command, operation_type):
     command_data = command.model_dump(mode="json")
     command_data["occurred_at"] = command.occurred_at.astimezone(UTC).isoformat()
     content = json.dumps([operation_type, command_data], sort_keys=True, separators=(",", ":"))
-    fingerprint = sha256(content.encode("utf-8")).hexdigest()
+    return sha256(content.encode("utf-8")).hexdigest()
+
+
+def confirm_operation(db, principal, command, operation_type, apply, *, prepare=None):
+    principal.validate_ids(command.station_id, command.operator_id)
+    fingerprint = command_hash(command, operation_type)
     operation_id = UUID(command.operation_id)
     lock_operation(db, operation_id)
     previous = db.get(PosOperation, operation_id)
@@ -97,12 +102,12 @@ def confirm_operation(db, principal, command, operation_type, apply, *, prepare=
         if pending.command_hash != fingerprint:
             raise PosCashError(409, "operation_id_conflict", "Ese ID ya se registró con otros datos.")
         raise PosCashError(409, "reconciliation_required",
-                           "La venta tardía quedó registrada para conciliar en Caja Mostral.")
+                           "La venta quedó registrada para conciliar en Caja Mostral.")
     received_at = utcnow()
-    if prepare is not None:
-        prepare(db, principal, command, operation_id, received_at, fingerprint)
-    operation, receipt = insert_operation(db, command, operation_type, fingerprint, received_at)
-    resource_id = apply(db, principal, command, operation_id, received_at)
+    guard = prepare(db, principal, command, operation_id, received_at, fingerprint) if prepare else nullcontext()
+    with guard:
+        operation, receipt = insert_operation(db, command, operation_type, fingerprint, received_at)
+        resource_id = apply(db, principal, command, operation_id, received_at)
     if resource_id is not None:
         receipt.resource_id = resource_id
         operation.receipt = receipt.model_dump(mode="json")
@@ -177,7 +182,7 @@ def expected_cash_expression():
     ).where(PosCashMovement.shift_id == PosCashShift.id, PosCashMovement.active).scalar_subquery()
     net_sales = select(func.coalesce(func.sum(PosSale.cash_amount), 0)).where(
         PosSale.shift_id == PosCashShift.id,
-        ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists(),
+        ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id, PosLateSale.after_close).exists(),
     ).scalar_subquery()
     net_collections = select(func.coalesce(func.sum(PosCreditPayment.cash_amount), 0)).where(
         PosCreditPayment.shift_id == PosCashShift.id).scalar_subquery()
@@ -243,9 +248,10 @@ def invalidate_checkpoint(db, shift_id, station_id):
 def checkpoint_rows(shift_ids):
     after_close = select(CreditMovement.id).where(CreditMovement.pos_operation_id == PosSale.id,
                                                   CreditMovement.after_close.is_(True)).exists()
+    late_sale = select(PosLateSale.id).where(PosLateSale.id == PosSale.id, PosLateSale.after_close).exists()
     sequences = (select(PosSale.shift_id, PosSale.station_id, func.count().label("sale_count"),
                         func.max(PosSale.station_sale_seq).label("last_sale_seq"))
-                 .where(PosSale.shift_id.in_(shift_ids), ~after_close, ~select(PosLateSale.id).where(PosLateSale.id == PosSale.id).exists())
+                 .where(PosSale.shift_id.in_(shift_ids), ~after_close, ~late_sale)
                  .group_by(PosSale.shift_id, PosSale.station_id).subquery())
     return (
         select(PosCashShiftStation.shift_id, PosStation.id, PosStation.name,
@@ -298,6 +304,34 @@ def close_shift(db, principal, command, operation_id, received_at):
     shift.counted_cash = Decimal(command.counted_cash)
     db.add(PosCashClosure(shift_id=shift.id, operation_id=operation_id, expected_cash=expected))
     return command.shift_id
+
+
+def close_lost_station(db, shift_id, station_id, admin_id, last_known_seq, counted_cash, reason, confirm):
+    reason = reason.strip()
+    if (confirm != "yes" or not 1 <= len(reason) <= 200 or "\x00" in reason
+            or not 0 <= last_known_seq <= 2147483647 or not 0 <= counted_cash < 10**16):
+        raise PosCashError(422, "invalid_request", "Revisá los datos y confirmá el cierre excepcional.")
+
+    # Mismo orden de bloqueo que la API del puesto. La revocación y el
+    # arqueo deben confirmarse juntos, sin inventar un operador del POS.
+    station = db.get(PosStation, station_id, with_for_update=True)
+    shift = db.get(PosCashShift, shift_id, with_for_update={"key_share": True})
+    if not shift or not station or station.cash_register_id != shift.cash_register_id or shift.closed_at:
+        raise PosCashError(409, "shift_conflict", "Revisá el puesto y el turno abierto.")
+    stations = station_checkpoints(db, shift.id)
+    lost = next((row for row in stations if row.id == station_id), None)
+    if not lost or last_known_seq < max(lost.last_sale_seq, lost.reported_seq or 0):
+        raise PosCashError(409, "shift_conflict", "Revisá la última secuencia conocida del puesto perdido.")
+    if any(not checkpoint_ready(row) for row in stations if row.id != station_id):
+        raise PosCashError(409, "shift_conflict", "Prepará los demás puestos antes del cierre excepcional.")
+    expected = db.scalar(select(expected_cash_expression()).where(PosCashShift.id == shift.id))
+    revoke_station_access(db, station.id)
+    station.cash_register_id = None  # Conservar su pertenencia histórica, excluirlo del próximo turno.
+    shift.closed_at = utcnow()
+    shift.counted_cash = Decimal(counted_cash)
+    db.add(PosCashClosure(shift_id=shift.id, expected_cash=expected, lost_station_id=station_id,
+                          admin_id=admin_id, last_known_seq=last_known_seq, reason=reason))
+    db.commit()
 
 
 def net_cash(payments):

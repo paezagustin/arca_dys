@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 from app.api.access import require_admin
 from app.core.database import engine, get_db
 from app.models.business import BusinessEntry
-from app.models.mostral_pos import PosCashRegister, PosCashShift, PosLateSale, PosOperator, PosStation
+from app.models.mostral_pos import PosCashClosure, PosCashRegister, PosCashShift, PosLateSale, PosOperator, PosStation
 from app.services.listings import paginate, parse_filters
-from app.services.mostral_pos_cash import PosCashError
+from app.services.mostral_pos_cash import PosCashError, close_lost_station
 from app.services.mostral_pos_catalog import (
     STATUS_LABELS, latest_publication, station_statuses, stations_needing_review,
 )
@@ -102,6 +102,7 @@ def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, n
                                       context={"report": report, "methods": METHODS, "kinds": KINDS, "register": register, "late": late, "sales": sales,
                                                "error": str(error) if error else None, "failed_sale": failed_sale,
                                                "note": note, "daily_sale": daily_sale,
+                                               "closure": db.get(PosCashClosure, shift_id),
                                                "payment_changes": changes_after_close(db, db.get(PosCashShift, shift_id))})
 
 
@@ -109,6 +110,23 @@ def _render_shift(request, db, shift_id, page=1, error=None, failed_sale=None, n
 def shift_detail(request: Request, shift_id: UUID, page: Annotated[int, Query(ge=1)] = 1,
                  db: Session = Depends(get_db)):
     return _render_shift(request, db, shift_id, page)
+
+
+@router.post("/{shift_id}/cierre-excepcional")
+def exceptional_close(
+    request: Request, shift_id: UUID, station_id: Annotated[UUID, Form()],
+    last_known_seq: Annotated[int, Form(ge=0, le=2147483647)],
+    counted_cash: Annotated[str, Form(pattern=r"^[0-9]{1,16}$")],
+    reason: Annotated[str, Form(max_length=200)], confirm: Annotated[str, Form()] = "",
+    db: Session = Depends(get_db),
+):
+    try:
+        close_lost_station(db, shift_id, station_id, request.state.user.id, last_known_seq,
+                           int(counted_cash), reason, confirm)
+    except PosCashError as exc:
+        db.rollback()
+        return _render_shift(request, db, shift_id, error=exc)
+    return RedirectResponse(f"/caja-mostral/{shift_id}", status_code=303)
 
 
 @router.post("/{shift_id}/ventas-tardias/{sale_id}")

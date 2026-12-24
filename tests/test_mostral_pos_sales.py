@@ -180,7 +180,9 @@ def test_sale_permission_scope_time_and_replay_after_shift_closes(pos, desks, id
     assert pos.post(SALES, headers=shared_seller.headers, json=command).status_code == 403
     assert pos.post(SALES, headers=outside_seller.headers, json=sale(outside_seller, shift)).status_code == 404
     for time in (utcnow() - timedelta(days=1), utcnow() + timedelta(days=1)):
-        response = pos.post(SALES, headers=seller.headers, json=command | {"occurred_at": time.isoformat()})
+        # Cada rechazo queda registrado. No reutilizar su ID para otra hora.
+        invalid = command | {"operation_id": str(uuid4()), "occurred_at": time.isoformat()}
+        response = pos.post(SALES, headers=seller.headers, json=invalid)
         assert response.status_code == 409 and response.json()["code"] == "reconciliation_required"
     # A netbook clock a little ahead of the server is accepted.
     command["occurred_at"] = (utcnow() + timedelta(seconds=30)).isoformat()

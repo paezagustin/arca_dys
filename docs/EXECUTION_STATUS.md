@@ -8,6 +8,12 @@ esperas, antigüedad, monitor, migración y puente MP. Pasaron la compilación
 en memoria de Python, el análisis de plantillas y ensayos aislados con dobles
 de paginación, recuperación fiscal y bloqueo de hilos. Pendientes Docker,
 PostgreSQL y navegador. Sin despliegue ni llamadas a integraciones reales.
+## 24/12/2026 · ARCA-97 y ARCA-98
+
+Cambios locales con `0055_pos_recovery` sobre `0054_credit_daily_sale`.
+Caja Mostral permite conciliar por ID y cerrar excepcionalmente con baja de
+un puesto. El downgrade se detiene si hay datos que 0054 no representa.
+Pruebas de PostgreSQL y web pendientes del supervisor. Sin despliegue.
 
 ## 20/12/2026 · MOST-56 · Corregir pagos y fiado en la venta del día
 

@@ -147,17 +147,20 @@ def end_session(db, principal):
     db.commit()
 
 
-def validate_offline_cash(db, principal, authorization_id: UUID, occurred_at: datetime):
+def validate_offline_cash(db, principal, authorization_id: UUID, occurred_at: datetime, *,
+                          clock_skew=timedelta(0)):
     """Check the original window on sync with a currently authenticated principal.
 
-    The sale use case must also check cash-only, the authorized shift, catalog
-    revision, sequence and timing discrepancies before confirming any sale.
+    A later logout does not invalidate an earlier sale. The caller must
+    independently validate the shift and all payments.
     """
     principal.require(Permission.SELL)
     grant = db.get(PosSession, authorization_id, with_for_update={"read": True})
     if (grant is None or grant.station_id != principal.station_id or grant.operator_id != principal.operator_id
-            or grant.revoked_at is not None or grant.offline_cash_until is None or occurred_at.utcoffset() is None
-            or occurred_at > utcnow() or not grant.issued_at <= occurred_at < grant.offline_cash_until):
+            or grant.offline_cash_until is None or occurred_at.utcoffset() is None
+            or (grant.revoked_at is not None and occurred_at >= grant.revoked_at)
+            or occurred_at >= grant.expires_at
+            or occurred_at > utcnow() + clock_skew or not grant.issued_at <= occurred_at < grant.offline_cash_until):
         principal.forbid("offline_cash_window", Permission.SELL)
 
 
@@ -236,12 +239,16 @@ def update_operator(db, operator_id, *, password=None, permissions=None):
 
 
 def revoke_station(db, station_id):
+    revoke_station_access(db, station_id)
+    db.commit()
+
+
+def revoke_station_access(db, station_id):
     station = _identity(db, PosStation, station_id)
     now = utcnow()
     station.revoked_at = now
     _revoke_sessions(db, PosSession.station_id, station.id, now)
     _event(db, "station_revoked", station_id=station.id)
-    db.commit()
 
 
 def revoke_operator(db, operator_id):

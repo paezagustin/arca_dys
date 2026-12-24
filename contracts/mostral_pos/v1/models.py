@@ -149,6 +149,7 @@ def validate_payments(payments, total):
 
 
 class SaleCommand(WithShift):
+    offline_authorization_id: Id | None = Field(default=None, exclude_if=lambda value: value is None)
     offline: bool = Field(default=False, exclude_if=lambda value: not value)
     station_sale_seq: Sequence
     catalog_revision: Reference

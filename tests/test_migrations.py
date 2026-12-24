@@ -107,6 +107,15 @@ def test_fresh_database_migrates_and_matches_current_models(scratch_database):
         assert "logs_invoice" not in inspect(connection).get_table_names()
 
 
+def test_pos_recovery_round_trip_before_first_use(scratch_database):
+    migrate(scratch_database, "0055_pos_recovery")
+    migrate(scratch_database, "0054_credit_daily_sale", downgrade=True)
+    columns = {c["name"]: c for c in inspect(scratch_database).get_columns("pos_cash_closures")}
+    assert not columns["operation_id"]["nullable"] and "admin_id" not in columns
+    migrate(scratch_database, "0055_pos_recovery")
+    assert "after_close" in {c["name"] for c in inspect(scratch_database).get_columns("pos_late_sales")}
+
+
 def test_offline_credit_migration_preserves_existing_debt(scratch_database):
     before = "0052_pos_expenses"
     migrate(scratch_database, before)

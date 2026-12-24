@@ -130,6 +130,7 @@ class Login(BaseModel):
 
 
 class OfflineCash(BaseModel):
+    supports_sale_origin: bool = True
     authorization_id: UUID
     valid_from: datetime
     valid_until: datetime
