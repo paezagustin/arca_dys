@@ -34,7 +34,7 @@ async def require_web_access(request: Request, db: Session = Depends(get_db)):
     path = request.scope["path"]
     if request.method == "POST" and path in ROUTES:
         return
-    if (path in {"/login", "/health", "/sw.js"} or path.startswith("/mp/webhook")
+    if (path in {"/login", "/health", "/health/workers", "/sw.js"} or path.startswith("/mp/webhook")
             or path.startswith("/assets/") or is_pos_path(path)):
         return
     login_url = "/login?next=" + NOTICES if path == NOTICES else "/login"

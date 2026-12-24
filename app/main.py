@@ -2,7 +2,6 @@ from app.core.access_cookies import cookie_secure
 from contextlib import asynccontextmanager
 from pathlib import Path
 import logging
-from threading import Thread, Event
 from fastapi import FastAPI, Depends
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -42,18 +41,16 @@ async def lifespan(app):
     from app.services.access import ensure_local_admin
     with SessionLocal() as db:
         ensure_local_admin(db)
-    stop = Event()
-    thread = None
+    app.state.workers = None
     if ENV != "test":
-        from app.services.worker import worker
-        thread = Thread(target=worker, args=(stop,), daemon=True, name="business-worker")
-        thread.start()
+        from app.services.worker import Workers
+        app.state.workers = Workers()
+        app.state.workers.start()
     try:
         yield
     finally:
-        stop.set()
-        if thread:
-            thread.join(timeout=2)
+        if app.state.workers:
+            app.state.workers.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
@@ -112,6 +109,13 @@ def health():
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
     return {"status": "ok", "environment": ENV, "integrations": INTEGRATIONS_MODE}
+
+
+@app.get("/health/workers", include_in_schema=False)
+def worker_health():
+    workers = getattr(app.state, "workers", None)
+    report = workers.status() if workers else {"status": "inactive", "tasks": {}}
+    return JSONResponse(report, status_code=200 if report["status"] == "ok" else 503)
 
 
 @app.middleware("http")

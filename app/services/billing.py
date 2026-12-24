@@ -1,7 +1,7 @@
 """Casos de uso fiscales sin HTTP/HTML, serializados y recuperables con PostgreSQL."""
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from uuid import uuid4
@@ -11,7 +11,7 @@ from sqlalchemy import select, text, case
 from sqlalchemy.orm import Session
 from app.core import config
 from app.core.database import engine as default_engine
-from app.models.billing import BillingRequest, BillingReservation
+from app.models.billing import BillingRequest, BillingReservation, utcnow
 from app.models.invoice import Invoice
 from app.models.mostral_pos import PosSale, PosSaleCorrection, PosSaleMPPayment
 from app.models.payment import Payment
@@ -40,6 +40,18 @@ class BillingResult:
 
 def result(row):
     return BillingResult(row.id, row.state, row.invoice_id, row.error)
+
+
+def defer_recovery(row):
+    row.recovery_attempts += 1
+    seconds = min(3600, 60 * 2 ** min(row.recovery_attempts - 1, 6))
+    row.next_attempt_at = utcnow() + timedelta(seconds=seconds)
+
+
+def blocks_point():
+    # Una preparación recuperada espera confirmación en su lugar de la cola.
+    return BillingRequest.state.in_(UNCERTAIN_STATES) | (
+        (BillingRequest.state == "prepared") & (BillingRequest.recovery_attempts > 0))
 
 
 def sale_has_corrections(db, sale_id):
@@ -122,7 +134,7 @@ class BillingService:
             if settings_version is not None and version != settings_version:
                 raise BillingConflict("La configuración cambió. Volvé a revisar y confirmar la factura.")
             unresolved = db.scalar(select(BillingRequest.id).where(BillingRequest.point == point,
-                BillingRequest.voucher_type == 11, BillingRequest.state.in_(UNCERTAIN_STATES)))
+                BillingRequest.voucher_type == 11, blocks_point()))
             if unresolved:
                 if sale is not None:
                     raise BillingConflict("Hay una emisión por verificar en ese punto de venta. Consultá Facturación.")
@@ -182,6 +194,8 @@ class BillingService:
                 or (amounts is not None and {p.id: p.mont for p in payments} != amounts)
                 or (amounts is None and row.payment_ids and sum((p.mont for p in payments), Decimal(0)) != row.total)):
             row.state = "uncertain" if row.payload is not None else "rejected"
+            if row.state == "uncertain":
+                defer_recovery(row)
             row.error = "Algún pago cambió o ya fue facturado. La solicitud se conserva para revisar; no se envió otro comprobante."
             db.commit()
             return result(row)
@@ -193,12 +207,22 @@ class BillingService:
                 row.payload = voucher_payload(row.total, row.invoice_date, row.point, row.voucher_number)
                 row.fiscal_snapshot = dict(row.fiscal_snapshot, number=row.voucher_number)
             row.state, row.error = "sending", None
+            row.next_attempt_at = None
             db.commit()  # Incluye el número exacto: un reinicio obliga a consultar ESTE comprobante.
         except Exception:
             db.rollback()
             row = db.get(BillingRequest, row.id)
-            row.state = "prepared"
-            row.error = "No se pudo iniciar la emisión. No se envió un comprobante; podés reintentar esta solicitud."
+            if row.invoice_id is not None:
+                return result(row)
+            if row.payload is not None:
+                row.state, row.error = "uncertain", "No se pudo confirmar el envío. Se consultará el comprobante."
+                defer_recovery(row)
+            elif row.state == "retry_queued":
+                row.error = "No se pudo preparar el emisor. Se volverá a verificar sin emitir."
+                defer_recovery(row)
+            else:
+                row.state = "prepared"
+                row.error = "No se pudo iniciar la emisión. No se envió un comprobante; podés reintentar esta solicitud."
             db.commit()
             return result(row)
         try:
@@ -221,6 +245,7 @@ class BillingService:
                 # Puede perderse el ACK de COMMIT aunque PostgreSQL lo confirmara.
                 return result(row)
             row.state, row.error = "uncertain", "La emisión necesita verificación. No vuelvas a facturar estos pagos desde otro intento."
+            defer_recovery(row)
             db.commit()
             logger.warning("Emisión por verificar | request_id=%s", row.id)
             return result(row)
@@ -245,6 +270,7 @@ class BillingService:
             payment.registered_arca = True
             db.add(PaymentInvoice(payment_id=payment_id, invoice_id=invoice.id))
         row.invoice_id, row.response, row.state, row.error = invoice.id, response, "authorized", None
+        row.next_attempt_at = None
         db.commit()  # Factura + todos los vínculos + todas las marcas + resultado, juntos.
         return result(row)
 
@@ -254,10 +280,13 @@ class BillingService:
             if found is None:
                 raise ValueError("Solicitud no encontrada")
             point = found.point
-        with self._locked(point) as db:
-            row = db.get(BillingRequest, request_id)
-            if queued_state is not None and row.state != queued_state:
-                return result(row)
+        with self._locked(point, wait=queued_state is None) as db:
+            if db is None:
+                return None
+            row = db.get(BillingRequest, request_id, with_for_update=True)
+            if queued_state is not None and (row.state != queued_state or
+                    (row.next_attempt_at is not None and row.next_attempt_at > utcnow())):
+                return None
             if row.invoice_id is not None:
                 if row.state != "authorized":
                     row.state, row.error = "authorized", None
@@ -265,18 +294,32 @@ class BillingService:
                 return result(row)
             try:
                 gateway = self._gateway(row)
+                if row.payload is None and row.voucher_number is not None:
+                    raise ValueError("Hay un número reservado sin datos para compararlo")
+                if row.payload is None and queued_state == "retry_queued" and row.recovery_attempts:
+                    # Tras una falla de preparación sólo probar disponibilidad.
+                    # No reservar número ni emitir por el mero paso del tiempo.
+                    gateway.last_number(row.point, row.voucher_type)
+                    row.state, row.next_attempt_at = "prepared", None
+                    row.error = "El emisor volvió a estar disponible. Revisá y reintentá esta misma solicitud."
+                    db.commit()
+                    return result(row)
                 if row.payload is not None:
                     response = gateway.lookup(row.payload)
                     if response is not None:
                         return self._finalize(db, row, response)
                 if not retry:
-                    row.state = "uncertain" if row.payload is not None else "prepared"
+                    row.state = "uncertain" if row.payload is not None or row.state == "uncertain" else "prepared"
+                    if row.state == "uncertain":
+                        defer_recovery(row)
+                    else:
+                        row.next_attempt_at = None
                     row.error = "No se confirmó una autorización. Podés consultar otra vez o reintentar la MISMA solicitud."
                     db.commit()
                     return result(row)
                 other = db.scalar(select(BillingRequest.id).where(BillingRequest.point == row.point,
                     BillingRequest.voucher_type == row.voucher_type, BillingRequest.id != row.id,
-                    BillingRequest.state.in_(UNCERTAIN_STATES)))
+                    blocks_point()))
                 if other:
                     raise BillingConflict("Hay otra emisión por verificar")
                 # Reenvío explícito con el MISMO número/payload, jamás otro número.
@@ -284,9 +327,13 @@ class BillingService:
             except Exception:
                 db.rollback()
                 row = db.get(BillingRequest, request_id)
-                if row.payload is not None:
+                if row.invoice_id is not None:
+                    return result(row)
+                if row.payload is not None or row.voucher_number is not None:
                     row.state = "uncertain"
                 row.error = "No se pudo verificar el comprobante; la solicitud se conserva sin reemitir."
+                if row.state in UNCERTAIN_STATES:
+                    defer_recovery(row)
                 db.commit()
                 return result(row)
 
@@ -302,11 +349,16 @@ class BillingService:
                 raise ValueError("Solicitud no encontrada")
             if row.state in {"authorized", "sending", *QUEUED_STATES}:
                 return result(row)
+            if not retry and row.state == "prepared" and row.recovery_attempts and row.payload is None:
+                # No hay comprobante que consultar. Mantener el turno hasta que
+                # la persona confirme expresamente el reintento.
+                return result(row)
             if retry and request_has_corrected_sale(db, row):
                 row.error = "La venta tiene una corrección registrada. Revisá el importe fiscal."
                 db.commit()
                 return result(row)
             row.state = "retry_queued" if retry else "check_queued"
+            row.recovery_attempts, row.next_attempt_at = 0, None
             row.error = None
             db.commit()
             return result(row)
@@ -315,22 +367,35 @@ class BillingService:
         # Detectar un proceso interrumpido sin confundirlo con una emisión activa.
         # Solo una consulta se agenda automáticamente; jamás una nueva emisión.
         with Session(self.engine) as read:
-            interrupted = list(read.execute(select(BillingRequest.id, BillingRequest.point).where(BillingRequest.state == "sending").limit(10)))
+            interrupted = list(read.execute(select(BillingRequest.id, BillingRequest.point).where(BillingRequest.state == "sending")))
         for request_id, point in interrupted:
             with self._locked(point, wait=False) as db:
                 if db is not None:
                     row = db.get(BillingRequest, request_id)
                     if row.state == "sending":
                         row.state = "check_queued"
+                        row.next_attempt_at = None
                         db.commit()
         with Session(self.engine) as read:
-            candidates = list(read.execute(select(BillingRequest.id, BillingRequest.point, BillingRequest.state)
-                .where(BillingRequest.state.in_(QUEUED_STATES))
-                .order_by(case((BillingRequest.state == "queued", 1), else_=0), BillingRequest.created_at, BillingRequest.id).limit(10)))
+            # Elegir primero la cabecera de cada punto y recién después mirar
+            # la espera. Una pausa no habilita a adelantar otra factura.
+            priority = case((BillingRequest.state == "check_queued", 0),
+                            (BillingRequest.state == "uncertain", 1),
+                            (BillingRequest.state == "retry_queued", 2), else_=3)
+            heads = (select(BillingRequest.id, BillingRequest.point, BillingRequest.state,
+                            BillingRequest.next_attempt_at, BillingRequest.created_at)
+                     .where(BillingRequest.state.in_([*QUEUED_STATES, "uncertain"]))
+                     .distinct(BillingRequest.point)
+                     .order_by(BillingRequest.point, priority, BillingRequest.created_at, BillingRequest.id)
+                     .subquery())
+            candidates = list(read.execute(select(heads.c.id, heads.c.point, heads.c.state)
+                .where(heads.c.next_attempt_at.is_(None) | (heads.c.next_attempt_at <= utcnow()))
+                .order_by(heads.c.created_at, heads.c.id)))
         for request_id, point, state in candidates:
             if state != "queued":
-                self.recover(request_id, retry=state == "retry_queued", queued_state=state)
-                return True
+                if self.recover(request_id, retry=state == "retry_queued", queued_state=state) is not None:
+                    return True
+                continue
             with self._locked(point, wait=False) as db:
                 if db is None:
                     continue
@@ -338,7 +403,7 @@ class BillingService:
                 if row.state != "queued":
                     continue
                 blocked = db.scalar(select(BillingRequest.id).where(BillingRequest.point == point,
-                    BillingRequest.state.in_(UNCERTAIN_STATES), BillingRequest.id != request_id))
+                    blocks_point(), BillingRequest.id != request_id))
                 if not blocked:
                     self._send(db, row)
                     return True

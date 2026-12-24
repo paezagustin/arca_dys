@@ -25,6 +25,8 @@ class BillingRequest(Base):
     payload = Column(JSON)
     response = Column(JSON)
     error = Column(Text)
+    recovery_attempts = Column(Integer, nullable=False, server_default="0")
+    next_attempt_at = Column(DateTime(timezone=True))
     invoice_id = Column(Integer, ForeignKey("invoices.id"), unique=True)
     pos_sale_id = Column(Uuid, ForeignKey("pos_sales.id", name="fk_billing_requests_pos_sale"))
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

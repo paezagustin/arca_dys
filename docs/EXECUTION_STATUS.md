@@ -1,5 +1,14 @@
 # Estado de ejecución
 
+## 24/12/2026 · ARCA-100 y ARCA-101
+
+Cambios locales con `0055_background_recovery` sobre `0054_credit_daily_sale`.
+Se incorporaron pruebas de búsqueda y recuperación MP, consulta sin emisión,
+esperas, antigüedad, monitor, migración y puente MP. Pasaron la compilación
+en memoria de Python, el análisis de plantillas y ensayos aislados con dobles
+de paginación, recuperación fiscal y bloqueo de hilos. Pendientes Docker,
+PostgreSQL y navegador. Sin despliegue ni llamadas a integraciones reales.
+
 ## 20/12/2026 · MOST-56 · Corregir pagos y fiado en la venta del día
 
 Los pagos a proveedores se corrigen o anulan sin límite de tiempo ni permisos,

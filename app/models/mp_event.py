@@ -3,6 +3,17 @@ from app.core.database import Base
 from app.models.billing import utcnow
 
 
+class MPSearchState(Base):
+    __tablename__ = "mp_search_state"
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    initial_start = Column(DateTime(timezone=True), nullable=False)
+    cursor_at = Column(DateTime(timezone=True))
+    last_run_at = Column(DateTime(timezone=True))
+    result = Column(String(20))
+    new_count = Column(Integer)
+    updated_count = Column(Integer)
+
+
 class MPEvent(Base):
     __tablename__ = "mp_events"
     __table_args__ = (Index("ix_mp_events_queue", "state", "next_attempt_at"),)

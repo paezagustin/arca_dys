@@ -101,7 +101,7 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
     assert audit_legacy_mp(scratch_database) == before
     assert fiscal_snapshot(scratch_database) == rows
     with scratch_database.connect() as db:
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0054_credit_daily_sale"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0055_background_recovery"
         assert db.execute(text("SELECT oid,conindid FROM pg_constraint WHERE conrelid='invoices'::regclass AND conname='invoices_invoice_number_key'")).one() == constraint
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity)) == 3828
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity).where(MPPaymentIdentity.legacy_duplicate)) == 40
@@ -123,7 +123,8 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
                                          "0037_supplier_price_download", "0038_supplier_xls",
                                          "0039_supplier_ignored_codes", "0040_merge_restock_simple",
                                          "0041_manufacturer_code", "0042_supplier_drafts", "0043_expiries", "0044_received_orders", "0045_order_prices", "0046_order_sheet", "0047_expiry_entries", "0048_push_subscriptions",
-                                         "0049_expiry_notice_days", "0050_supplier_price_settings", "0051_chat_operators"])
+                                         "0049_expiry_notice_days", "0050_supplier_price_settings", "0051_chat_operators",
+                                         "0054_credit_daily_sale"])
 def test_bridge_retry_preserves_the_previous_release(scratch_database, previous):
     seed_legacy_duplicates(scratch_database)
     receipt = migrate_legacy_mp(scratch_database)
@@ -217,6 +218,7 @@ def test_notifications_keep_legacy_rows_and_store_evidence_without_rebilling(scr
     before = fiscal_snapshot(scratch_database)
     gateway = Mock()
     inbox = MPInbox(engine=scratch_database, gateway_factory=lambda: gateway)
+    assert inbox.receive_search_page([resource(identifier="SIM-DUP-4")]) == (0, 0)
     event = inbox.receive({"id":"SIM-DUP-DELIVERY","data":{"id":"SIM-DUP-4"}})
     inbox.process_one(event)
     gateway.fetch.assert_not_called()

@@ -1,16 +1,20 @@
 """Lecturas MP exclusivamente sobre endpoints conocidos. Sin operaciones de dinero."""
 import re
+from datetime import timedelta
 import requests
 from app.core import config
 from app.core.safety import require_live_integrations
+from app.services.payments import provider_date
+
+MAX_OFFSET = 10000
 
 
 class MPGateway:
-    def _get(self, path):
+    def _get(self, path, *, params=None):
         require_live_integrations()
         if not config.MP_ACCESS_TOKEN or not config.MP_COLLECTOR_ID:
             raise ValueError("Falta configurar token/cuenta de Mercado Pago")
-        response = requests.get("https://api.mercadopago.com/" + path,
+        response = requests.get("https://api.mercadopago.com/" + path, params=params,
             headers={"Authorization": "Bearer " + config.MP_ACCESS_TOKEN}, timeout=(5, 10), allow_redirects=False)
         response.raise_for_status()
         if response.status_code != 200:
@@ -20,6 +24,55 @@ class MPGateway:
     def _owner(self, value):
         if str(value) != config.MP_COLLECTOR_ID:
             raise ValueError("El recurso pertenece a otra cuenta MP")
+
+    def search_pages(self, start, end, found=None):
+        """Ventana fija. MP permite hasta 50 filas y offset 10000."""
+        offset, total = 0, None
+        seen = set() if found is None else found
+        window = set()
+        while True:
+            page = self._get("v1/payments/search", params={
+                "range": "date_last_updated", "sort": "date_last_updated", "criteria": "asc",
+                "begin_date": start.isoformat(timespec="milliseconds"),
+                "end_date": end.isoformat(timespec="milliseconds"), "limit": 50, "offset": offset,
+            })
+            paging, rows = page["paging"], page["results"]
+            if (type(paging["total"]) is not int or paging["total"] < 0 or paging["offset"] != offset
+                    or not isinstance(rows, list) or len(rows) > 50
+                    or (total is not None and paging["total"] != total)):
+                raise ValueError("Paginación MP inconsistente")
+            total = paging["total"]
+            if total > MAX_OFFSET:
+                # Repetir el límite entre subventanas. El inbox deduplica por versión.
+                span_ms = (end - start) // timedelta(milliseconds=1)
+                middle = start + timedelta(milliseconds=span_ms // 2)
+                if middle <= start or middle >= end:
+                    raise ValueError("Demasiados pagos en el mismo instante")
+                for bounds in ((start, middle), (middle, end)):
+                    yield from self.search_pages(*bounds, found=window)
+                seen.update(window)
+                if len(window) != total:
+                    raise ValueError("Cambió el total durante la búsqueda MP")
+                return
+            if offset + len(rows) > total or (not rows and offset < total):
+                raise ValueError("Página MP incompleta")
+            own = []
+            for row in rows:
+                identifier = str(row["id"])
+                if (not re.fullmatch(r"[0-9]{1,50}", identifier) or identifier in window
+                        or not start <= provider_date(row["date_last_updated"]) <= end):
+                    raise ValueError("Resultado de búsqueda MP inválido o repetido")
+                window.add(identifier)
+                seen.add(identifier)
+                # La búsqueda puede traer pagos hechos por la cuenta o de prueba:
+                # se omiten sin frenar la recuperación de los cobros propios.
+                collector = row.get("collector_id") or (row.get("collector") or {}).get("id")
+                if str(collector) == config.MP_COLLECTOR_ID and row.get("live_mode") is True:
+                    own.append(row)
+            yield own
+            offset += len(rows)
+            if offset == total:
+                return
 
     def payment(self, payment_id):
         if not re.fullmatch(r"[0-9]{1,50}", str(payment_id)):

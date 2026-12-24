@@ -1,5 +1,26 @@
 # Mercado Pago: contratos, recepción y recuperación
 
+## Búsqueda de avisos faltantes
+
+Desde `0055_background_recovery`, `MP_SEARCH_ENABLED` vale `true` por defecto.
+Con `false`, en simulación o sin token o cuenta receptora, se omite la búsqueda.
+No cambia la recepción de notificaciones. El primer intento empieza un minuto
+después del arranque. Entre búsquedas hay diez minutos de espera.
+
+Se usa [la búsqueda de pagos de MP](https://www.mercadopago.com.ar/developers/en/docs/subscriptions/additional-content/payment-management?scope=prod)
+por `date_last_updated`. La primera ventana abarca siete días. Las siguientes
+repiten quince minutos desde el último corte completo. Se piden hasta 50 pagos
+por página y se subdividen los períodos con más de 10.000 resultados.
+Si falla una página se conserva lo ya encolado y se vuelve a leer desde el
+mismo inicio. No se adelanta el cursor ante resultados inconsistentes.
+
+Configuración de Mercado Pago muestra el último intento, el último corte completo
+y cuántos pagos nuevos o con cambios entraron a la cola. El historial identifica
+los pagos descubiertos y el resultado de su validación por ID. Sólo se guarda
+un evento de búsqueda por ID y fecha de actualización. Si el detalle todavía es
+anterior, el inbox lo vuelve a pedir. Los grupos históricos repetidos quedan
+excluidos. La búsqueda no factura ni reconstruye ventas o cierres.
+
 ## Recepción y procesamiento
 El POST se confirma con 200 únicamente después de guardar la notificación en
 mp_events. Un worker liviano en el mismo proceso web consulta PostgreSQL cada 3s;

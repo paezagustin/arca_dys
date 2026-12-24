@@ -1,5 +1,11 @@
 # Roadmap y condiciones de salida
 
+## 24/12/2026 · ARCA-100 y ARCA-101
+
+Implementadas la búsqueda de cobros sin aviso, la consulta de facturas inciertas,
+las esperas y alertas fiscales y la separación de tareas. Antes de integrar,
+validar la revisión 0055, la suite en PostgreSQL descartable y las pantallas.
+
 ## 20/12/2026 · MOST-45 · Cobros declarados
 
 Actualizar primero ArcaDyS y después Mostral. Desde Historial, el operador

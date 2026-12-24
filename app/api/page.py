@@ -1,3 +1,4 @@
+from datetime import timedelta
 from fastapi import APIRouter, Request, Depends, Query, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
@@ -8,7 +9,7 @@ from app.models.billing import BillingRequest
 from app.models.mostral_pos import PosSaleMPPayment
 from app.services.billing import UNCERTAIN_STATES
 from app.services.settings import read_settings, manual_invoice_limits
-from app.services.listings import parse_filters, payment_statement, paginate, payment_totals
+from app.services.listings import business_today, parse_filters, payment_statement, paginate, payment_totals
 from app.services.mp_identity import operational_payment
 from app.services.payments import STATUSES
 from app.web import templates
@@ -29,6 +30,16 @@ def date_range(statement, field, filters):
     if filters.end:
         statement = statement.where(field <= filters.end)
     return statement
+
+
+def aging_requests(db):
+    today = business_today()
+    rows = db.execute(select(BillingRequest.id, BillingRequest.point, BillingRequest.invoice_date)
+        .where(BillingRequest.state.in_([*UNCERTAIN_STATES, "queued", "prepared"]),
+               BillingRequest.invoice_date <= today - timedelta(days=3))
+        .distinct(BillingRequest.point)
+        .order_by(BillingRequest.point, BillingRequest.invoice_date, BillingRequest.created_at, BillingRequest.id))
+    return [(row, (today - row.invoice_date).days) for row in rows]
 
 
 @router.get("/invoice/manual")
@@ -56,7 +67,8 @@ def invoice_page(request: Request, facturado: str = "no", fecha_desde: str | Non
     eligible_page_ids = set(db.scalars(eligible.with_only_columns(Payment.id).where(Payment.id.in_(page_ids))))
     pos_payment_ids = set(db.scalars(select(PosSaleMPPayment.payment_id).where(PosSaleMPPayment.payment_id.in_(page_ids))))
     return templates.TemplateResponse(request=request, name="pagina_facturacion.html", context={"filters": filters,
-        "payments": payments_result, "eligible_page_ids": eligible_page_ids, "pos_payment_ids": pos_payment_ids,
+        "aging": aging_requests(db), "payments": payments_result,
+        "eligible_page_ids": eligible_page_ids, "pos_payment_ids": pos_payment_ids,
         "invoices": paginate(db, invoices, invoices_page, page_size),
         "attempts": paginate(db, attempts, requests_page, page_size), "count": count, "total": total,
         "eligible_count": eligible_count, "eligible_total": eligible_total, "page_size": page_size, "review": review})
@@ -71,7 +83,7 @@ def billing_history(request: Request, state: str = "all", page: int = Query(1, g
     elif state != "all":
         raise HTTPException(422, "Elegí un estado válido")
     return templates.TemplateResponse(request=request, name="billing_history.html", context={
-        "attempts": paginate(db, statement, page, page_size), "state": state})
+        "attempts": paginate(db, statement, page, page_size), "state": state, "aging": aging_requests(db)})
 
 
 @router.get("/payments")

@@ -20,6 +20,18 @@ from app.services.payments import normalize_payment, provider_date
 TOPICS = {"payment", "merchant_order", "order", "point_integration_wh"}
 
 
+def stored_update(payment):
+    if payment.provider_updated_at is not None:
+        return payment.provider_updated_at
+    if payment.raw_json and payment.raw_json.get("date_last_updated"):
+        return provider_date(payment.raw_json["date_last_updated"])
+    return None
+
+
+def search_key(identifier, updated):
+    return sha256(f"search:{identifier}:{updated}".encode()).hexdigest()
+
+
 def validate_signature(signature, request_id, query_id, secret):
     if not all([signature, request_id, query_id, secret]):
         return False
@@ -79,6 +91,36 @@ class MPInbox:
             db.commit()
             return event_id
 
+    def receive_search_page(self, rows):
+        """Persistir la página antes de pedir la siguiente, sin tocar pagos."""
+        changes = [(str(raw["id"]), provider_date(raw["date_last_updated"])) for raw in rows]
+        new = updated = 0
+        with Session(self.engine) as db:
+            known = dict(db.execute(select(MPPaymentIdentity.id_payment_mp, Payment)
+                .outerjoin(Payment, Payment.id == MPPaymentIdentity.payment_id)
+                .where(MPPaymentIdentity.id_payment_mp.in_([key for key, _ in changes]))).all())
+            for identifier, timestamp in changes:
+                payment = known.get(identifier)
+                if identifier in known:
+                    if payment is None:  # Grupo legacy_duplicate sin representante.
+                        continue
+                    last = stored_update(payment)
+                    if last is not None and timestamp <= last:
+                        continue
+                version = timestamp.isoformat()
+                payload = {"source": "search", "type": "payment", "data": {"id": identifier},
+                           "date_last_updated": version}
+                event_id = db.scalar(insert(MPEvent).values(id=str(uuid4()), topic="payment", resource=identifier,
+                    dedup_key=search_key(identifier, version), payload=payload)
+                    .on_conflict_do_nothing(index_elements=["dedup_key"]).returning(MPEvent.id))
+                if event_id is not None:
+                    if payment is None:
+                        new += 1
+                    else:
+                        updated += 1
+            db.commit()
+        return new, updated
+
     def process_one(self, event_id=None):
         with Session(self.engine) as db:
             query = select(MPEvent).where(MPEvent.state.in_(["pending", "error"]), MPEvent.next_attempt_at <= utcnow())
@@ -102,6 +144,11 @@ class MPInbox:
                     else:
                         resources = self.gateway_factory().fetch(row.topic, row.resource)
                         normalized = sorted([normalize_payment(raw) for raw in resources], key=lambda p: p["id_payment_mp"])
+                        version = row.payload.get("date_last_updated")
+                        if version and row.dedup_key == search_key(row.resource, version):
+                            if (len(normalized) != 1 or normalized[0]["id_payment_mp"] != row.resource
+                                    or normalized[0]["provider_updated_at"] < provider_date(version)):
+                                raise ValueError("MP todavía no devolvió la versión buscada")
                         outcomes = [self._apply(db, row, data) for data in normalized]
                         changed, review = sum(value > 0 for value in outcomes), any(value < 0 for value in outcomes)
                 row.state = "review" if review else ("processed" if changed else "ignored")
@@ -129,9 +176,7 @@ class MPInbox:
         previous = payment.status if payment else None
         previous_data = None
         if payment:
-            last = payment.provider_updated_at
-            if last is None and payment.raw_json and payment.raw_json.get("date_last_updated"):
-                last = provider_date(payment.raw_json["date_last_updated"])
+            last = stored_update(payment)
             if last and data["provider_updated_at"] < last:
                 return 0
             from decimal import Decimal

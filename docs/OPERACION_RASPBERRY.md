@@ -307,6 +307,28 @@ ya fue confirmada y el worker puede emitir al arrancar; una uncertain debe consu
 por su número. El despliegue no autoriza otra factura ni borra esas operaciones.
 En una migración desde el sistema original, esta tabla será nueva y estará vacía.
 
+Con `0055_background_recovery` se consulta automáticamente cada emisión incierta
+sin reenviarla. Revisar antes de arrancar también las búsquedas de MP, habilitadas
+por defecto según [la guía de Mercado Pago](MERCADO_PAGO.md). Una reversión de
+0055 elimina el cursor y las esperas. Revisar primero las solicitudes activas,
+respaldar y detener el proceso. Se conservan los eventos y comprobantes.
+
+Para el monitor, consultar `GET /health/workers` en la LAN. Devuelve 200 o 503 y
+la hora de la última vuelta terminada sin excepción de cada hilo en Buenos Aires.
+Una cola vacía también cuenta como vuelta terminada. Al inicio la hora puede
+estar vacía. Se alerta por hilo detenido o por más de cinco minutos sin avance,
+adicionales al intervalo de avisos (60 s) o búsqueda MP (600 s). El monitor
+indica actividad del proceso. Verificar aparte el resultado de los eventos y
+solicitudes. Los datos del monitor se reinician con el proceso.
+
+Conservar `/health` como comprobación de servicio. Usar el 503 de tareas para
+avisar y revisar la operación en curso, sin reinicio automático. Hay un solo
+hilo fiscal. MP, búsqueda, precios, catálogo y avisos tienen hilos separados.
+Los tiempos máximos de conexión y lectura por petición siguen en 5/45 s
+para el proveedor fiscal y 5/10 s para MP. No son límites del trámite completo.
+Compose concede 330 s al apagado de FastAPI, incluidos hasta 310 s de espera
+por la tarea fiscal. Ante un corte en envío se consulta el número guardado.
+
 Recrear únicamente la web, usando la imagen construida y la DB existente:
 
 ```sh

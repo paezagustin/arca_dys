@@ -12,4 +12,7 @@
 <div class="actions"><form method="post" action="/ARCA/requests/{{ operation.id }}/recover"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button>Consultar comprobante</button></form>
 <form method="post" action="/ARCA/requests/{{ operation.id }}/retry"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="quiet">Reintentar esta solicitud</button></form></div>
 <button type="button" class="help-trigger" data-help-next aria-label="Ayuda">?</button><template>Antes de reintentar se consultará el mismo comprobante. No vuelvas a seleccionar estos pagos en otro intento.</template>{% endif %}
+{% if operation.next_attempt_at %}
+<p class="notice" role="status">{% if operation.state in ['retry_queued','check_queued'] %}No se pudo completar la verificación. {% endif %}Se volverá a verificar sin emitir a partir del {{ operation.next_attempt_at|local_date }}.</p>
+{% endif %}
 <p class="muted"><small>Solicitud: {{ operation.id }}</small></p></section>{% endblock %}

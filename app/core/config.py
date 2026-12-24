@@ -65,3 +65,4 @@ MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
 MP_WEBHOOK_SECRET = os.getenv("MP_WEBHOOK_SECRET", "")
 MP_LEGACY_WEBHOOK_TOKEN = os.getenv("MP_LEGACY_WEBHOOK_TOKEN", "")
 MP_COLLECTOR_ID = os.getenv("MP_COLLECTOR_ID", "")
+MP_SEARCH_ENABLED = os.getenv("MP_SEARCH_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}

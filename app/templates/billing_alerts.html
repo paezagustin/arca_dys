@@ -1,0 +1,9 @@
+<div data-report-results="billing-alerts">
+{% for row, days in aging %}
+<div class="notice warning" role="alert">
+  Punto de venta {{ row.point }} · Hay una solicitud pendiente de hace {{ days }} días
+  ({{ row.invoice_date|local_date }}). {% if days < 5 %}Revisala antes de que se cumplan 5 días corridos.{% else %}Revisá el plazo con la persona responsable de facturar.{% endif %}
+  <a href="/ARCA/requests/{{ row.id }}">Ver solicitud</a>
+</div>
+{% endfor %}
+</div>

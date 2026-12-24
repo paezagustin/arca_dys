@@ -48,6 +48,18 @@ Consultar comprobante y, si corresponde, Reintentar esta solicitud. No crear otr
 intento para resolver una descarga o respuesta perdida. Historial de solicitudes
 permite volver al resultado. No se cargan ventas ni egresos al facturar.
 
+Si aparece **Por verificar**, el sistema consulta el mismo comprobante después
+de un minuto y va espaciando las consultas hasta una por hora. Sólo lo marca
+como facturado si se confirma la autorización. Mientras tanto, las siguientes
+facturas del mismo punto esperan. Si falló la preparación de un reintento antes
+de asignar número, el sistema comprueba si volvió el emisor. Cuando esté
+disponible, revisá el importe y usá **Reintentar esta solicitud**.
+
+Desde los tres días corridos de la fecha del comprobante, Facturación y el
+historial muestran la solicitud pendiente más antigua de cada punto aunque
+los filtros la oculten. Revisala antes de cumplir cinco días. El sistema
+conserva la fecha original.
+
 ## Registrar ventas del día
 En Gestión pulsar Registrar ventas del día. La fecha empieza en hoy y se puede
 cambiar. Si hay turnos cerrados de Caja Mostral con esa fecha, el monto en efectivo

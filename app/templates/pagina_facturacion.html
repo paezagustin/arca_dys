@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% from "components.html" import pager, attempt_table, metric_card with context %}
 {% block title %}Facturación{% endblock %}{% block content %}
 <div class="page-head"><div><h1>Facturación</h1></div><a class="button quiet" href="/page/invoice/manual">Factura por importe</a></div>
+{% include "billing_alerts.html" %}
 {% if review %}<div class="notice warning" role="alert">Hay solicitudes que necesitan revisión. <a href="/page/billing-requests?state=review">Ver solicitudes</a>. Antes de volver a facturar un pago, revisá su resultado.</div>{% endif %}
 
 <details class="card filters"{% if request.query_params.get("facturado") %} open{% endif %}><summary data-report-results="filter-summary">Filtros · {{ filters.start|local_date if filters.start else 'Sin límite inicial' }} a {{ filters.end|local_date if filters.end else 'Sin límite final' }} · {{ {'no':'No facturados','si':'Facturados','todo':'Todos'}.get(filters.facturado) }}</summary><form method="get" data-auto-filter data-report-filter><div class="fields">

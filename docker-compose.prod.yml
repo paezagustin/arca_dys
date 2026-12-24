@@ -17,6 +17,7 @@ services:
       retries: 10
     restart: unless-stopped
   fastapi:
+    stop_grace_period: 330s
     container_name: fastapi_app
     build:
       context: .

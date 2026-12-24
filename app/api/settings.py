@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core import config
 from app.api.access import require_admin
-from app.models.mp_event import MPEvent
+from app.models.mp_event import MPEvent, MPSearchState
+from app.services.mp_search import inactive_reason
 from app.services.settings import read_settings, save_settings
 from app.services.mp_inbox import MPInbox
 from app.services.listings import paginate
@@ -41,7 +42,8 @@ def mp_settings(request: Request, page: int = Query(1, ge=1), db: Session = Depe
     events = paginate(db, select(MPEvent).order_by(MPEvent.received_at.desc(), MPEvent.id.desc()), page, 25)
     ready = {"Token de acceso": bool(config.MP_ACCESS_TOKEN), "Cuenta receptora": bool(config.MP_COLLECTOR_ID),
              "Firma de notificaciones": bool(config.MP_WEBHOOK_SECRET), "Entrada QR/IPN alternativa": len(config.MP_LEGACY_WEBHOOK_TOKEN) >= 32}
-    return templates.TemplateResponse(request=request, name="mp_settings.html", context={"events": events, "ready": ready})
+    return templates.TemplateResponse(request=request, name="mp_settings.html", context={
+        "events": events, "ready": ready, "search": db.get(MPSearchState, 1), "inactive": inactive_reason()})
 
 
 @router.post("/settings/mp/events/{event_id}/retry")
