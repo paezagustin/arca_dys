@@ -101,7 +101,7 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
     assert audit_legacy_mp(scratch_database) == before
     assert fiscal_snapshot(scratch_database) == rows
     with scratch_database.connect() as db:
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0054_credit_daily_sale"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0055_pos_backups"
         assert db.execute(text("SELECT oid,conindid FROM pg_constraint WHERE conrelid='invoices'::regclass AND conname='invoices_invoice_number_key'")).one() == constraint
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity)) == 3828
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity).where(MPPaymentIdentity.legacy_duplicate)) == 40

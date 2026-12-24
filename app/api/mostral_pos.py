@@ -5,13 +5,18 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.invoice import invoice_pdf_response
 from app.core.database import get_db
 from app.core.mostral_pos import PREFIX
+from app.models.billing import utcnow
+from app.models.mostral_pos import PosStation
+from app.services import mostral_pos_backups as backups
 from app.models.invoice import Invoice
 from app.services import expiries, mostral_pos_expenses as expenses
 from app.services.billing import BillingConflict, BillingService, get_billing_service
@@ -142,6 +147,9 @@ class ActiveCashShift(BaseModel):
 
 
 class SessionInfo(BaseModel):
+    server_time: datetime
+    station_expires_at: datetime
+    last_sale_seq: int | None
     station_id: UUID
     operator_id: UUID
     expires_at: datetime
@@ -163,9 +171,44 @@ def _session_info(db, principal):
     cash_register_id, shift = session_drawer(db, principal)
     active_shift = ActiveCashShift(shift_id=shift.id, opened_at=shift.opened_at,
                                    business_date=shift.business_date) if shift is not None else None
-    return SessionInfo(station_id=principal.station_id, operator_id=principal.operator_id,
+    return SessionInfo(server_time=utcnow(), station_expires_at=db.get(PosStation, principal.station_id).expires_at,
+                       last_sale_seq=backups.last_sequence(db, principal.station_id, shift.id) if shift else None,
+                       station_id=principal.station_id, operator_id=principal.operator_id,
                        expires_at=principal.expires_at, permissions=sorted(principal.permissions), offline_cash=offline,
                        cash_register_id=cash_register_id, active_cash_shift=active_shift)
+
+
+@router.get("/backups")
+def backup_station(request: Request, db: Session = Depends(get_db)):
+    station = authenticate_station(db, _station_token(request))
+    return {"station_id": station.id, "station_expires_at": station.expires_at, "server_time": utcnow()}
+
+
+@router.post("/backups")
+async def upload_backup(request: Request, db: Session = Depends(get_db)):
+    token = _station_token(request)
+
+    def verify():
+        authenticate_station(db, token)
+        db.rollback()  # No mantener el bloqueo durante la transferencia.
+
+    await run_in_threadpool(verify)
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > backups.MAX_SIZE:
+            raise HTTPException(413, "La copia supera los 32 MiB.")
+        data.extend(chunk)
+
+    def save():
+        station = authenticate_station(db, token, for_login=True)
+        try:
+            return backups.store_backup(db, station.id, bytes(data))
+        except SQLAlchemyError:
+            # Una excepción con parámetros SQL no debe exponer fragmentos de la copia.
+            db.rollback()
+            raise HTTPException(503, "No se pudo guardar la copia del puesto.") from None
+
+    return await run_in_threadpool(save)
 
 
 @router.post("/session", status_code=201)

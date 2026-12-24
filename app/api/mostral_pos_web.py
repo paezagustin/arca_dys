@@ -1,14 +1,17 @@
+from hashlib import sha256
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.access import require_admin
 from app.core.database import engine, get_db
+from app.models.billing import utcnow
+from app.models.mostral_pos import PosBackup, PosBackupDownload
 from app.models.business import BusinessEntry
 from app.models.mostral_pos import PosCashRegister, PosCashShift, PosLateSale, PosOperator, PosStation
 from app.services.listings import paginate, parse_filters
@@ -44,6 +47,32 @@ def list_station_statuses(request: Request, page: Annotated[int, Query(ge=1)] = 
     return templates.TemplateResponse(request=request, name="mostral_stations.html", context={
         "publication": publication, "stations": paginate(db, statement, page, scalars=False),
         "status_labels": STATUS_LABELS,
+    })
+
+
+@router.get("/copias")
+def list_backups(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
+    statement = (select(PosStation.name, PosBackup.id, PosBackup.received_at, PosBackup.size, PosBackup.version)
+                 .select_from(PosStation).outerjoin(PosBackup, PosStation.id == PosBackup.station_id)
+                 .order_by(PosStation.name, PosBackup.received_at.desc(), PosBackup.id))
+    return templates.TemplateResponse(request=request, name="mostral_backups.html", context={
+        "copies": paginate(db, statement, page, scalars=False), "now": utcnow(),
+    })
+
+
+@router.post("/copias/{backup_id}")
+def download_backup(request: Request, backup_id: UUID, db: Session = Depends(get_db)):
+    row = db.get(PosBackup, backup_id)
+    if row is None:
+        raise HTTPException(404, "Esa copia ya no está disponible.")
+    content = row.content
+    if sha256(content).hexdigest() != row.sha256:
+        raise HTTPException(409, "La copia no pasó la verificación de integridad.")
+    db.add(PosBackupDownload(admin_id=request.state.user.id, station_id=row.station_id,
+                             backup_id=row.id, sha256=row.sha256))
+    db.commit()
+    return Response(content, media_type="application/octet-stream", headers={
+        "Content-Disposition": f'attachment; filename="operativa-{backup_id}.mostral"',
     })
 
 
