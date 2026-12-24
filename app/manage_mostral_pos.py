@@ -89,6 +89,8 @@ def main():
                 revoke_operator(db, args.identity)
                 print("Operador y sesiones revocados.")
             elif args.action == "import-recovery":
+                if len(dict(args.opening_cash)) != len(args.opening_cash):
+                    raise ValueError("Declará una sola vez el fondo de cada turno.")
                 with open(args.plan, encoding="utf-8-sig") as plan:
                     result = import_plan(db, plan.read(), imported_by=args.by, note=args.note,
                                          opening_cash=dict(args.opening_cash), apply=args.apply)

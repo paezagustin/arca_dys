@@ -276,7 +276,7 @@ def _exact_customer_match(db, data):
                  if normalized(row.name) == name or (phone and row.phone == phone)), None)
 
 
-def create_customer(db, values, key, *, check_exact=False):
+def create_customer(db, values, key, *, check_exact=False, recovered_id=None):
     """Create a person inside the caller's transaction."""
     _lock_command(db, "customer-names")
     data = _person_values(values)
@@ -289,7 +289,7 @@ def create_customer(db, values, key, *, check_exact=False):
     matches = similar_customers(db, data["name"])
     if matches and values.get("distinct_person") != "1":
         raise SimilarCustomers(matches)
-    row = CreditCustomer(entry_key=key, version=1, last_seq=0, created_at=utcnow(), **data)
+    row = CreditCustomer(id=recovered_id, entry_key=key, version=1, last_seq=0, created_at=utcnow(), **data)
     db.add(row)
     db.flush()
     return row

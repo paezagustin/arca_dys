@@ -1,5 +1,9 @@
 # Roadmap y condiciones de salida
 
+## 24/12/2026 · ARCA-99
+
+Ensayar la restauración 0057 → 0058 con ambos planes, repetir el proceso y conciliar Caja y Fiados antes del piloto. Ver [guía de recuperación](MOSTRAL_POS_ACCESO.md).
+
 ## 24/12/2026 · ARCA-100 y ARCA-101
 
 Implementadas la búsqueda de cobros sin aviso, la consulta de facturas inciertas,

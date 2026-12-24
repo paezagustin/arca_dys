@@ -99,7 +99,7 @@ def read_movements(db, customer_id, cursor):
     return CreditMovements(items=items, next_cursor=next_cursor)
 
 
-def register_customer(db, _principal, command, _operation_id, _received_at):
+def register_customer(db, _principal, command, _operation_id, _received_at, *, recovered_id=None):
     if not normalized(command.name) or "\x00" in command.name or "\x00" in command.alias:
         raise PosCashError(422, "invalid_request", "Revisá el nombre y el alias de la persona.")
     values = {"name": command.name, "alias": command.alias, "phone": command.phone}
@@ -107,12 +107,13 @@ def register_customer(db, _principal, command, _operation_id, _received_at):
     try:
         if command.offline:
             # El UUID del puesto es la operación de alta. Nunca fusionar por teléfono.
-            row = credits.create_customer(db, dict(values, distinct_person="1"), str(uuid4()))
+            row = credits.create_customer(db, dict(values, distinct_person="1"), str(uuid4()),
+                                          recovered_id=recovered_id)
             if row.phone:
                 row.possible_duplicate = db.scalar(select(CreditCustomer.id).where(
                     CreditCustomer.id != row.id, CreditCustomer.phone == row.phone).limit(1)) is not None
             return row.id
-        return credits.create_customer(db, values, str(uuid4()), check_exact=True).id
+        return credits.create_customer(db, values, str(uuid4()), check_exact=True, recovered_id=recovered_id).id
     except credits.SimilarCustomers:
         raise PosCashError(409, "customer_conflict",
                            "Hay una posible coincidencia de nombre o teléfono. Revisá la cuenta en Fiados.") from None

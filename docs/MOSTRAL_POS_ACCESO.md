@@ -156,3 +156,61 @@ cuerpos de solicitudes quedan fuera de la auditoría. El downgrade se admite
 ```powershell
 docker compose -f docker-compose.test.yml run --build --rm test
 ```
+
+## Recuperar la central desde dos puestos (ARCA-99, revisión 0058)
+
+1. Aislá la restauración de las colas y conservá la central y ambas bases locales.
+   Si falta un disco, recuperá la última copia del puesto con MOST-57. La copia
+   sólo alcanza hasta su propia hora. Anotá qué quedó sin respaldo.
+2. Cerrá Mostral. Desde el código de Mostral, exportá en cada netbook con la hora
+   de inicio de la copia central o un corte anterior. Usá rutas y nombres distintos.
+   El archivo contiene datos personales. Guardalo en privado junto al informe.
+   El exportador lee SQLite y migra una copia temporal.
+
+   ```powershell
+   python -m mostrador.recovery "datos\operativa.sqlite3" "2026-12-24T03:00:00-03:00" "puesto1.json"
+   ```
+
+3. Ensayá sobre la copia restaurada, sin otros escritores. Dentro del contenedor
+   de ArcaDyS, con el rol dueño de las secuencias, ejecutá por cada archivo
+
+   ```sh
+   python -m app.manage_mostral_pos import-recovery /tmp/puesto1.json --by "Encargada" --note "Ensayo copia 24/12 03 h"
+   ```
+
+   El ensayo usa las validaciones reales, bloquea temporalmente las tablas con
+   numeración automática y revierte filas y secuencias al finalizar. Con
+   `dry_run=true`, `imported` cuenta operaciones que se podrían guardar.
+   `present` requiere el mismo UUID y huella. `operations` detalla cada resultado.
+   `decisions` lista conflictos y faltantes. Si hay alguno, el comando termina con
+   código 2. El código 1 indica un problema de ejecución o de archivo.
+4. Empezá por el puesto que conserva la apertura y las altas. Si falta el comando
+   de apertura en ambos, verificá el cajón, la fecha comercial y el fondo. Repetí
+   con `--opening-cash UUID_DEL_TURNO=500` por cada fondo documentado, en pesos
+   enteros. El turno reconstruido usa la primera hora disponible y la identidad
+   de la operación que lo recupera. Una operación anterior del otro puesto puede
+   adelantar la hora efectiva dentro de la fecha comercial. No se conoce la hora
+   exacta ni quién abrió en ese caso.
+5. Para guardar, repetí el comando con `--apply`. Cada operación se confirma con
+   su auditoría en `pos_recovery_imports` o se revierte completa. El código 2
+   puede acompañar éxitos parciales. Repetí ambos planes para resolver dependencias
+   entre puestos, sin editar comandos ni generar otros UUID. Ante interrupción,
+   repetí el ensayo para consultar lo ya presente.
+6. Conciliá secuencias, caja, proveedores, saldos, comprobantes y revisiones
+   antes de reconectar los puestos. No reenvíes colas con cuentas dudosas.
+
+La API devuelve `creation_id` opcional. Para altas de Mostral es el UUID de la
+operación. Para cuentas web es un UUID estable derivado de la clave del alta.
+El plan conserva esa referencia, el nombre y el teléfono al cargar cada movimiento.
+Sólo un UUID local pendiente puede resolverse al número devuelto por su alta.
+Un número anterior ocupado por otra alta, una identidad incompleta o diferencias
+de nombre o teléfono requieren decisión en Fiados. Los planes antiguos
+`mostral-recovery/1` se aceptan. Sin identidad verificable sólo se reconocen
+movimientos de cuenta ya presentes con la misma huella.
+
+Las revisiones locales sin recibo coincidente quedan para conciliar. SQLite anterior
+a la versión 13 no conservaba comandos retirados de altas, caja y correcciones.
+Una marca de cierre sola no contiene el conteo ni las preparaciones. Para importar
+un cierre hacen falta comando confirmado, conteo y todas las preparaciones válidas.
+Tampoco se infieren autorizaciones offline faltantes, acreditaciones, devoluciones
+ni facturas. Verificá las referencias originales sin cobrar ni emitir otra vez.

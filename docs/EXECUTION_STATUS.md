@@ -1,5 +1,9 @@
 # Estado de ejecución
 
+## 24/12/2026 · ARCA-99
+
+Importador por consola, ensayo por defecto y auditoría en 0058 sobre 0057. Mostral exporta por puesto con evidencia de identidad. Suite local de Mostral con 252 pruebas, 13 omitidas y sin fallos. Pendientes PostgreSQL, migraciones y ensayo integrado en Docker. Sin despliegue. Ver [guía de recuperación](MOSTRAL_POS_ACCESO.md).
+
 ## 24/12/2026 · ARCA-100 y ARCA-101
 
 Cambios locales con `0057_background_recovery` sobre `0054_credit_daily_sale`.
