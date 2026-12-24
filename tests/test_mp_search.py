@@ -43,12 +43,14 @@ def search(monkeypatch):
     return run, gateway._get
 
 
-def test_search_paginates_by_update_and_resumes_first_failure_without_duplicate(search, client):
+def test_search_splits_by_time_and_resumes_first_failure_without_duplicate(search, client, monkeypatch):
     run, get = search
-    first = page([resource(identifier="101")], 2)
-    second = page([resource(identifier="102")], 2, 1)
+    monkeypatch.setattr("app.services.mp.PAGE_SIZE", 1)
+    first = resource(identifier="101", updated="2026-10-09T12:00:00Z")
+    second = resource(identifier="102")
+    # Los totales de MP cambian entre pedidos; cada tramo se valida solo.
     with pytest.raises(TimeoutError):
-        run(NOW, first, TimeoutError("SIM-PRIVATE"))
+        run(NOW, page([first], 2), page([first], 1), TimeoutError("SIM-PRIVATE"))
     with Session(engine) as db:
         state = db.get(MPSearchState, 1)
         assert state.cursor_at is None and state.result == "error" and state.new_count == 1
@@ -56,15 +58,16 @@ def test_search_paginates_by_update_and_resumes_first_failure_without_duplicate(
     html = client.get("/settings/mp").text
     assert "Incompleta" in html and "SIM-PRIVATE" not in html
     end = NOW + timedelta(minutes=10)
-    run(end, first, second)
+    run(end, page([first], 3), page([first], 1), page([second], 1))
     params = [c.kwargs["params"] for c in get.call_args_list]
     assert all(c.args == ("v1/payments/search",) for c in get.call_args_list)
-    assert [p["offset"] for p in params] == [0, 1, 0, 1]
     for p in params:
         assert p["range"] == p["sort"] == "date_last_updated"
-        assert p["limit"] == 50 and p["criteria"] == "asc"
-        assert datetime.fromisoformat(p["begin_date"]) == NOW - timedelta(days=7)
-    assert params[0]["end_date"] == params[1]["end_date"]
+        assert p["limit"] == 1 and p["offset"] == 0 and p["criteria"] == "asc"
+    whole, left, right = params[3:]
+    assert datetime.fromisoformat(whole["begin_date"]) == NOW - timedelta(days=7)
+    assert left["begin_date"] == whole["begin_date"] and right["end_date"] == whole["end_date"]
+    assert left["end_date"] == right["begin_date"]
     with Session(engine) as db:
         state = db.get(MPSearchState, 1)
         assert state.cursor_at == end and state.result == "ok"
@@ -73,11 +76,23 @@ def test_search_paginates_by_update_and_resumes_first_failure_without_duplicate(
     assert "Completa" in html and "Nuevos 1" in html and "15/10/2026 09:10" in html
     assert "Búsqueda · Pago 102" in html
     with pytest.raises(ValueError):
-        run(end + timedelta(minutes=10), first, page([], 2, 1))
+        run(end + timedelta(minutes=10), page([], 1))
     with Session(engine) as db:
         assert db.get(MPSearchState, 1).cursor_at == end
-    run(end + timedelta(minutes=20), page([], 0))
-    assert datetime.fromisoformat(get.call_args.kwargs["params"]["begin_date"]) == end - mp_search.OVERLAP
+
+
+def test_search_rereads_the_week_and_recovers_what_a_replica_omitted(search):
+    run, get = search
+    seen, omitted = resource(identifier="201"), resource(identifier="202")
+    run(NOW, page([seen], 1))
+    later = NOW + timedelta(days=6)
+    run(later, page([seen], 1))
+    run(later + timedelta(minutes=10), page([seen, omitted], 2))
+    begin = datetime.fromisoformat(get.call_args.kwargs["params"]["begin_date"])
+    assert begin == max(NOW - mp_search.OVERLAP, later - mp_search.OVERLAP)
+    with Session(engine) as db:
+        assert db.get(MPSearchState, 1).new_count == 1
+        assert sorted(db.scalars(select(MPEvent.resource))) == ["201", "202"]
 
 
 def test_search_only_enqueues_newer_versions_and_revalidates_detail(search):
@@ -130,18 +145,6 @@ def test_invalid_search_results_do_not_move_cursor(search, change):
         run(NOW, page([resource(identifier="123") | change], 1))
     with Session(engine) as db:
         assert db.get(MPSearchState, 1).cursor_at is None and count(db, MPEvent) == 0
-
-
-def test_search_splits_above_offset_limit(search, monkeypatch):
-    run, get = search
-    monkeypatch.setattr("app.services.mp.MAX_OFFSET", 1)
-    a = resource(identifier="1", updated="2026-10-10T12:00:00Z")
-    b = resource(identifier="2")
-    run(NOW, page([a], 2), page([a], 1), page([b], 1))
-    whole, left, right = [c.kwargs["params"] for c in get.call_args_list]
-    assert left["begin_date"] == whole["begin_date"]
-    assert left["end_date"] == right["begin_date"]
-    assert right["end_date"] == whole["end_date"]
 
 
 def test_disabled_mock_or_unconfigured_never_builds_gateway(monkeypatch):

@@ -6,7 +6,7 @@ from app.core import config
 from app.core.safety import require_live_integrations
 from app.services.payments import provider_date
 
-MAX_OFFSET = 10000
+PAGE_SIZE = 50
 
 
 class MPGateway:
@@ -25,54 +25,42 @@ class MPGateway:
         if str(value) != config.MP_COLLECTOR_ID:
             raise ValueError("El recurso pertenece a otra cuenta MP")
 
-    def search_pages(self, start, end, found=None):
-        """Ventana fija. MP permite hasta 50 filas y offset 10000."""
-        offset, total = 0, None
-        seen = set() if found is None else found
-        window = set()
-        while True:
-            page = self._get("v1/payments/search", params={
-                "range": "date_last_updated", "sort": "date_last_updated", "criteria": "asc",
-                "begin_date": start.isoformat(timespec="milliseconds"),
-                "end_date": end.isoformat(timespec="milliseconds"), "limit": 50, "offset": offset,
-            })
-            paging, rows = page["paging"], page["results"]
-            if (type(paging["total"]) is not int or paging["total"] < 0 or paging["offset"] != offset
-                    or not isinstance(rows, list) or len(rows) > 50
-                    or (total is not None and paging["total"] != total)):
-                raise ValueError("Paginación MP inconsistente")
-            total = paging["total"]
-            if total > MAX_OFFSET:
-                # Repetir el límite entre subventanas. El inbox deduplica por versión.
-                span_ms = (end - start) // timedelta(milliseconds=1)
-                middle = start + timedelta(milliseconds=span_ms // 2)
-                if middle <= start or middle >= end:
-                    raise ValueError("Demasiados pagos en el mismo instante")
-                for bounds in ((start, middle), (middle, end)):
-                    yield from self.search_pages(*bounds, found=window)
-                seen.update(window)
-                if len(window) != total:
-                    raise ValueError("Cambió el total durante la búsqueda MP")
-                return
-            if offset + len(rows) > total or (not rows and offset < total):
-                raise ValueError("Página MP incompleta")
-            own = []
-            for row in rows:
-                identifier = str(row["id"])
-                if (not re.fullmatch(r"[0-9]{1,50}", identifier) or identifier in window
-                        or not start <= provider_date(row["date_last_updated"]) <= end):
-                    raise ValueError("Resultado de búsqueda MP inválido o repetido")
-                window.add(identifier)
-                seen.add(identifier)
-                # La búsqueda puede traer pagos hechos por la cuenta o de prueba:
-                # se omiten sin frenar la recuperación de los cobros propios.
-                collector = row.get("collector_id") or (row.get("collector") or {}).get("id")
-                if str(collector) == config.MP_COLLECTOR_ID and row.get("live_mode") is True:
-                    own.append(row)
-            yield own
-            offset += len(rows)
-            if offset == total:
-                return
+    def search_pages(self, start, end):
+        """Dividir hasta que cada tramo entre en una sola respuesta.
+
+        MP responde desde réplicas con distinto contenido: el total y el orden cambian
+        entre pedidos, así que recorrer con offset saltea cobros. Cada tramo puede venir
+        incompleto; lo cubre repetir el período en cada búsqueda (ver mp_search).
+        """
+        page = self._get("v1/payments/search", params={
+            "range": "date_last_updated", "sort": "date_last_updated", "criteria": "asc",
+            "begin_date": start.isoformat(timespec="milliseconds"),
+            "end_date": end.isoformat(timespec="milliseconds"), "limit": PAGE_SIZE, "offset": 0,
+        })
+        total, rows = page["paging"]["total"], page["results"]
+        if type(total) is not int or total < 0 or not isinstance(rows, list) or len(rows) > PAGE_SIZE:
+            raise ValueError("Respuesta de búsqueda MP inválida")
+        if total > PAGE_SIZE:
+            # Repetir el límite entre tramos. El inbox deduplica por versión.
+            middle = start + timedelta(milliseconds=(end - start) // timedelta(milliseconds=1) // 2)
+            if middle <= start or middle >= end:
+                raise ValueError("Demasiados pagos en el mismo instante")
+            yield from self.search_pages(start, middle)
+            yield from self.search_pages(middle, end)
+            return
+        if len(rows) != total:
+            raise ValueError("Respuesta de búsqueda MP incompleta")
+        own = []
+        for row in rows:
+            if (not re.fullmatch(r"[0-9]{1,50}", str(row["id"]))
+                    or not start <= provider_date(row["date_last_updated"]) <= end):
+                raise ValueError("Resultado de búsqueda MP inválido")
+            # La búsqueda puede traer pagos hechos por la cuenta o de prueba:
+            # se omiten sin frenar la recuperación de los cobros propios.
+            collector = row.get("collector_id") or (row.get("collector") or {}).get("id")
+            if str(collector) == config.MP_COLLECTOR_ID and row.get("live_mode") is True:
+                own.append(row)
+        yield own
 
     def payment(self, payment_id):
         if not re.fullmatch(r"[0-9]{1,50}", str(payment_id)):

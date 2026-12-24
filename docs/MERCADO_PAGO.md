@@ -8,11 +8,13 @@ No cambia la recepción de notificaciones. El primer intento empieza un minuto
 después del arranque. Entre búsquedas hay diez minutos de espera.
 
 Se usa [la búsqueda de pagos de MP](https://www.mercadopago.com.ar/developers/en/docs/subscriptions/additional-content/payment-management?scope=prod)
-por `date_last_updated`. La primera ventana abarca siete días. Las siguientes
-repiten quince minutos desde el último corte completo. Se piden hasta 50 pagos
-por página y se subdividen los períodos con más de 10.000 resultados.
-Si falla una página se conserva lo ya encolado y se vuelve a leer desde el
-mismo inicio. No se adelanta el cursor ante resultados inconsistentes.
+por `date_last_updated`. Cada búsqueda relee
+los siete días anteriores al último corte completo, porque MP responde a veces con
+una lista incompleta (comprobado el 24/12/2026: el mismo pedido dio 145 o 196
+resultados). Un período con más de 50 pagos se divide en tramos; no se usa `offset`.
+Si falla un tramo se conserva lo ya encolado y se vuelve a leer desde el mismo
+inicio. Tras más de siete días sin búsquedas, lo anterior a la última semana se lee
+una sola vez y conviene compararlo con el resumen de Mercado Pago.
 
 Configuración de Mercado Pago muestra el último intento, el último corte completo
 y cuántos pagos nuevos o con cambios entraron a la cola. El historial identifica

@@ -13,7 +13,8 @@ from app.services.mp import get_mp_gateway
 from app.services.mp_inbox import MPInbox
 
 INTERVAL = 600
-OVERLAP = timedelta(minutes=15)
+# Una respuesta de MP puede omitir cobros recientes o no: releer siempre la última semana.
+OVERLAP = timedelta(days=7)
 
 
 def inactive_reason():
@@ -34,7 +35,7 @@ def run_once(engine=default_engine, gateway_factory=get_mp_gateway):
     inbox = MPInbox(engine)
     with Session(engine) as db:
         # Fijar el inicio incluso si se interrumpe la primera búsqueda.
-        db.execute(insert(MPSearchState).values(id=1, initial_start=end - timedelta(days=7))
+        db.execute(insert(MPSearchState).values(id=1, initial_start=end - OVERLAP)
                    .on_conflict_do_nothing())
         db.commit()
         state = db.scalar(select(MPSearchState).where(MPSearchState.id == 1).with_for_update(skip_locked=True))
