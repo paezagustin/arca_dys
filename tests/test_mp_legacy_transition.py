@@ -101,7 +101,7 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
     assert audit_legacy_mp(scratch_database) == before
     assert fiscal_snapshot(scratch_database) == rows
     with scratch_database.connect() as db:
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0057_background_recovery"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == SUPPORTED_HEAD == "0058_pos_recovery_imports"
         assert db.execute(text("SELECT oid,conindid FROM pg_constraint WHERE conrelid='invoices'::regclass AND conname='invoices_invoice_number_key'")).one() == constraint
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity)) == 3828
         assert db.scalar(select(func.count()).select_from(MPPaymentIdentity).where(MPPaymentIdentity.legacy_duplicate)) == 40
@@ -125,7 +125,7 @@ def test_bridge_preserves_complete_report_and_original_rows(scratch_database, so
                                          "0041_manufacturer_code", "0042_supplier_drafts", "0043_expiries", "0044_received_orders", "0045_order_prices", "0046_order_sheet", "0047_expiry_entries", "0048_push_subscriptions",
                                          "0049_expiry_notice_days", "0050_supplier_price_settings", "0051_chat_operators",
                                          "0054_credit_daily_sale",
-                                         "0055_pos_recovery", "0056_pos_backups"])
+                                         "0055_pos_recovery", "0056_pos_backups", "0057_background_recovery"])
 def test_bridge_retry_preserves_the_previous_release(scratch_database, previous):
     seed_legacy_duplicates(scratch_database)
     receipt = migrate_legacy_mp(scratch_database)

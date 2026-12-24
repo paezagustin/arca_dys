@@ -18,14 +18,18 @@ from app.services.mostral_pos_payments import confirm_mp_payments
 from contracts.mostral_pos.v1.models import Electronic, OnAccount, OpenLine, SaleCommand, SaleRecord
 
 
-@contextmanager
-def prepare_sale(db, principal, command, operation_id, received_at, fingerprint):
+def validate_sale_texts(command):
     texts = [command.catalog_revision]
     for line in command.lines:
         texts.extend((line.description, line.category if isinstance(line, OpenLine) else line.presentation_id))
     texts.extend(payment.confirmation_reference for payment in command.payments if isinstance(payment, Electronic))
     if any("\x00" in value for value in texts):
         raise PosCashError(422, "invalid_request", "Revisá los textos de la venta.")
+
+
+@contextmanager
+def prepare_sale(db, principal, command, operation_id, received_at, fingerprint):
+    validate_sale_texts(command)
     shift = lock_member_shift(db, principal, command.shift_id)
     # Retener los bloqueos del ID y del turno. Si falla un vínculo de MP
     # o Fiados, deshacer también el recibo antes de guardar la revisión.

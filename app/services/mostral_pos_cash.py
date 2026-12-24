@@ -87,7 +87,7 @@ def command_hash(command, operation_type):
     return sha256(content.encode("utf-8")).hexdigest()
 
 
-def confirm_operation(db, principal, command, operation_type, apply, *, prepare=None):
+def confirm_operation(db, principal, command, operation_type, apply, *, prepare=None, commit=True):
     principal.validate_ids(command.station_id, command.operator_id)
     fingerprint = command_hash(command, operation_type)
     operation_id = UUID(command.operation_id)
@@ -111,7 +111,8 @@ def confirm_operation(db, principal, command, operation_type, apply, *, prepare=
     if resource_id is not None:
         receipt.resource_id = resource_id
         operation.receipt = receipt.model_dump(mode="json")
-    db.commit()
+    if commit:
+        db.commit()
     return receipt, False
 
 

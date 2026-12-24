@@ -54,7 +54,7 @@ def test_create_retry_and_receipt_use_the_web_account(pos, identities, client):
     for station in (front, back):
         reader = credentials(station, token(pos, station, "fiados"))
         account = pos.get(f"{CUSTOMERS}/{identifier}", headers=reader).json()
-        assert account == {"customer_id": identifier, "name": "Celia Pérez Ficción", "alias": "Cuenta ficticia",
+        assert account == {"creation_id": command["operation_id"], "customer_id": identifier, "name": "Celia Pérez Ficción", "alias": "Cuenta ficticia",
                            "phone": "1198765432", "balance": "0.00", "version": 1}
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(CreditCustomer)) == 1

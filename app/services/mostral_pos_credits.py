@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 from hashlib import sha256
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import select
 
@@ -34,8 +34,20 @@ def _cursor_position(cursor, scope):
     raise PosCashError(422, "invalid_request", "El cursor no corresponde a esta consulta.")
 
 
-def _account(row, balance):
-    return CreditAccount(customer_id=row.id, name=row.name, alias=row.alias, phone=row.phone or None,
+def creation_ids(db, rows):
+    # En las cuentas web derivamos una referencia estable sin publicar la clave del formulario.
+    ids = {row.id: str(uuid5(NAMESPACE_URL, "mostral:customer:" + row.entry_key)) for row in rows}
+    if ids:
+        receipt = PosOperation.receipt
+        for operation, resource in db.execute(select(PosOperation.id, receipt["resource_id"].astext).where(
+                receipt["operation_type"].astext == "create_customer",
+                receipt["resource_id"].astext.in_([str(key) for key in ids]))):
+            ids[int(resource)] = str(operation)
+    return ids
+
+
+def _account(row, balance, creation_id):
+    return CreditAccount(creation_id=creation_id, customer_id=row.id, name=row.name, alias=row.alias, phone=row.phone or None,
                          balance=format(balance, ".2f"), version=row.version)
 
 
@@ -53,7 +65,8 @@ def search_accounts(db, query, cursor):
     if after is not None:
         statement = statement.where(CreditCustomer.id > after)
     rows = db.execute(statement.limit(PAGE_SIZE + 1)).all()
-    items = [_account(row, balance) for row, balance in rows[:PAGE_SIZE]]
+    ids = creation_ids(db, [row for row, _ in rows[:PAGE_SIZE]])
+    items = [_account(row, balance, ids[row.id]) for row, balance in rows[:PAGE_SIZE]]
     next_cursor = f"{scope}.{items[-1].customer_id}" if len(rows) > PAGE_SIZE else None
     return CreditAccounts(items=items, next_cursor=next_cursor)
 
@@ -62,7 +75,7 @@ def read_account(db, customer_id):
     row = db.execute(credits.accounts_statement().where(CreditCustomer.id == customer_id)).one_or_none()
     if row is None:
         raise _account_not_found()
-    return _account(*row)
+    return _account(*row, creation_ids(db, [row[0]])[customer_id])
 
 
 def read_movements(db, customer_id, cursor):

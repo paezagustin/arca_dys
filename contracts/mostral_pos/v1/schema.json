@@ -1033,6 +1033,18 @@
     "CreditAccount": {
       "additionalProperties": false,
       "properties": {
+        "creation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Creation Id"
+        },
         "customer_id": {
           "exclusiveMinimum": 0,
           "maximum": 2147483647,

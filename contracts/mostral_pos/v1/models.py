@@ -518,6 +518,7 @@ class CashShiftReport(ContractModel):
 
 
 class CreditAccount(ContractModel):
+    creation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     customer_id: AccountId
     name: Description
     alias: str
