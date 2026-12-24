@@ -227,8 +227,20 @@ class PosCashCheckpoint(Base):
 class PosCashClosure(Base):
     __tablename__ = "pos_cash_closures"
     shift_id = Column(Uuid, ForeignKey("pos_cash_shifts.id"), primary_key=True)
-    operation_id = Column(Uuid, ForeignKey("pos_operations.id"), nullable=False, unique=True)
+    __table_args__ = (
+        CheckConstraint(
+            "(operation_id IS NOT NULL AND admin_id IS NULL AND lost_station_id IS NULL "
+            "AND last_known_seq IS NULL AND reason IS NULL) OR "
+            "(operation_id IS NULL AND admin_id IS NOT NULL AND lost_station_id IS NOT NULL "
+            "AND last_known_seq IS NOT NULL AND last_known_seq >= 0 AND reason IS NOT NULL AND trim(reason) <> '')",
+            name="ck_pos_closure_source"),
+    )
+    operation_id = Column(Uuid, ForeignKey("pos_operations.id"), unique=True)
     expected_cash = Column(Numeric, nullable=False)
+    admin_id = Column(Integer, ForeignKey("users.id"))
+    lost_station_id = Column(Uuid, ForeignKey("pos_stations.id"))
+    last_known_seq = Column(Integer)
+    reason = Column(String(200))
 
 
 class PosLateSale(Base):
@@ -250,3 +262,4 @@ class PosLateSale(Base):
     resolved_at = Column(DateTime(timezone=True))
     resolved_by = Column(Integer, ForeignKey("users.id"))
     resolution_note = Column(String(200))
+    after_close = Column(Boolean, nullable=False, server_default=text("true"))

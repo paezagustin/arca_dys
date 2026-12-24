@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.business import BusinessEntry, Supplier
 from app.models.credits import CreditMovement
+from app.models.settings import User
 from app.models.mostral_pos import (
     PosCashClosure, PosCashMovement, PosCashShift, PosCashShiftStation, PosCreditPayment, PosLateSale,
     PosOperation, PosOperator, PosSale, PosSaleCorrection,
@@ -30,7 +31,7 @@ def _source(model, shift_ids, kind, amount, **amounts):
 
 def cash_ledger(shift_ids):
     debt = func.coalesce(CreditMovement.delta, 0)
-    is_late = PosLateSale.id.is_not(None) | CreditMovement.after_close.is_(True)
+    is_late = PosLateSale.after_close.is_(True) | CreditMovement.after_close.is_(True)
     sales = _source(
         PosSale, shift_ids, literal("sale"), PosSale.total, sales_net=PosSale.total, cash_sales=PosSale.cash_amount,
         electronic_sales=PosSale.total - PosSale.cash_amount - debt, new_debt=debt,
@@ -109,6 +110,9 @@ def read_report(db, shift_id, *, station_id=None, detail=True):
                           .join(PosOperation, PosOperation.id == PosCashClosure.operation_id)
                           .join(PosOperator, PosOperator.id == PosOperation.operator_id)
                           .where(PosCashClosure.shift_id == shift.id))
+    if shift.closed_at and closed_by is None:
+        closed_by = db.scalar(select(User.username).join(PosCashClosure, User.id == PosCashClosure.admin_id)
+                              .where(PosCashClosure.shift_id == shift.id))
     return CashShiftReport(
         shift=shift_details(db, statement), closed_at=shift.closed_at, closed_by=closed_by,
         totals=_format_totals(total), stations=stations,

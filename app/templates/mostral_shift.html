@@ -116,7 +116,8 @@
       {% for key, label in fields %}<th>{{ label }}</th>{% endfor %}</tr></thead>
     <tbody>{% for station in report.stations %}
       <tr><th scope="row">{{ station.name }}</th><td>{{ station.last_sale_seq }}</td>
-        <td>{% if station.sequence_has_gaps %}Secuencia incompleta
+        <td>{% if closure and closure.lost_station_id|string == station.station_id %}Puesto revocado
+          {% elif station.sequence_has_gaps %}Secuencia incompleta
           {% elif station.confirmed_sale_seq is not none %}Sin pendientes
           {% elif station.pending_operations %}{{ station.pending_operations }} pendientes
           {% else %}Por confirmar{% endif %}</td>
@@ -134,13 +135,48 @@
     {% endfor %}</tbody>
   </table></div>
 </section>
+{% if not report.closed_at %}
+<section class="card">
+  <details{% if error and not failed_sale %} open{% endif %}>
+    <summary>Cierre excepcional por pérdida de un puesto</summary>
+    {% if error and not failed_sale %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+    <p>Responsable · {{ request.state.user.username }}. Prepará los demás puestos y contá todo el efectivo.
+       La diferencia se calcula contra los {{ shift.expected_cash|money }} esperados.</p>
+    <form method="post" action="/caja-mostral/{{ shift.shift_id }}/cierre-excepcional">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <label>Puesto perdido <select name="station_id" required>
+        <option value="">Elegí el puesto</option>
+        {% for station in report.stations %}
+          <option value="{{ station.station_id }}">{{ station.name }} · Última venta registrada {{ station.last_sale_seq }}</option>
+        {% endfor %}
+      </select></label>
+      <label>Última secuencia conocida del puesto perdido
+        <input name="last_known_seq" type="number" min="0" max="2147483647" required></label>
+      <label>Efectivo contado en pesos <input name="counted_cash" inputmode="numeric" pattern="[0-9]{1,16}" required></label>
+      <label>Motivo <input name="reason" required maxlength="200"></label>
+      <label><input type="checkbox" name="confirm" value="yes" required>
+        Confirmo el cierre definitivo y la baja del puesto del cajón. Se revocarán su acceso y sus sesiones.</label>
+      <div class="actions"><button type="submit">Cerrar y revocar el puesto</button></div>
+    </form>
+  </details>
+</section>
+{% elif closure and closure.admin_id %}
+<section class="card">
+  <h2>Cierre excepcional · {{ report.closed_by }}</h2>
+  {% for station in report.stations if station.station_id == closure.lost_station_id|string %}
+    <p>Puesto revocado · {{ station.name }} · Última secuencia conocida {{ closure.last_known_seq }}</p>
+  {% endfor %}
+  <p>{{ closure.reason }} · Diferencia de efectivo {{ shift.difference|money }}</p>
+</section>
+{% endif %}
 {% if report.closed_at or late.total %}
 <section class="card" id="ventas-tardias">
-  <h2>Ventas tardías</h2>
-  {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+  <h2>{{ 'Ventas tardías' if report.closed_at else 'Conciliación de ventas' }}</h2>
+  {% if error and failed_sale %}<p role="alert" class="error">{{ error }}</p>{% endif %}
   {% if late.total %}
     <p>{{ report.pending_late_sales }} {{ 'venta pendiente' if report.pending_late_sales == 1 else 'ventas pendientes' }} de conciliación.
-      El arqueo conserva el efectivo esperado y contado del cierre.</p>
+      {% if report.closed_at %}El arqueo conserva el efectivo esperado y contado del cierre.
+      {% else %}Compará el ID, el ticket y los pagos con el puesto antes de conciliar. Después volvé a preparar el puesto.{% endif %}</p>
   {% endif %}
   {% for row, station, operator in late.items %}
     {% set sale = sales[row.id] %}
@@ -154,12 +190,12 @@
         <li>{{ {'cash':'Efectivo', 'transfer':'Transferencia', 'debit':'Débito', 'credit_card':'Crédito', 'mercado_pago':'Mercado Pago', 'on_account':'Fiado'}[payment.method] }} · {{ payment.amount|money }}{% if payment.confirmation_reference is defined %} · {{ payment.confirmation_reference }}{% endif %}</li>
       {% endfor %}</ul>
       {% if row.resolved_at %}
-        <p>Conciliada {{ row.resolved_at|local_date }} · {{ row.resolution_note }}</p>
+        <p>Conciliada {{ row.resolved_at|local_date }} · Administrador #{{ row.resolved_by }} · {{ row.resolution_note }}</p>
       {% else %}
         <form method="post" action="/caja-mostral/{{ shift.shift_id }}/ventas-tardias/{{ row.id }}?page={{ late.number }}">
           <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
           <label>Motivo de conciliación <input name="note" required maxlength="200" value="{{ note if row.id == failed_sale else '' }}"></label>
-          <div class="actions"><button type="submit">Confirmar venta tardía</button></div>
+          <div class="actions"><button type="submit">{{ 'Confirmar venta tardía' if report.closed_at else 'Confirmar venta' }}</button></div>
         </form>
       {% endif %}
     </details>

@@ -1,5 +1,12 @@
 # Roadmap y condiciones de salida
 
+## 24/12/2026 · ARCA-97 y ARCA-98
+
+Probar la migración 0055, la conciliación por ID con turno abierto y la pérdida
+de un puesto en PostgreSQL descartable. Verificar el arqueo congelado tras
+recuperar una venta tardía. Actualizar ArcaDyS antes de aprovechar la prueba
+de origen en Mostral.
+
 ## 20/12/2026 · MOST-45 · Cobros declarados
 
 Actualizar primero ArcaDyS y después Mostral. Desde Historial, el operador

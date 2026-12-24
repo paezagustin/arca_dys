@@ -19,7 +19,7 @@ from app.manage import _adoption_metadata
 from migrations.baseline import legacy_metadata
 
 TARGET = "0013_mp_identity"
-SUPPORTED_HEAD = "0054_credit_daily_sale"
+SUPPORTED_HEAD = "0055_pos_recovery"
 RECEIPT = "legacy-mp-bridge-v1"
 REMOVED = {"payments": {"id_arca"}, "error_logs": {
     "resolved", "resolved_at", "resolved_by", "resolution_notes"}}
@@ -216,7 +216,7 @@ def migrate_legacy_mp(target_engine=engine):
                              "0042_supplier_drafts", "0043_expiries", "0044_received_orders", "0045_order_prices",
                              "0046_order_sheet", "0047_expiry_entries", "0048_push_subscriptions",
                              "0049_expiry_notice_days", "0050_supplier_price_settings", "0051_chat_operators",
-                             "0052_pos_expenses", "0053_offline_credit", SUPPORTED_HEAD}
+                             "0052_pos_expenses", "0053_offline_credit", "0054_credit_daily_sale", SUPPORTED_HEAD}
         # Entre 0024 y 0040 conviven dos ramas (Faltantes simple y Caja Mostral): hasta dos filas.
         if versions and set(versions) <= checked_revisions:
             from app.models.mp_identity import MPLegacyTransition

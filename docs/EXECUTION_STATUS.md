@@ -1,5 +1,12 @@
 # Estado de ejecución
 
+## 24/12/2026 · ARCA-97 y ARCA-98
+
+Cambios locales con `0055_pos_recovery` sobre `0054_credit_daily_sale`.
+Caja Mostral permite conciliar por ID y cerrar excepcionalmente con baja de
+un puesto. El downgrade se detiene si hay datos que 0054 no representa.
+Pruebas de PostgreSQL y web pendientes del supervisor. Sin despliegue.
+
 ## 20/12/2026 · MOST-56 · Corregir pagos y fiado en la venta del día
 
 Los pagos a proveedores se corrigen o anulan sin límite de tiempo ni permisos,

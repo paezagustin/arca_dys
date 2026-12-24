@@ -43,7 +43,7 @@ el cajón asignado y `active_cash_shift` contiene su `shift_id`, `opened_at` y
 respectivamente, o si falta permiso. Los IDs son UUID v4. Las fechas se devuelven
 con zona horaria.
 `offline_cash` es `null` si falta `sell`. Con ese permiso contiene
-`authorization_id`, `valid_from` y `valid_until`. El ID identifica la ventana
+`authorization_id`, `supports_sale_origin`, `valid_from` y `valid_until`. El ID identifica la ventana
 y carece de valor como credencial. La respuesta de alta es la única que devuelve
 el token de operador.
 
@@ -102,22 +102,18 @@ exclusivo. Mostral deberá obtener en línea una misma respuesta de sesión con
 la ventana junto a la autorización local. El primer instante utilizable es el
 mayor entre `valid_from` y `opened_at`. Si falta alguno de los dos objetos, el
 puesto debe ponerse en línea antes de operar. Mostral exige además una revisión
-válida del catálogo y secuencia local persistida. Durante la caída sólo se
-admite efectivo. Fiado, abonos, pagos electrónicos y operaciones de caja
-requieren conexión. Una ventana vencida o un reloj dudoso detienen nuevas
-ventas sin conexión. El cliente conserva los registros pendientes para
-conciliarlos.
+válida del catálogo y secuencia local persistida. Durante la caída se
+admiten efectivo y fiados o abonos sin medios electrónicos. Una ventana
+vencida detiene nuevas ventas sin conexión. Los registros pendientes se conservan.
 
-Para sincronizar, el mismo puesto y operador pueden recuperar acceso en línea
-con una sesión nueva. ARCA exige `sell` vigente y `validate_offline_cash(...)`
-comprueba la identidad, la autorización original y que la hora informada cae
-dentro de la ventana. Ejercer la revocación de puesto u operador, renovar una
-credencial permanente, cambiar permisos o cerrar la sesión original invalida
-sus ventanas afectadas. El puesto desconectado conoce una revocación al volver
-a conectar. El servidor verifica aparte el turno, la revisión, la secuencia y
-las discrepancias del reloj antes de confirmar. Un registro sin autorización
-vigente para su hora requiere conciliación. La cola y la recepción de ventas se
-incorporan en sus tareas.
+Para sincronizar, el mismo puesto y operador pueden recuperar acceso con otra
+sesión. Si se anunció `supports_sale_origin`, Mostral adjunta
+`offline_authorization_id` a la venta durante la ventana autorizada. ARCA exige
+`sell` vigente y verifica la sesión de origen para la hora de la venta.
+Cerrar o revocar la sesión corta su ventana a partir de ese instante.
+Los pagos electrónicos siguen requiriendo conexión al cobrar. El flujo
+de fiados diferidos mantiene `offline=true`. Ver [conciliación y cierre
+excepcional](MOSTRAL_POS_API_V1.md#conciliación-con-el-turno-abierto).
 
 ## Alta, renovación y baja en desarrollo
 

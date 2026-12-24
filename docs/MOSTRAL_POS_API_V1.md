@@ -192,9 +192,13 @@ El servidor conserva la secuencia y la procedencia de cada operación.
 
 ### Confirmación de ventas
 
-`POST /sales` exige `sell` y pertenencia al turno abierto. La venta debe ocurrir
-después de la apertura del turno y del inicio de la sesión autenticada, y hasta
-el momento de recepción en ARCA. La fecha comercial sigue siendo la del turno
+`POST /sales` exige `sell` y pertenencia al turno. Con
+`offline_cash.supports_sale_origin=true`, el puesto puede incluir el
+`authorization_id` original en `offline_authorization_id`. Se valida que la sesión
+existiera para ese puesto y operador y cubriera la hora de la venta, dentro del
+turno. Se siguen verificando los pagos. Sin el indicador, se omite el campo y
+rige la sesión actual con la tolerancia de dos minutos o el flujo de fiado
+`offline=true`. La fecha comercial sigue siendo la del turno
 aunque pasen las 00:00. La secuencia es única por turno y puesto. Si
 otro UUID intenta ocupar la misma secuencia, ARCA devuelve `reconciliation_required`.
 La comprobación de huecos se hace al cerrar el turno.
@@ -399,9 +403,36 @@ al cierre (`cash_sales - late_cash`), cobros de fiado en efectivo e ingresos.
 Resta retiros vigentes y reintegros en efectivo. El reporte sin el parámetro
 conserva el formato anterior.
 
+### Conciliación con el turno abierto
+
+Ante `409 reconciliation_required` se guarda el comando sin confirmar la venta.
+En **Caja Mostral**, abrí el turno y compará el ID y el ticket con el puesto.
+La confirmación exige motivo y registra al administrador. El servidor bloquea
+el ID y el turno, consulta el registro anterior y compara la huella. Si se
+confirma antes del cierre, el efectivo y la secuencia se incorporan al arqueo.
+Volvé a preparar el puesto después de recuperar el recibo y el detalle.
+
+En Historial, **Volver a enviar** permite recuperar una revisión anterior
+o volver a verificar una acreditación de MP rechazada. Se consulta el ID
+original y sólo se reenvía el mismo comando ante `404 not_found`. Si el cobro
+ya tiene otra vinculación, revisá el caso sin cargar una venta nueva.
+
+### Cierre excepcional por pérdida de un puesto
+
+Prepará los demás puestos. Un administrador puede elegir el puesto perdido
+en el turno abierto, ingresar última secuencia conocida, efectivo contado
+y motivo, y confirmar la revocación. Se conservan el responsable, el conteo
+y el esperado para calcular la diferencia. La misma transacción revoca
+el acceso y las sesiones y quita el puesto de futuros turnos del cajón.
+Si se recupera el equipo, renová la credencial del mismo puesto desde un
+equipo seguro y usá el operador original para consultar los pendientes.
+Las ventas recuperadas del cierre excepcional, incluidos los fiados sin
+conexión, requieren conciliación tardía. El puesto requiere una nueva
+asignación antes de participar en otro turno.
+
 ### Venta recibida después del cierre
 
-Salvo los fiados con `offline=true`, un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
+Salvo los fiados con `offline=true` tras un cierre ordinario, un nuevo envío válido para un turno cerrado devuelve `409 reconciliation_required`
 y guarda el comando completo como caso pendiente, con el mismo UUID. Mostral
 conserva su mensaje original. Aún no existe un recibo de venta. En **Caja Mostral**,
 una cuenta administradora revisa hora, puesto, operador, secuencia, líneas y cobro.
@@ -512,7 +543,7 @@ El reenvío de un registro nunca vuelve a cobrar ni vuelve a emitir una factura.
 
 `message` es informativo. El cliente decide por HTTP y `code`, y también
 trata timeout o corte de conexión como resultado incierto. Las operaciones
-rechazadas carecen de efectos monetarios. La venta tardía conserva un caso
+rechazadas carecen de efectos monetarios. La venta con `reconciliation_required` conserva un caso
 pendiente de conciliación. La búsqueda por ID sólo expone
 recibos accesibles al solicitante.
 
