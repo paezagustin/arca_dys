@@ -310,7 +310,7 @@ En una migración desde el sistema original, esta tabla será nueva y estará va
 Con `0057_background_recovery` se consulta automáticamente cada emisión incierta
 sin reenviarla. Revisar antes de arrancar también las búsquedas de MP, habilitadas
 por defecto según [la guía de Mercado Pago](MERCADO_PAGO.md). Una reversión de
-0055 elimina el cursor y las esperas. Revisar primero las solicitudes activas,
+0057 elimina el cursor y las esperas. Revisar primero las solicitudes activas,
 respaldar y detener el proceso. Se conservan los eventos y comprobantes.
 
 Para el monitor, consultar `GET /health/workers` en la LAN. Devuelve 200 o 503 y

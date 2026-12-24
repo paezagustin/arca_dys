@@ -4,7 +4,7 @@
 
 Implementadas la búsqueda de cobros sin aviso, la consulta de facturas inciertas,
 las esperas y alertas fiscales y la separación de tareas. Antes de integrar,
-validar la revisión 0055, la suite en PostgreSQL descartable y las pantallas.
+validar la revisión 0057, la suite en PostgreSQL descartable y las pantallas.
 ## 24/12/2026 · ARCA-97 y ARCA-98
 
 Probar la migración 0055, la conciliación por ID con turno abierto y la pérdida
