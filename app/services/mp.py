@@ -1,6 +1,7 @@
-"""Lecturas MP exclusivamente sobre endpoints conocidos. Sin operaciones de dinero."""
+"""Lecturas MP y escrituras limitadas al alta y cancelación de órdenes QR."""
 import re
 from datetime import timedelta
+from decimal import Decimal
 import requests
 from app.core import config
 from app.core.safety import require_live_integrations
@@ -88,16 +89,23 @@ class MPGateway:
                 raise ValueError("Orden distinta a la solicitada")
             self._owner(order.get("user_id"))
             payments = []
-            for item in order["transactions"]["payments"]:
+            qr = (order.get("type") == "qr"
+                  and (order.get("config") or {}).get("qr", {}).get("mode") == "static"
+                  and re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}",
+                                   str(order.get("external_reference"))))
+            items = ((order.get("transactions") or {}).get("payments") or []) if qr else order["transactions"]["payments"]
+            for item in items:
                 # Usar la identidad canónica; evita duplicar payment + order.
                 # Un formato sin referencia permanece pendiente de revisión.
-                reference = item.get("reference_id")
+                reference = payment_reference(item) if qr else item.get("reference_id")
                 if not reference:
+                    if qr and (order.get("status") in {"expired", "canceled"}
+                               or item.get("status") in {"expired", "canceled"}):
+                        continue
                     if item.get("status") in {"created", "processing", "action_required"}:
                         continue
                     raise ValueError("Orden sin referencia de pago canónica; revisar contrato")
                 raw = self.payment(reference)
-                from decimal import Decimal
                 if Decimal(str(raw["transaction_amount"])) != Decimal(str(item["amount"])):
                     raise ValueError("Importe de orden/pago inconsistente")
                 payments.append(raw)
@@ -109,6 +117,125 @@ class MPGateway:
                 return []
             return [self.payment(reference)]
         return []
+
+
+class QrRejected(Exception):
+    """MP rechazó el alta de forma definitiva."""
+
+
+class QrDenied(requests.RequestException):
+    """MP no atendió el pedido: sin permiso o con límite de uso. No creó nada en este intento."""
+
+
+class QrConflict(Exception):
+    """La orden pudo haberse pagado mientras se cancelaba."""
+
+
+def payment_reference(item):
+    direct = item.get("reference_id")
+    nested = (item.get("reference") or {}).get("id")
+    if direct and nested and str(direct) != str(nested):
+        raise ValueError("Referencias de pago distintas")
+    return str(direct or nested) if direct or nested else None
+
+
+def qr_payload(order):
+    amount = format(order.amount, ".2f")
+    return {
+        "type": "qr", "external_reference": str(order.request_id),
+        "description": "Venta de mostrador", "total_amount": amount, "expiration_time": "PT5M",
+        "config": {"qr": {"external_pos_id": order.external_pos_id, "mode": "static"}},
+        "transactions": {"payments": [{"amount": amount}]},
+        "items": [{"title": "Venta de mostrador", "unit_price": amount, "quantity": 1, "unit_measure": "unit"}],
+    }
+
+
+def validate_qr(order, raw):
+    qr = raw["config"]["qr"]
+    if (not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", raw["id"])
+            or order.mp_order_id and raw["id"] != order.mp_order_id
+            or str(raw["user_id"]) != order.collector_id or raw["type"] != "qr"
+            or raw["external_reference"] != str(order.request_id)
+            or Decimal(str(raw["total_amount"])) != order.amount or raw["currency"] != "ARS"
+            or qr["external_pos_id"] != order.external_pos_id or qr.get("mode", "static") != "static"):
+        raise ValueError("Orden QR inconsistente")
+
+
+class MPQrGateway(MPGateway):
+    def _post(self, order, *, cancel=False):
+        require_live_integrations()
+        if not config.MP_QR_ENABLED or not config.MP_ACCESS_TOKEN or order.collector_id != config.MP_COLLECTOR_ID:
+            raise ValueError("Revisá la configuración MP")
+        key = str(order.request_id)
+        path = "v1/orders"
+        if cancel:
+            path += "/" + order.mp_order_id + "/cancel"
+            key = "cancel-" + key
+        response = requests.post("https://api.mercadopago.com/" + path,
+            headers={"Authorization": "Bearer " + config.MP_ACCESS_TOKEN, "X-Idempotency-Key": key,
+                     "Content-Type": "application/json"},
+            json=None if cancel else qr_payload(order), timeout=(5, 10), allow_redirects=False)
+        if cancel and response.status_code == 409:
+            raise QrConflict
+        if not cancel and response.status_code in {400, 402, 404, 410, 422}:
+            raise QrRejected
+        if response.status_code in {401, 403, 429}:
+            raise QrDenied("MP no atendió el pedido")
+        if response.status_code not in {200, 201}:
+            raise requests.RequestException("Respuesta MP sin confirmar")
+        return response.json()
+
+    def create(self, order):
+        return self._post(order)
+
+    def consult(self, order):
+        return self._get("v1/orders/" + order.mp_order_id)
+
+    def cancel(self, order):
+        return self._post(order, cancel=True)
+
+    def qr_payment(self, order, reference):
+        return self.payment(reference)
+
+
+class MockQrGateway:
+    paid_during_cancel = False
+
+    def _result(self, order, status):
+        raw = qr_payload(order)
+        raw.update(id="SIM-ORD-" + order.request_id.hex, user_id=order.collector_id,
+                   currency="ARS", created_date=order.created_at.isoformat(), status=status)
+        item = raw["transactions"]["payments"][0]
+        item["status"] = status
+        if status == "processed":
+            item["reference_id"] = "SIM-QR-" + order.request_id.hex
+        return raw
+
+    def create(self, order):
+        if config.MP_QR_MOCK == "timeout" and order.next_refresh is None:
+            raise requests.Timeout
+        return self._result(order, "created")
+
+    def consult(self, order):
+        status = {"paid": "processed", "timeout": "processed", "expired": "expired"}.get(config.MP_QR_MOCK, "created")
+        return self._result(order, "processed" if self.paid_during_cancel else status)
+
+    def cancel(self, order):
+        if config.MP_QR_MOCK == "race":
+            self.paid_during_cancel = True
+            raise QrConflict
+        return self._result(order, "canceled")
+
+    def qr_payment(self, order, reference):
+        from app.services.simulation import simulated_payment
+        raw = simulated_payment(f"sim:approved:{order.amount}:{reference.removeprefix('SIM-')}")
+        timestamp = order.created_at.isoformat()
+        raw.update(collector_id=order.collector_id, date_approved=timestamp, date_last_updated=timestamp)
+        return raw
+
+
+def get_qr_gateway():
+    return MockQrGateway() if config.INTEGRATIONS_MODE == "mock" else MPQrGateway()
 
 
 class MockMPGateway:

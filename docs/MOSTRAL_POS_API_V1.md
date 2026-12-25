@@ -57,6 +57,10 @@ y días en `null`. Esta consulta opcional no condiciona la venta ni cambia sus m
 | `POST /sales` | `SaleCommand` | `Receipt` con el ID de venta |
 | `GET /sales/{sale_id}` | UUID de venta | `SaleRecord` con el snapshot confirmado y, si corresponde, el ID de movimiento de Fiados |
 | `GET /payments/mercado-pago?reference=…&amount=…` | ID canónico de pago e importe ARS de dos decimales | `MPPaymentStatus` con evidencia local |
+| `GET /payments/qr/status` | Sin cuerpo | `QrStatus` local |
+| `POST /payments/qr` | `QrCommand` | `QrOrder` con 201 o 200 al repetir |
+| `GET /payments/qr/{request_id}` | UUID del pedido del puesto | `QrOrder` |
+| `POST /payments/qr/{request_id}/cancel` | Sin cuerpo | `QrOrder` con el resultado observado |
 | `GET /sales/{sale_id}/payments` | UUID de venta | `SalePayments` con estado actual de sus pagos MP |
 | `GET /sales/{sale_id}/invoice` | UUID de venta | `SaleInvoice` con el estado fiscal durable |
 | `POST /sales/{sale_id}/invoice` | UUID de venta, sin cuerpo | `SaleInvoice` con la solicitud única de la venta |
@@ -217,6 +221,76 @@ devuelve recibo cuando confirma el reparto completo. Los demás métodos
 electrónicos y los abonos de Fiados con componente electrónico requieren que
 se incorpore su verificador. El envío de ventas tomadas sin conexión usa la
 autorización de origen de POS 18.
+
+### QR atendido de Mercado Pago (MOST-46)
+
+**Puesta en marcha**
+
+1. Una persona crea o verifica la tienda y una caja activa de MP por puesto,
+   con `config.qr.operating_mode=pdv`, sin `config.qr.url`. Colocá el QR estático
+   de cada caja en el puesto correcto. Usá el `external_id` de la caja como
+   `external_pos_id`. Dos puestos del mismo cajón físico necesitan cajas MP distintas.
+2. Tras el respaldo y ensayo de migración, verificá la revisión `0060_mp_qr_orders`.
+   La versión de trabajo parte de `0058_pos_recovery_imports`. Coordinar el orden
+   con 0059 antes de publicar. El downgrade elimina la tabla de órdenes y sus claves
+   de reintento. Ensayalo únicamente sin cobros pendientes y en una copia.
+3. En la configuración privada del servidor verificá `MP_ACCESS_TOKEN` y
+   `MP_COLLECTOR_ID` de la cuenta receptora. Configurá las notificaciones
+   `order` hacia `/mp/webhook` con el secreto de firma `MP_WEBHOOK_SECRET`.
+   El sondeo verifica el pago aunque se pierda el aviso.
+4. Definí `MP_QR_POS=POS1=ARCADYSPOS1,POS3=ARCADYSPOS3` (ejemplo ficticio)
+   y `MP_QR_ENABLED=true` (por defecto `false`). Para la clave de la izquierda
+   usá preferentemente el `station_id` de la sesión en minúsculas sin guiones.
+   También se acepta el nombre exacto del puesto si es alfanumérico como `POS1`.
+   Las claves de 32 dígitos hexadecimales en minúsculas se reservan para UUID.
+   Usá una sola clave por puesto. Los dos lados admiten de 1 a 40 letras ASCII
+   o números, sin duplicados. Un mapa inválido desactiva QR. Reiniciá el servicio
+   para releerlo y comprobá `status` en cada puesto. Terminá las órdenes pendientes
+   antes de cambiar la cuenta, reasignar cajas o desactivar la función.
+
+**Operación con permiso `sell`**
+
+- Consultá `/payments/qr/status` con puesto y operador. No contacta a MP.
+  Con 404 (servidor anterior) o `enabled=false` seguí con la carga manual.
+  Mostrá `reason` si viene informado. El alta deshabilitada da `503 qr_unavailable`.
+- Con el turno abierto guardá primero el UUID v4 de Mostral. Enviá `request_id`,
+  `shift_id` y `amount` positivo en ARS, por ejemplo `"1234.00"`. Un 404 al
+  consultar permite repetir el alta idéntica. Otro puesto recibe 404 al leer
+  o cancelar. Cambiar puesto, turno o importe en un reenvío da
+  `409 idempotency_conflict`. El operador original queda registrado.
+- Consultá cada dos segundos con el mismo UUID. `creating` indica creación
+  incierta. ArcaDyS repite el POST con el mismo cuerpo, referencia externa y
+  clave de idempotencia. Un corte, 5xx, 409 o 423 conserva
+  la incertidumbre. Un 401, 403 o 429 da `failed` si es el primer intento, porque
+  MP no creó nada; después de un intento incierto conserva la incertidumbre.
+  Revisá credenciales y permisos en 401/403 y esperá en 429.
+  Al llegar a 23 h 55 min sin ID de MP se pide revisión humana para evitar
+  reintentos fuera de la ventana de 24 h. Un rechazo de alta definitivo
+  (400, 402, 404, 410 o 422) da `failed`.
+- En `waiting` el cliente puede escanear. Los cinco minutos de validez
+  (`PT5M`) se cuentan desde la creación en MP. `expires_at` es informativo.
+  Cancelar usa otra clave estable. Si MP responde 409 se consulta la orden.
+  Mirá siempre el estado devuelto. Sólo MP confirma `canceled` o `expired`.
+- En `verifying` el pago se concilia por el inbox. Sólo `approved` habilita
+  usar `reference` como `confirmation_reference` de la venta. Si ya se vinculó,
+  recuperá el recibo con el UUID original de venta. Se conserva el control de
+  uso único de la referencia. Una devolución posterior se refleja como `review`.
+- `409 qr_busy` indica una reserva vigente. Antes de responder se intenta
+  actualizar la orden previa respetando el intervalo de consulta. En `review`
+  frená y conciliá con un responsable por referencia externa, cuenta, caja e
+  importe en MP y en ArcaDyS. Una discrepancia antes de aprobar conserva
+  la reserva. ArcaDyS vuelve a mirarla en MP cada minuto y se corrige sola si MP
+  ya devuelve datos coherentes. Si no, una persona la concilia en MP y la cierra
+  desde la consola con `python -m app.manage_mostral_pos close-qr UUID --by … --note …`.
+  Se niega durante los primeros diez minutos o si el pago figura acreditado.
+  Cerrarla libera el puesto y no devuelve dinero ni anula nada en MP.
+
+**Simulador**. En desarrollo con `INTEGRATIONS_MODE=mock`, habilitá el mapa
+con puestos ficticios. `MP_QR_MOCK=paid` aprueba al consultar, `waiting`
+permite cancelar, `expired` vence al consultar, `timeout` pierde la primera
+respuesta de alta y `race` paga al cancelar. Usá una solicitud nueva en cada
+escenario y esperá dos segundos entre consultas. Los pagos `SIM-QR-…` pasan
+por las mismas validaciones de la venta. Nunca se necesitan credenciales reales.
 
 ### Mercado Pago y facturación
 

@@ -568,6 +568,32 @@ class ExpirySummary(ContractModel):
     days: int | None
 
 
+class QrCommand(ContractModel):
+    request_id: Id
+    shift_id: Id
+    amount: Money
+
+    @model_validator(mode="after")
+    def positive_amount(self):
+        if Decimal(self.amount) <= 0:
+            raise ValueError("invalid_request")
+        return self
+
+
+class QrStatus(ContractModel):
+    enabled: bool
+    reason: str | None
+
+
+class QrOrder(ContractModel):
+    request_id: Id
+    amount: Money
+    state: Literal["creating", "waiting", "verifying", "approved", "canceled", "expired", "failed", "review"]
+    reference: Reference | None
+    expires_at: AwareDatetime | None
+    message: str | None
+
+
 class Error(ContractModel):
     code: Literal[
         "invalid_request", "line_amount_mismatch", "sale_total_mismatch", "payment_total_mismatch",
@@ -576,11 +602,13 @@ class Error(ContractModel):
         "operation_id_conflict", "operation_in_progress", "shift_conflict", "reconciliation_required",
         "customer_conflict", "insufficient_balance", "electronic_unverified", "temporarily_unavailable",
         "billing_conflict", "billing_amount_invalid", "invalid_correction", "product_unavailable", "report_seq_conflict",
+        "qr_busy", "qr_unavailable", "idempotency_conflict",
     ]
     message: Description
 
 
 REQUESTS = {
+    "qr": QrCommand,
     "create_supplier": CreateSupplierCommand,
     "supplier_payment": SupplierPaymentCommand,
     "correct_payment": CorrectPaymentCommand,
@@ -600,7 +628,7 @@ REQUESTS = {
 
 def contract_schema():
     public_models = (*REQUESTS.values(), Receipt, RestockNotice, SaleRecord, MPPaymentStatus, SalePayments, SaleInvoice,
-                     SaleCorrection, SaleCorrections, CorrectionOptions,
+                     QrOrder, QrStatus, SaleCorrection, SaleCorrections, CorrectionOptions,
                      CashShift, CashShiftReport, SupplierList, SupplierPaymentState, SupplierPaymentHistory, CatalogStatusReceipt, CreditAccount,
                      CreditAccounts, CreditMovements, ExpiryList, ExpirySummary, Error)
     _, schema = models_json_schema(

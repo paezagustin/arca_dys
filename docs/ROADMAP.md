@@ -1,5 +1,11 @@
 # Roadmap y condiciones de salida
 
+## 25/12/2026 · MOST-46
+
+Coordinar 0060 con 0059, ensayar migración y concurrencia en PostgreSQL 17
+y verificar el [QR atendido](MOSTRAL_POS_API_V1.md) en Mostral con simulación.
+La habilitación de cajas queda a cargo de una persona.
+
 ## 24/12/2026 · ARCA-99
 
 Ensayar la restauración 0057 → 0058 con ambos planes, repetir el proceso y conciliar Caja y Fiados antes del piloto. Ver [guía de recuperación](MOSTRAL_POS_ACCESO.md).

@@ -13,6 +13,7 @@ from app.services.mostral_pos_access import (
     Permission, provision_operator, provision_station, revoke_operator, revoke_station, update_operator,
 )
 from app.services.mostral_pos_cash import assign_station, create_cash_register
+from app.services.mostral_pos_qr import close_review
 from app.services.mostral_pos_recovery import import_plan
 
 
@@ -50,6 +51,11 @@ def main():
     for subcommand in (create, permissions):
         subcommand.add_argument("permissions", type=Permission, metavar="PERMISO", nargs="*",
                                 help=", ".join(Permission))
+    closing = subcommands.add_parser(
+        "close-qr", help="Cierra sin cobro una orden QR trabada, después de revisarla en Mercado Pago")
+    closing.add_argument("request_id", type=UUID)
+    closing.add_argument("--by", required=True, help="Persona que la revisó")
+    closing.add_argument("--note", required=True, help="Qué encontró en Mercado Pago")
     recovery = subcommands.add_parser(
         "import-recovery", help="Importa el plan que exporta Mostral después de restaurar ARCA desde una copia")
     recovery.add_argument("plan", help="Archivo JSON exportado por la netbook (formato mostral-recovery/1)")
@@ -88,6 +94,9 @@ def main():
             elif args.action == "revoke-operator":
                 revoke_operator(db, args.identity)
                 print("Operador y sesiones revocados.")
+            elif args.action == "close-qr":
+                close_review(db, args.request_id, by=args.by, note=args.note)
+                print("Orden cerrada sin cobro. El puesto se libera en la próxima consulta.")
             elif args.action == "import-recovery":
                 if len(dict(args.opening_cash)) != len(args.opening_cash):
                     raise ValueError("Declará una sola vez el fondo de cada turno.")

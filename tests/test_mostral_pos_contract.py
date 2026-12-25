@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from contracts.mostral_pos.v1.models import (
     REQUESTS, CashShift, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Error, ExpiryList, ExpirySummary, Receipt, SaleCommand,
-    SaleRecord, WeightLine, contract_schema,
+    QrOrder, QrStatus, SaleRecord, WeightLine, contract_schema,
 )
 
 
@@ -56,6 +56,15 @@ class ExampleSaleReceiver:
 
 
 class MostralPosContractTests(TestCase):
+    def test_qr(self):
+        self.assertTrue(parse(QrStatus, EXAMPLES["qr_status"]).enabled)
+        order = parse(QrOrder, EXAMPLES["qr_order"])
+        self.assertEqual(order.request_id, command("qr").request_id)
+        self.assertEqual(order.amount, command("qr").amount)
+        for amount in ("0.00", "1", "1.001", 1.0):
+            with self.assertRaises(ValidationError):
+                parse(REQUESTS["qr"], EXAMPLES["commands"]["qr"] | {"amount": amount})
+
     def test_declarations_and_mp_are_distinct(self):
         data = deepcopy(EXAMPLES["commands"]["sale_combined"])
         payment = next(p for p in data["payments"] if "confirmation_reference" in p)

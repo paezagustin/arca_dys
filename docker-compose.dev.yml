@@ -23,6 +23,9 @@ services:
     environment:
       ENV: development
       INTEGRATIONS_MODE: mock
+      MP_QR_ENABLED: "${MP_QR_ENABLED:-false}"
+      MP_QR_POS: "${MP_QR_POS:-}"
+      MP_QR_MOCK: "${MP_QR_MOCK:-paid}"
       ALLOW_LIVE_OPERATIONS: "false"
       DATABASE_URL: postgresql://arca_dev:local-development-only@postgres:5432/arca_dys_dev
     volumes:

@@ -1,5 +1,12 @@
 # Estado de ejecución
 
+## 25/12/2026 · MOST-46
+
+QR atendido opcional, reserva por puesto y caja, verificación por inbox y
+simulación local. Revisión 0060 sobre 0058 pendiente de coordinación con 0059.
+Suite completa con PostgreSQL y migración de ida y vuelta sin fallas.
+Pendiente la prueba con credenciales de prueba de MP. Sin conexiones reales ni despliegue. Ver [guía](MOSTRAL_POS_API_V1.md).
+
 ## 24/12/2026 · ARCA-99
 
 Importador por consola, ensayo por defecto y auditoría en 0058 sobre 0057. Mostral exporta por puesto con evidencia de identidad. Suite local de Mostral con 252 pruebas, 13 omitidas y sin fallos. Pendientes PostgreSQL, migraciones y ensayo integrado en Docker. Sin despliegue. Ver [guía de recuperación](MOSTRAL_POS_ACCESO.md).

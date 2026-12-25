@@ -133,6 +133,33 @@ class PosCashShift(Base):
     counted_cash = Column(Numeric(18, 2))
 
 
+class MPQrOrder(Base):
+    __tablename__ = "mp_qr_orders"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_mp_qr_amount"),
+        Index("uq_mp_qr_station", "station_id", unique=True,
+              postgresql_where=text("state IN ('creating', 'waiting', 'verifying', 'review')")),
+        Index("uq_mp_qr_pos", "external_pos_id", unique=True,
+              postgresql_where=text("state IN ('creating', 'waiting', 'verifying', 'review')")),
+    )
+    request_id = Column(Uuid, primary_key=True)
+    station_id = Column(Uuid, ForeignKey("pos_stations.id"), nullable=False)
+    operator_id = Column(Uuid, ForeignKey("pos_operators.id"), nullable=False)
+    shift_id = Column(Uuid, ForeignKey("pos_cash_shifts.id"), nullable=False)
+    amount = Column(Numeric(18, 2), nullable=False)
+    external_pos_id = Column(String(40), nullable=False)
+    collector_id = Column(String(64), nullable=False)
+    mp_order_id = Column(String(100), unique=True)
+    state = Column(String(12), nullable=False)
+    reference = Column(String(50))
+    expires_at = Column(DateTime(timezone=True))
+    message = Column(String(200))
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+    next_refresh = Column(DateTime(timezone=True))
+    refreshing_until = Column(DateTime(timezone=True))
+
+
 class PosCashShiftStation(Base):
     __tablename__ = "pos_cash_shift_stations"
     shift_id = Column(Uuid, ForeignKey("pos_cash_shifts.id"), primary_key=True)

@@ -121,6 +121,20 @@ class MPInbox:
             db.commit()
         return new, updated
 
+    def record_order_payment(self, order_id, raw):
+        """La consulta QR ya trajo el pago. Registrar y aplicar esa versión en conjunto."""
+        version = raw["date_last_updated"]
+        key = sha256(f"qr:{order_id}:{raw['id']}:{version}".encode()).hexdigest()
+        payload = {"source": "qr", "type": "order", "data": {"id": order_id}}
+        with Session(self.engine) as db, db.begin():
+            row = db.scalar(insert(MPEvent).values(id=str(uuid4()), dedup_key=key, topic="order",
+                resource=order_id, payload=payload, attempts=1)
+                .on_conflict_do_nothing(index_elements=["dedup_key"]).returning(MPEvent))
+            if row is None:
+                return db.scalar(select(MPEvent.state).where(MPEvent.dedup_key == key))
+            self._process(db, row, [raw])
+            return row.state
+
     def process_one(self, event_id=None):
         with Session(self.engine) as db:
             query = select(MPEvent).where(MPEvent.state.in_(["pending", "error"]), MPEvent.next_attempt_at <= utcnow())
@@ -129,41 +143,59 @@ class MPInbox:
             row = db.scalar(query.order_by(MPEvent.received_at, MPEvent.id).with_for_update(skip_locked=True).limit(1))
             if row is None:
                 return False
+            resources = fetch_error = None
+            if row.topic == "order":
+                # Reservar el evento sin retener el bloqueo durante las consultas a MP.
+                key, resource = row.id, row.resource
+                deadline = row.next_attempt_at = utcnow() + timedelta(minutes=2)
+                db.commit()
+                try:
+                    resources = self.gateway_factory().fetch("order", resource)
+                except Exception as error:
+                    fetch_error = error
+                row = db.get(MPEvent, key, with_for_update=True, populate_existing=True)
+                if row is None or row.next_attempt_at != deadline:
+                    return False
             row.attempts += 1
-            resources = None
-            try:
-                review = False
-                with db.begin_nested():
-                    identity = db.get(MPPaymentIdentity, row.resource) if row.topic == "payment" else None
-                    if identity is not None and identity.legacy_duplicate:
-                        # La entrega queda conservada. No consultar un proveedor para
-                        # elegir automáticamente entre filas históricas divergentes.
-                        changed, review = 0, True
-                    elif row.topic not in TOPICS:
-                        changed = 0
-                    else:
-                        resources = self.gateway_factory().fetch(row.topic, row.resource)
-                        normalized = sorted([normalize_payment(raw) for raw in resources], key=lambda p: p["id_payment_mp"])
-                        version = row.payload.get("date_last_updated")
-                        if version and row.dedup_key == search_key(row.resource, version):
-                            if (len(normalized) != 1 or normalized[0]["id_payment_mp"] != row.resource
-                                    or normalized[0]["provider_updated_at"] < provider_date(version)):
-                                raise ValueError("MP todavía no devolvió la versión buscada")
-                        outcomes = [self._apply(db, row, data) for data in normalized]
-                        changed, review = sum(value > 0 for value in outcomes), any(value < 0 for value in outcomes)
-                row.state = "review" if review else ("processed" if changed else "ignored")
-                row.error = "ID MP histórico repetido: entrega conservada, sin modificar ni facturar sus filas. Requiere conciliación manual." if review else None
-                row.processed_at = utcnow()
-            except Exception as error:
-                row.state = "error"
-                row.error = f"No se pudo consultar o validar el recurso ({type(error).__name__}). Se reintentará sin facturar."
-                row.next_attempt_at = utcnow() + timedelta(seconds=min(300, 2 ** min(row.attempts, 8)))
-            if resources is not None:
-                row.resource_responses = [*(row.resource_responses or []), {
-                    "attempt": row.attempts, "observed_at": utcnow().isoformat(),
-                    "result": row.state, "resources": resources}]
+            self._process(db, row, resources, fetch_error)
             db.commit()
             return True
+
+    def _process(self, db, row, resources, fetch_error=None):
+        try:
+            if fetch_error is not None:
+                raise fetch_error
+            review = False
+            with db.begin_nested():
+                identity = db.get(MPPaymentIdentity, row.resource) if row.topic == "payment" else None
+                if identity is not None and identity.legacy_duplicate:
+                    # La entrega queda conservada. No consultar un proveedor para
+                    # elegir automáticamente entre filas históricas divergentes.
+                    changed, review = 0, True
+                elif row.topic not in TOPICS:
+                    changed = 0
+                else:
+                    if resources is None:
+                        resources = self.gateway_factory().fetch(row.topic, row.resource)
+                    normalized = sorted([normalize_payment(raw) for raw in resources], key=lambda p: p["id_payment_mp"])
+                    version = row.payload.get("date_last_updated")
+                    if version and row.dedup_key == search_key(row.resource, version):
+                        if (len(normalized) != 1 or normalized[0]["id_payment_mp"] != row.resource
+                                or normalized[0]["provider_updated_at"] < provider_date(version)):
+                            raise ValueError("MP todavía no devolvió la versión buscada")
+                    outcomes = [self._apply(db, row, data) for data in normalized]
+                    changed, review = sum(value > 0 for value in outcomes), any(value < 0 for value in outcomes)
+            row.state = "review" if review else ("processed" if changed else "ignored")
+            row.error = "ID MP histórico repetido: entrega conservada, sin modificar ni facturar sus filas. Requiere conciliación manual." if review else None
+            row.processed_at = utcnow()
+        except Exception as error:
+            row.state = "error"
+            row.error = f"No se pudo consultar o validar el recurso ({type(error).__name__}). Se reintentará sin facturar."
+            row.next_attempt_at = utcnow() + timedelta(seconds=min(300, 2 ** min(row.attempts, 8)))
+        if resources is not None:
+            row.resource_responses = [*(row.resource_responses or []), {
+                "attempt": row.attempts, "observed_at": utcnow().isoformat(),
+                "result": row.state, "resources": resources}]
 
     def _apply(self, db, event, data):
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": "mp:" + data["id_payment_mp"]})

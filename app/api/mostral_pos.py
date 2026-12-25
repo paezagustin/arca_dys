@@ -17,6 +17,7 @@ from app.core.mostral_pos import PREFIX
 from app.models.billing import utcnow
 from app.models.mostral_pos import PosStation
 from app.services import mostral_pos_backups as backups
+from app.services import mostral_pos_qr as qr
 from app.models.invoice import Invoice
 from app.services import expiries, mostral_pos_expenses as expenses
 from app.services.billing import BillingConflict, BillingService, get_billing_service
@@ -41,6 +42,7 @@ from contracts.mostral_pos.v1.models import (
     CatalogPresentationId, CheckpointCommand, CloseShiftCommand, CreateCustomerCommand, ExpiryList, ExpirySummary,
     CorrectionOptions, CreditAccount, CreditAccounts, CreditMovements, CreditPaymentCommand, Id, Money,
     MPPaymentStatus, OnAccount, OpenShiftCommand, Receipt, Reference, SaleCommand, SaleCorrectionCommand,
+    QrCommand, QrOrder, QrStatus,
     SaleCorrections, SaleInvoice, SalePayments, SaleRecord, RestockNotice, RestockNoticeCommand,
 )
 
@@ -326,6 +328,33 @@ def create_sale(response: Response, principal: Principal = Depends(require_permi
 def get_sale(sale_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
              db: Session = Depends(get_db)) -> SaleRecord:
     return read_sale(db, principal, sale_id)
+
+
+@router.get("/payments/qr/status")
+def qr_status(principal: Principal = Depends(require_permission(Permission.SELL)),
+              db: Session = Depends(get_db)) -> QrStatus:
+    return qr.status(db, principal)
+
+
+@router.post("/payments/qr", status_code=201)
+def create_qr(response: Response, principal: Principal = Depends(require_permission(Permission.SELL)),
+              command: QrCommand = Depends(json_command(QrCommand)), db: Session = Depends(get_db)) -> QrOrder:
+    result, replay = qr.create(db, principal, command)
+    if replay:
+        response.status_code = 200
+    return result
+
+
+@router.get("/payments/qr/{request_id}")
+def get_qr(request_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+           db: Session = Depends(get_db)) -> QrOrder:
+    return qr.read(db, principal, request_id)
+
+
+@router.post("/payments/qr/{request_id}/cancel")
+def cancel_qr(request_id: Id, principal: Principal = Depends(require_permission(Permission.SELL)),
+              db: Session = Depends(get_db)) -> QrOrder:
+    return qr.read(db, principal, request_id, cancel=True)
 
 
 @router.get("/payments/mercado-pago", dependencies=[Depends(require_permission(Permission.SELL))])

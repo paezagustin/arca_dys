@@ -1,5 +1,6 @@
 """Configuración explícita: desarrollo y tests nunca habilitan servicios reales."""
 import os
+import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -66,3 +67,23 @@ MP_WEBHOOK_SECRET = os.getenv("MP_WEBHOOK_SECRET", "")
 MP_LEGACY_WEBHOOK_TOKEN = os.getenv("MP_LEGACY_WEBHOOK_TOKEN", "")
 MP_COLLECTOR_ID = os.getenv("MP_COLLECTOR_ID", "")
 MP_SEARCH_ENABLED = os.getenv("MP_SEARCH_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def qr_settings(env):
+    enabled = env.get("MP_QR_ENABLED", "false").strip().lower()
+    if enabled in {"0", "false", "no", "off"}:
+        return False, {}, "El cobro con QR está desactivado."
+    if enabled not in {"1", "true", "yes", "on"}:
+        return False, {}, "Configuración de QR inválida."
+    mapping = {}
+    for pair in env.get("MP_QR_POS", "").split(","):
+        station, _, pos = pair.strip().partition("=")
+        if (not all(re.fullmatch(r"[a-zA-Z0-9]{1,40}", key) for key in (station, pos))
+                or station in mapping or pos in mapping.values()):
+            return False, {}, "Revisá la configuración de cajas QR."
+        mapping[station] = pos
+    return True, mapping, None
+
+
+MP_QR_ENABLED, MP_QR_POS, MP_QR_REASON = qr_settings(os.environ)
+MP_QR_MOCK = os.getenv("MP_QR_MOCK", "paid")
