@@ -231,8 +231,7 @@ autorización de origen de POS 18.
    de cada caja en el puesto correcto. Usá el `external_id` de la caja como
    `external_pos_id`. Dos puestos del mismo cajón físico necesitan cajas MP distintas.
 2. Tras el respaldo y ensayo de migración, verificá la revisión `0060_mp_qr_orders`.
-   La versión de trabajo parte de `0058_pos_recovery_imports`. Coordinar el orden
-   con 0059 antes de publicar. El downgrade elimina la tabla de órdenes y sus claves
+   La versión de trabajo parte de `0058_pos_recovery_imports`. El downgrade elimina la tabla de órdenes y sus claves
    de reintento. Ensayalo únicamente sin cobros pendientes y en una copia.
 3. En la configuración privada del servidor verificá `MP_ACCESS_TOKEN` y
    `MP_COLLECTOR_ID` de la cuenta receptora. Configurá las notificaciones

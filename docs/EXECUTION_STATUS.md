@@ -3,7 +3,7 @@
 ## 25/12/2026 · MOST-46
 
 QR atendido opcional, reserva por puesto y caja, verificación por inbox y
-simulación local. Revisión 0060 sobre 0058 pendiente de coordinación con 0059.
+simulación local. Revisión 0060 sobre 0058 (0059 quedó sin usar).
 Suite completa con PostgreSQL y migración de ida y vuelta sin fallas.
 Pendiente la prueba con credenciales de prueba de MP. Sin conexiones reales ni despliegue. Ver [guía](MOSTRAL_POS_API_V1.md).
 

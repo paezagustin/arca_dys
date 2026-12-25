@@ -2,7 +2,7 @@
 
 ## 25/12/2026 · MOST-46
 
-Coordinar 0060 con 0059, ensayar migración y concurrencia en PostgreSQL 17
+Ensayar la migración 0060 sobre una copia de producción
 y verificar el [QR atendido](MOSTRAL_POS_API_V1.md) en Mostral con simulación.
 La habilitación de cajas queda a cargo de una persona.
 
