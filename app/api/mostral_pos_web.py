@@ -30,11 +30,15 @@ router = APIRouter(prefix="/caja-mostral", dependencies=[Depends(require_admin)]
 history_engine = engine.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
 
 
+def shifts_statement():
+    return (select(PosCashShift, PosCashRegister.name)
+            .join(PosCashRegister, PosCashRegister.id == PosCashShift.cash_register_id)
+            .order_by(PosCashShift.opened_at.desc(), PosCashShift.id.desc()))
+
+
 @router.get("")
 def list_shifts(request: Request, page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db)):
-    statement = (select(PosCashShift, PosCashRegister.name)
-                 .join(PosCashRegister, PosCashRegister.id == PosCashShift.cash_register_id)
-                 .order_by(PosCashShift.opened_at.desc(), PosCashShift.id.desc()))
+    statement = shifts_statement()
     return templates.TemplateResponse(request=request, name="mostral_shifts.html",
                                       context={"shifts": paginate(db, statement, page, scalars=False),
                                                "stations_needing_review": stations_needing_review(db)})

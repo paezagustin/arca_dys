@@ -76,13 +76,14 @@ def _format_totals(amounts):
     return CashTotals(**{key: format(amounts.get(key, Decimal(0)), ".2f") for key in CashTotals.model_fields})
 
 
-def read_report(db, shift_id, *, station_id=None, detail=True):
+def read_report(db, shift_id, *, station_id=None, detail=True, readonly_snapshot=False):
     # Block changes to this shift while reading its ledger and checkpoints.
     statement = select(PosCashShift).where(PosCashShift.id == UUID(str(shift_id)))
     if station_id is not None:
         statement = statement.join(PosCashShiftStation, PosCashShiftStation.shift_id == PosCashShift.id).where(
             PosCashShiftStation.station_id == station_id)
-    shift = db.scalar(statement.with_for_update(of=PosCashShift, read=True))
+    # PostgreSQL no admite FOR SHARE en una instantánea REPEATABLE READ de solo lectura.
+    shift = db.scalar(statement if readonly_snapshot else statement.with_for_update(of=PosCashShift, read=True))
     if shift is None:
         raise PosCashError(404, "not_found", "No encontramos ese turno.")
 

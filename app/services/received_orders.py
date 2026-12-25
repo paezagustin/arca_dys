@@ -338,7 +338,7 @@ def manual_markup(previous, markups, fallback):
     return markups.get(previous.product_id, (fallback, None))[0]
 
 
-def manual(db, data, actor_id):
+def manual(db, data, actor_id, *, order_id=None):
     supplier = db.get(Supplier, data.supplier_id, with_for_update=True)
     if not supplier or not supplier.active:
         raise ValueError("Elegí un proveedor activo.")
@@ -349,7 +349,7 @@ def manual(db, data, actor_id):
     ids = {row.product_id for row in matches if row and row.product_id is not None}
     markups = current_markups(db, ids, as_of=data.order_date)
     key = db.scalar(insert(ReceivedOrder).values(
-        id=uuid4(), supplier_id=supplier.id, number=data.number or None, order_date=data.order_date,
+        id=order_id or uuid4(), supplier_id=supplier.id, number=data.number or None, order_date=data.order_date,
         saved_by=actor_id, saved_at=func.now()).on_conflict_do_nothing().returning(ReceivedOrder.id))
     if not key:
         raise Conflict("Ese proveedor ya tiene un pedido con ese número. Revisalo.")

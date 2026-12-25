@@ -19,6 +19,9 @@ class RequestLimits:
             return await self.app(scope, receive, send)
         limit = 262144 if scope.get("path", "").startswith("/mp/webhook") else MAX_BODY
         if scope.get("path") in expiry_chat.ROUTES:
+            channel, _ = expiry_chat.ROUTES[scope["path"]]
+            if not expiry_chat.section_enabled(scope["path"], channel):
+                return await JSONResponse({"detail": "No disponible"}, status_code=404)(scope, receive, send)
             limit = expiry_chat.MAX_BODY
         if scope.get("path") == "/listas-de-proveedores/nueva":
             limit += 64 * 1024  # Campos y cabeceras multipart además del XLS de 6 MiB.

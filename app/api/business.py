@@ -146,6 +146,10 @@ def sale_suggestion(date: str, db: Session = Depends(get_db)):
         day = record_date(date)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    return daily_suggestion(db, day)
+
+
+def daily_suggestion(db, day):
     total = approved_mp_total(db, day)
     summary = mostral_day(db, day)
     credit = credit_day(db, day, summary)

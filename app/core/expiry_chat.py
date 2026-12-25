@@ -24,6 +24,52 @@ ROUTES.update({
     f"/interno/egresos/{channel}/{operation}": (channel, operation)
     for channel in CHANNELS for operation in EXPENSE_OPERATIONS
 })
+SECTIONS = {'fiados': ('buscar_fiado',
+            'ver_fiado',
+            'guardar_persona_fiado',
+            'registrar_fiado',
+            'registrar_pago_fiado',
+            'corregir_movimiento_fiado',
+            'eliminar_movimiento_fiado',
+            'mensaje_fiado'),
+ 'faltantes': ('buscar_producto_faltante',
+               'registrar_faltantes',
+               'listar_faltantes',
+               'cambiar_faltante',
+               'crear_producto_faltante',
+               'asociar_productos_proveedor',
+               'preparar_pedido_proveedor',
+               'registrar_pedido_proveedor',
+               'historial_pedidos_proveedor',
+               'buscar_proveedor'),
+ 'proveedores': ('ver_proveedor', 'guardar_proveedor', 'buscar_proveedor'),
+ 'resumen': ('resumen_negocio', 'listar_ventas_dia'),
+ 'gestion': ('sugerir_venta_dia',
+             'registrar_venta_dia',
+             'corregir_egreso',
+             'eliminar_registro_gestion',
+             'listar_sueldos',
+             'registrar_sueldo',
+             'eliminar_sueldo'),
+ 'caja': ('ventas_mostral',
+          'ver_operacion_mostral',
+          'listar_turnos_caja',
+          'ver_turno_caja',
+          'estado_puestos'),
+ 'precios': ('cambios_de_costo',
+             'listar_pedidos_recibidos',
+             'ver_pedido_recibido',
+             'cargar_pedido_recibido',
+             'proponer_precios_pedido',
+             'buscar_ficha_precio',
+             'aprobar_precios_pedido',
+             'buscar_proveedor',
+             'ver_ficha_precio'),
+ 'facturacion': ('listar_cobros_mp', 'listar_facturas')}
+ROUTES.update({
+    f"/interno/{section}/{channel}/{operation}": (channel, operation)
+    for section, operations in SECTIONS.items() for operation in operations for channel in CHANNELS
+})
 MAX_BODY = 32 * 1024
 _lock = Lock()
 _buckets = {}
@@ -54,8 +100,17 @@ def _private(request):
         return False
 
 
+def section_enabled(path, channel):
+    section = path.split("/")[2]
+    return section not in SECTIONS or section in {
+        value.strip() for value in os.getenv(f"CHAT_SECCIONES_{channel.upper()}", "").split(",")
+    }
+
+
 def authenticate(request, channel):
     missing = HTTPException(404, "No disponible")
+    if not section_enabled(request.scope["path"], channel):
+        raise missing
     if request.scope["path"].startswith("/interno/egresos/"):
         enabled = {name.strip() for name in os.getenv("EGRESOS_CANALES", "").split(",")}
         if channel not in enabled:

@@ -25,11 +25,7 @@ async def form_data(request: Request):
     return await request.form()
 
 
-def amount_display(value):
-    return format(value.normalize(), "f").replace(".", ",") if value is not None else ""
-
-
-templates.env.filters["restock_quantity"] = amount_display
+templates.env.filters["restock_quantity"] = restock.amount_display
 
 
 def show(request, name, *, status_code=200, **context):
@@ -307,11 +303,7 @@ def orders_index(request: Request, proveedor: str = "", db: Session = Depends(ge
     if supplier and not supplier.active:
         supplier = None
     rows = restock.eligible_needs(db, supplier.id) if supplier else []
-    message = ""
-    if rows:
-        products = ["- " + " — ".join(filter(None, (row.product.name, amount_display(row.quantity), row.notes)))
-                    for row in rows]
-        message = "Hola, buen día. Te paso el pedido:\n\n" + "\n".join(products) + "\n\nGracias."
+    message = restock.order_message(rows)
     return show(request, "orders", section="orders", suppliers=restock.suppliers_list(db, active_only=True),
                 supplier=supplier, requested_supplier=proveedor, rows=rows, message=message, request_key=str(uuid4()),
                 whatsapp=restock.whatsapp_destination(supplier.contact) if supplier else "")

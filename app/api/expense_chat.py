@@ -38,8 +38,8 @@ class Listing(Input):
     hasta: DateText = None
 
 
-def _expense(row):
-    return dict(id=row.id, fecha=row.entry_date.isoformat(), monto=str(row.amount),
+def expense(row):
+    return dict(id=row.id, version=row.version, fecha=row.entry_date.isoformat(), monto=str(row.amount),
                 tipo={"white": "blanco", "black": "negro"}.get(row.expense_type),
                 proveedor_id=row.supplier_id, descripcion=row.description)
 
@@ -54,9 +54,9 @@ def _register(db, channel, actor, args):
     existed = db.scalar(select(BusinessEntry.id).where(BusinessEntry.entry_key == str(key))) is not None
     row = business.save_entry(db, dict(values, entry_key=key), actor, origin="chat")
     if existed:
-        return {"egreso": _expense(row), "ya_registrado": True,
+        return {"egreso": expense(row), "ya_registrado": True,
                 "mensaje": "Ya había un egreso idéntico. No se guardó otro. Si es un egreso distinto, repetí con una clave nueva."}
-    return {"egreso": _expense(row), "ya_registrado": False}
+    return {"egreso": expense(row), "ya_registrado": False}
 
 
 def _listing(db, args):
@@ -71,7 +71,7 @@ def _listing(db, args):
              .order_by(BusinessEntry.entry_date.desc(), BusinessEntry.id.desc()))
     rows, total = [], Decimal("0.00")
     for row, name in db.execute(query):
-        rows.append(dict(_expense(row), proveedor=name))
+        rows.append(dict(expense(row), proveedor=name))
         total += row.amount
     return dict(desde=start.isoformat(), hasta=end.isoformat(), filas=rows, total=str(total))
 

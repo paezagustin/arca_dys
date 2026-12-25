@@ -483,6 +483,19 @@ def order_history(q, supplier, starts, ends, *, product_id=None):
     return query.order_by(SupplierOrder.created_at.desc(), SupplierOrder.id.desc())
 
 
+def amount_display(value):
+    return format(value.normalize(), "f").replace(".", ",") if value is not None else ""
+
+
+def order_message(rows):
+    message = ""
+    if rows:
+        products = ["- " + " — ".join(filter(None, (row.product.name, amount_display(row.quantity), row.notes)))
+                    for row in rows]
+        message = "Hola, buen día. Te paso el pedido:\n\n" + "\n".join(products) + "\n\nGracias."
+    return message
+
+
 def whatsapp_destination(contact):
     # El contacto existente es libre. Aceptar un número único con formato reconocible.
     raw = re.sub(r"^(?:whatsapp|celular|tel[eé]fono)\s*:?\s*", "", contact.strip(), flags=re.IGNORECASE)

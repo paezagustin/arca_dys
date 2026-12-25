@@ -41,13 +41,17 @@ def snapshot(row):
     return {key: str(getattr(row, key)) if isinstance(getattr(row, key), (date, Decimal)) else getattr(row, key) for key in fields}
 
 
+class VersionConflict(ValueError):
+    pass
+
+
 def check_version(row, value):
     try:
         matches = row.version == int(value)
     except (ValueError, TypeError):
         matches = False
     if not matches:
-        raise ValueError("Este registro cambió en otra ventana. Volvé a abrirlo antes de corregirlo")
+        raise VersionConflict("Este registro cambió en otra ventana. Volvé a abrirlo antes de corregirlo")
 
 
 def _lock_entry(db, entry_id):

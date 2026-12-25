@@ -1,4 +1,4 @@
-"""Adaptador JSON privado. Canales de vencimientos y egresos."""
+"""Adaptador JSON privado. Operaciones de chat."""
 import json
 from datetime import date
 from decimal import Decimal
@@ -8,10 +8,11 @@ from uuid import NAMESPACE_URL, uuid5
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api import expense_chat
+from app.api import chat, expense_chat
+from app.api.chat.common import integrity_error
 from app.core.database import get_db
 from app.core.expiry_chat import EXPENSE_OPERATIONS, ROUTES, authenticate
 from app.models.settings import User
@@ -170,15 +171,16 @@ async def payload(request: Request):
     if request.query_params or request.headers.get("content-type", "").split(";")[0] != "application/json":
         raise HTTPException(400, "Solicitud inválida")
     try:
+        section = request.scope["path"].split("/")[2]
         data = json.loads((await request.body()).decode(), object_pairs_hook=unique_keys,
-                          parse_float=Decimal if operation == "registrar_egreso" else float)
+                          parse_float=Decimal if section != "vencimientos" else float)
         json.dumps(data, ensure_ascii=False, allow_nan=False, default=str).encode()
     except (ValueError, RecursionError):
         raise HTTPException(400, "JSON inválido") from None
     return username, explicit, channel, operation, data
 
 
-def endpoint(params: Annotated[tuple, Depends(payload)], db: Annotated[Session, Depends(get_db)]):
+def endpoint(request: Request, params: Annotated[tuple, Depends(payload)], db: Annotated[Session, Depends(get_db)]):
     username, explicit, channel, operation, data = params
     try:
         actor = db.scalar(select(User.id).where(
@@ -188,6 +190,9 @@ def endpoint(params: Annotated[tuple, Depends(payload)], db: Annotated[Session, 
             if explicit:
                 raise HTTPException(403, "Operador no habilitado")
             raise HTTPException(503, "Canal no disponible")
+        section = request.scope["path"].split("/")[2]
+        if section in chat.MODULES:
+            return chat.handle(db, section, channel, actor, username, operation, data, request.app.state)
         if operation in EXPENSE_OPERATIONS:
             return expense_chat.handle(db, channel, actor, operation, data)
         if operation == "sugerir_aviso":
@@ -208,7 +213,11 @@ def endpoint(params: Annotated[tuple, Depends(payload)], db: Annotated[Session, 
         return write(db, actor, Close if operation == "cerrar_vencimiento" else Correction, data)
     except ValueError:
         raise HTTPException(422, "Datos inválidos") from None
+    except IntegrityError:
+        db.rollback()
+        return integrity_error()
     except SQLAlchemyError:
+        db.rollback()
         raise HTTPException(503, "Operación no confirmada") from None
 
 
